@@ -226,44 +226,21 @@ def capture_window_shots(env, windows, ts):
 def active_sessions(max_age=300):
     """最近还在动的 DSH 会话（id + 工作区目录）。
 
-    库后端（Turso 单库）由 dsh-sessions-db.mjs 只读查询；仍是 JSONL 目录的 home 照旧按文件
-    mtime 判活跃。# shortcut: 两种形态并存到生产切换为止，切换后删掉 JSONL 分支。
+    会话存在各 home 的 Turso 单库（sessions.db），由 dsh-sessions-db.mjs 只读查询；
+    活跃度按该会话最新事件时间判。
     """
     now = now_ts()
     found = []
     for label, home_dir in (('prod', DSH), ('dev', os.path.join(os.path.expanduser('~'), '.dsh-dev'))):
         db = os.path.join(home_dir, 'sessions.db')
-        if os.path.exists(db):
-            for row in sessions_db_rows(['list', db, str(int((now - max_age) * 1000))]):
-                cwd = (row.get('cwd') or '').strip('/')
-                found.append({'home': label, 'session': str(row['id']).split('session-')[-1],
-                              'workspace_dir': cwd.replace('/', '-') or '-',
-                              'cwd': cwd or '-',
-                              'idle_s': int(now - (row.get('lastTime') or 0) / 1000.0)})
+        if not os.path.exists(db):
             continue
-        root = os.path.join(home_dir, 'sessions')
-        if not os.path.isdir(root):
-            continue
-        for ws in sorted(os.listdir(root)):
-            wsdir = os.path.join(root, ws)
-            if not os.path.isdir(wsdir):
-                continue
-            try:
-                sessions = sorted(os.listdir(wsdir))
-            except OSError:
-                continue
-            for sess in sessions:
-                f = os.path.join(wsdir, sess, 'session.v4.jsonl.zstd')
-                try:
-                    mtime = os.path.getmtime(f)
-                except OSError:
-                    continue
-                if now - mtime > max_age:
-                    continue
-                sid = sess.split('session-')[-1]
-                found.append({'home': label, 'session': sid, 'workspace_dir': ws,
-                              'cwd': ws.strip('-').replace('-', '/'),
-                              'idle_s': int(now - mtime)})
+        for row in sessions_db_rows(['list', db, str(int((now - max_age) * 1000))]):
+            cwd = (row.get('cwd') or '').strip('/')
+            found.append({'home': label, 'session': str(row['id']).split('session-')[-1],
+                          'workspace_dir': cwd.replace('/', '-') or '-',
+                          'cwd': cwd or '-',
+                          'idle_s': int(now - (row.get('lastTime') or 0) / 1000.0)})
     found.sort(key=lambda r: r['idle_s'])
     return found
 

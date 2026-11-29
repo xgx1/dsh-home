@@ -8,7 +8,7 @@ unprompted, no pkill -f, skills stay symlinks, secrets never enter git, the
 (session = local unit + fork build).
 
 Every run reads only new records from the Session store (Turso single database
-$DSH_HOME/sessions.db, or the JSONL directory it replaced), extracts the
+$DSH_HOME/sessions.db, the JSONL directory's successor), extracts the
 commands and file paths each session passes to tools, matches a small rule table and
 appends hits to ~/.dsh/guard/findings.jsonl. It also snapshots host state
 (dsh-web / niri / waybar / package / sockets) and reports drift. It never writes to a
@@ -105,70 +105,29 @@ def db_rows(args):
     return rows
 
 
-def _jsonl_records(path, after_seq, since):
-    try:
-        proc = subprocess.Popen(['zstdcat', path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    except Exception:
-        return
-    try:
-        for raw in proc.stdout:
-            raw = raw.strip()
-            if not raw:
-                continue
-            try:
-                rec = json.loads(raw)
-            except Exception:
-                continue
-            if rec.get('seq', 0) <= after_seq:
-                continue
-            if since and rec.get('time', 0) / 1000.0 < since:
-                continue
-            yield rec
-    finally:
-        try:
-            proc.stdout.close()
-            proc.kill()
-        except Exception:
-            pass
-
-
 def sources(since):
     """Session sources with activity at or after a given epoch second.
 
-    A home whose store is the Turso database is read through the driver, because the
-    writing process holds the file lock and plain sqlite3 cannot open it. A home still
-    on the JSONL directory is read file by file.
-    # shortcut: both store forms coexist until the production cutover lands; drop the JSONL branch then.
+    Every home stores Sessions in its Turso database, read through the driver because
+    the writing process holds the file lock and plain sqlite3 cannot open it.
     """
     out = []
     for label, home in store_homes():
         db = os.path.join(home, 'sessions.db')
-        if os.path.exists(db):
-            for row in db_rows(['list', db, str(int(since * 1000))]):
-                out.append(dict(kind='db', home=label, db=db, id=row['id'],
-                                key='db:%s:%s' % (label, row['id']),
-                                sid=str(row['id']).split('session-')[-1],
-                                ws=(row.get('cwd') or '').strip('/') or '-',
-                                after=row.get('lastSeq', -1)))
+        if not os.path.exists(db):
             continue
-        for path in glob.glob(home + '/sessions/*/session-*/session.v4.jsonl.zstd'):
-            try:
-                mtime = os.path.getmtime(path)
-            except OSError:
-                continue
-            if mtime < since:
-                continue
-            out.append(dict(kind='jsonl', home=label, path=path, key=path, mtime=mtime,
-                            sid=path.split('/session-')[1].split('/')[0],
-                            ws=path.split('/sessions/')[1].split('/')[0], after=-1))
+        for row in db_rows(['list', db, str(int(since * 1000))]):
+            out.append(dict(home=label, db=db, id=row['id'],
+                            key='db:%s:%s' % (label, row['id']),
+                            sid=str(row['id']).split('session-')[-1],
+                            ws=(row.get('cwd') or '').strip('/') or '-',
+                            after=row.get('lastSeq', -1)))
     return out
 
 
 def scan_source(src, after_seq=-1, since=0.0):
     """Records with seq greater than after_seq and at or after the given epoch second."""
-    if src['kind'] == 'db':
-        return db_rows(['events', src['db'], src['id'], str(after_seq), str(int(since * 1000))])
-    return list(_jsonl_records(src['path'], max(after_seq, 0), since))
+    return db_rows(['events', src['db'], src['id'], str(after_seq), str(int(since * 1000))])
 
 
 PROD_NAME = 'deepseek-harness'
