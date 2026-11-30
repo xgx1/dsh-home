@@ -12,7 +12,7 @@
 | `AGENTS.md` | 用户级全局规则，每个新会话启动时注入 |
 | `settings.yaml` | 模型路由、权限预设、压缩策略等全局设置 |
 | `.agent-presets/` | 自建 agent preset 文件（只剩 `simple`；当前 harness 已不再加载该目录，只作存档） |
-| `profiles/{web,tui,headless}/` | 各 profile 的 composition：`cordis.yml` + `cordis.patch.yml` + `pnpm-workspace.yaml` + `package.json` + lock |
+| `profiles/{web,headless}/` | 各 profile 的 composition：`cordis.toml` + `cordis.patch.toml` + `package.json` + `nub.lock` + `.npmrc` |
 | `dsh-env.sh` / `dsh-web-launch.sh` | 启动脚本，被 `dsh-web.service` 调用 |
 | `keys.example.yaml` | 凭据模板（**只有键名与格式说明，没有值**） |
 
@@ -26,7 +26,7 @@
 | `storages/` `task-manager/` | 全是本机绝对路径的本机状态，跨设备会互相覆盖 |
 | `skills/` | 根目录下的 337 条**全是软链**（数量随源仓变化，别当常数），由 `dsh-extensions/install-skill.sh` 从仓库外部生成。注意 `.gitignore` 里写的是 `/skills/`（锚定根目录）——`.agent-presets/*/skills/` 是 preset 自带的技能，属于要跟踪的内容，别把它一起吞掉 |
 | `bin/hypr-place` `evolve/` | 本机专属（前者依赖 Hyprland；后者含 `rubric.key`）。`bin/` 已按 `bin/*` 整体忽略，只反选上面两个可移植脚本 |
-| `profiles/*/node_modules/` | 依赖产物，靠 `pnpm install` 重建 |
+| `profiles/*/node_modules/` | 依赖产物，靠 `nub install` 重建 |
 
 判断标准只有一条：**这台设备独有的状态，不属于这个仓库。**
 
@@ -55,7 +55,7 @@ cd ~/.dsh && git init -b main && git remote add origin https://github.com/xgx1/d
 git fetch origin && git checkout -f main
 
 # 3. 重建 profile 依赖（link: 指向刚备好的 dsh-extensions）
-cd ~/.dsh/profiles/web && pnpm install
+cd ~/.dsh/profiles/web && nub install
 mkdir -p patches        # 空目录不进 git，但组成需要它存在
 
 # 4. 重建技能软链（当前 337 条，指向 dsh-extensions/skills/）

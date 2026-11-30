@@ -39,5 +39,18 @@
         "dsh-openviking-manager"
       ]
     }
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "nub",
+      "version": "^0.11.3",
+      "onFail": "ignore"
+    }
+  },
+  "workspaces": [
+    "."
+  ],
+  "allowScripts": {
+    "esbuild": true
   }
 }
