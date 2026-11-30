@@ -120,7 +120,8 @@ unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`�
   而 `ov compile` 的输入只能是 viking:// 资源、且拒绝 provider 专有 args ——
   所以先用 `~/.openviking/bin/export-sessions.py` 把会话导成 `~/.openviking/exports/sessions/YYYY-MM-DD.jsonl`
   （含 timestamp/role/text/session_key），再 `ov add-resource <目录>` 导入并当作 `from`。
-  细节见 `~/.openviking/exports/README.md`。
+  其中 daily-report 实测跑通（8 篇日报 / 816 秒）；ov-session-report 的交付形态与 compile 的 map/reduce
+  契约不匹配，三次尝试都 COMPILE_INCOMPLETE，只作普通技能用。细节见 `~/.openviking/exports/README.md`。
   `daily-report` 与 `ov-session-report` 这两个「会话型」技能要的是本地 `.jsonl` 目录或带时间戳的来源，
   而 `ov compile` 又不接受 provider 专有 args —— 它们在本机不能作为 compile 任务使用（
   knowledge-graph / knowledge-distillation / llm-wiki 三个已验证可用）。
