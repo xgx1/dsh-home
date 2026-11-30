@@ -1,0 +1,13 @@
+# openviking-auto.service —— OpenViking 自动挂载 + 历史编排（一次）
+#
+# 两件事：① 把已注册 MCP 里「无参 + 只读」的工具自动挂成 viking://resources/live/ 下的实时节点；
+#          ② 把闲置 >=6h 且 pending >=20000 token 的会话补提交（插件只在 turn/end 提交，宿主不在时不补）。
+# 脚本：~/.openviking/bin/ov-auto.py（日志 ~/.openviking/auto.log）。
+[Unit]
+Description=OpenViking auto mount and history arrangement (one pass)
+After=openviking-server.service
+Requires=openviking-server.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.openviking/bin/ov-auto.py all

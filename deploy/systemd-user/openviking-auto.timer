@@ -1,0 +1,11 @@
+# OpenViking 自动挂载 + 历史编排：开机 10 分钟后跑一次，之后每 30 分钟一次
+[Unit]
+Description=OpenViking auto mount and history arrangement (periodic)
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
