@@ -1,0 +1,17 @@
+# llama-rerank.service —— OpenViking 重排服务（bge-reranker-v2-m3 Q8_0，:8199）
+# ov.conf 的 rerank.api_base = http://127.0.0.1:8199/v1/rerank；没有它时检索降级为纯向量分。
+# 本机 llama.cpp 为 CPU 构建（--list-devices 为 none），故不传 -ngl。
+[Unit]
+Description=llama.cpp reranker for OpenViking (bge-reranker-v2-m3, :8199)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/llama-server -m /home/sx/.openviking/models/bge-reranker-v2-m3-Q8_0.gguf --host 127.0.0.1 --port 8199 --rerank -t 6 --ctx-size 512
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=default.target

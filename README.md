@@ -101,6 +101,25 @@ unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`�
 `http` 型（如 `mcp-ue` 的 `127.0.0.1:8000`）不依赖命令，依赖那台设备的服务在跑。
 
 
+## OpenViking 记忆后端（本机，`127.0.0.1:1933`，三个 DSH 实例共用）
+
+`~/.openviking/` 不在本仓库（配置与数据都在设备本地）。要点：
+
+- **unit**：`openviking-server.service`、`openviking-auto.{service,timer}`（每 30 分钟自动挂载只读 MCP + 补提交闲置会话）、
+  `openviking-compile-merge.timer`（每周偏好归并）、`llama-rerank.service`（重排）。权威副本都在 `deploy/systemd-user/`。
+- **模型**：`ov.conf` 的 `vlm` 与 `rules.compiler` 走 ark Agent Plan —— `https://ark.cn-beijing.volces.com/api/plan/v3`、
+  `deepseek-v4.1-flash-economy`、`${ARK_API_KEY}`（在 `~/.openviking/env`，600）。2026-11-30 从 open-design-go 切来：
+  后者 coding plan 余额耗尽（402 `insufficient_balance`，`reset_at` 2026-12-05），会让记忆抽取与归档摘要全线失败。
+- **重排**：`llama-rerank.service` 用 CPU 版 llama.cpp 服务 bge-reranker-v2-m3 Q8_0（模型在 `~/.openviking/models/`）。
+  llama.cpp 的 `/v1/rerank` 返回原始 logit（可为负），所以 `ov.conf` 的 `rerank.threshold` 设成 `-1000`
+  —— 只按排序生效、不按 0.1 过滤；换成分数归一化的重排服务后再改回 0.1。
+- **tool env**：重装走 `deploy/install-openviking.sh`（`--check` 只校验 SDK 是否支持 `edit_source`）。
+  必须带 `[bot,local-embed]` extras：缺 bot 服务起不来，缺 local-embed 向量检索全挂。
+- **编译技能**：5 个示例装在 `viking://user/default/skills/`；批量验证用 `~/.openviking/bin/verify-compile-skills.py`。
+  `daily-report` 与 `ov-session-report` 这两个「会话型」技能要的是本地 `.jsonl` 目录或带时间戳的来源，
+  而 `ov compile` 又不接受 provider 专有 args —— 它们在本机不能作为 compile 任务使用（
+  knowledge-graph / knowledge-distillation / llm-wiki 三个已验证可用）。
+
 ## 凭据机制备忘
 
 `~/.dsh/dsh-env.sh` 把 `.credentials.yaml` 里所有 `*_API_KEY` 导出到启动环境——所以本机走的是
