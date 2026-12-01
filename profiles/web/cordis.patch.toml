@@ -85,9 +85,16 @@ maxAttempts = 100000
     # 截图要生效还需 attachment store + 声明 image 输入的模型路由。
     # 工具命名空间：native 版 `cua_driver_native__*`（无 mcp__ 前缀）；MCP 版 `mcp__cua-driver-mcp__*`。
 [[entry]]
+# 2026-12-01：alpha.3 的 dsh-cua-bundle 自己会挂 computer-use 注册表
+# （id = cua-provider-registry）和 cua-windows（内含 cua-driver-native provider），
+# 本机 profile 再挂一遍就是重复注册：
+#   computer-use: service "computerUse" has been registered
+#   cua-windows: computer use provider "cua-driver-native" is already registered
+# 注册表行交给 bundle，只保留驱动插件（agent preset "cua" 要求它存在）。
 [[entry.insert]]
 id = "computer-use"
 name = "@deepseek-ai/dsh-computer-use"
+disabled = true
 
 [[entry.insert]]
 id = "computer-use-cua-native"
@@ -785,7 +792,7 @@ contextWindow = 1048576
 maxTokens = 393216
 inputModalities = [ "text", "image" ]
 imagePixelBudget = 640000
-imageMaxBytes = 1048576
+imageTargetBytes = 1048576   # alpha.3 起 imageMaxBytes 更名（编码后字节目标）
 systemPromptUpdate = "in-history"
 
     # 目录对齐线上 GET /models（2026-10-03 实测）：context 1048576、max_output 393216、
@@ -981,12 +988,13 @@ name = "@deepseek-ai/dsh-skill-filesystem"
 includeDefaultRoots = false
 customSkillDirs = [ "js:process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))" ]
 
-[[entry.insert.config.plugins]]
-id = "skill-filter"
-name = "@deepseek-ai/dsh-skill-filter"
-
-[entry.insert.config.plugins.config]
-customSkillDirs = [ "js:process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))" ]
+# 2026-12-01：skill-filter 宿主包随「按项目治理」一起从仓库移除（连同
+# skill-filter-controller / ui-skill-filter / ui-agent-config），此行停用。
+# [[entry.insert.config.plugins]]
+# id = "skill-filter"
+# name = "@deepseek-ai/dsh-skill-filter"
+# [entry.insert.config.plugins.config]
+# customSkillDirs = [ "js:process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))" ]
 
 [[entry.insert.config.plugins]]
 id = "tool-skill"
