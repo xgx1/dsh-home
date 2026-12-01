@@ -120,3 +120,12 @@ taskbar.db*
 
 # Windows 本机：zg 的 MCP stdio 垫片（DSH 在 Windows 上 cmd /c 逐参数加引号，子命令必须收进脚本）
 !bin/zg-mcp.cmd
+
+# ── 2026-12-01 本机遗留/临时产物（原来只是想被忽略，不该入库）─────────────
+# 根 cordis.patch.yml 是 2026-11-24 迁 TOML 之前的旧方言快照，现役是 .toml
+/cordis.patch.yml
+# arkcli 生成的补丁清单，本机工具产物
+cordis.patch.yml.arkcli.json
+# 系统操作日志（DISM）与注册表备份，属本机状态
+dism.err
+startup-run-backup.reg
