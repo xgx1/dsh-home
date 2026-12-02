@@ -29,6 +29,9 @@ importers:
       billion-context:
         specifier: link:../../../projects/MyAI/dsh-extensions/vendor/billion-context
         version: link:../../../projects/MyAI/dsh-extensions/vendor/billion-context
+      dsh-agy-native:
+        specifier: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
+        version: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
       dsh-dracula-theme:
         specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-dracula-theme
         version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-dracula-theme
