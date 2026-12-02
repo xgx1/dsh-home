@@ -701,13 +701,13 @@ name = "@deepseek-ai/dsh-skill-filesystem"
 includeDefaultRoots = false
 customSkillDirs = [ "js:process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))" ]
 
-[[entry.insert.config.plugins]]
-id = "skill-filter"
-name = "@deepseek-ai/dsh-skill-filter"
-
-[entry.insert.config.plugins.config]
-customSkillDirs = [ "js:process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))" ]
-
+    # 2026-12-02：0.2.3-alpha.3 删除了 packages/skill/skill-filter（连同它的
+    # skill-filter-controller / ui-skill-filter 两个消费者），这里再挂它就是
+    # 无源可加载：preset 子树审计报 "skill-filter (@deepseek-ai/dsh-skill-filter):
+    # never started"，于是 agent-preset/invalid 让所有用「基础模式」的会话创建/恢复
+    # 全部失败（Web 上表现为「大量会话不可用」）。技能根目录已由上面的
+    # skill-filesystem（includeDefaultRoots=false + customSkillDirs）提供，行为不变；
+    # agent-configs 本来也已 disabled，按项目放行技能/MCP/工具的那层过滤早就停了。
 [[entry.insert.config.plugins]]
 id = "tool-skill"
 name = "@deepseek-ai/dsh-tool-skill"
