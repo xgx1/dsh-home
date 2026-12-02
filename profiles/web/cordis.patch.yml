@@ -1,0 +1,893 @@
+# dsh web profile MCP servers (migrated from OMP mcp.json).
+# One @deepseek-ai/dsh-mcp-client instance per server.
+- insert:
+    - id: mcp-cbm
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: cbm
+        transport: stdio
+        command:
+          # 2026-10-16 用户要求：UI 开关与端口是 codebase-memory-mcp 的**持久化配置**
+          # （`codebase-memory-mcp config list`：ui_enabled=true / ui_port=9749），
+          # 由 systemd 的 `codebase-memory-mcp daemon start`（codebase-memory.service）
+          # 单点持有；MCP 这行再传一次只是每次启动重写同一份配置，属冗余，故删除。
+          # 删除不改行为：缺省不传即不动配置，daemon 仍在 9749 提供 UI。
+          codebase-memory-mcp
+    - id: mcp-ue
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: ue
+        transport: streamable-http
+        url: http://127.0.0.1:8000/mcp
+        failOnStartupError: false
+        reconnect:
+          # 端点在 UnrealEditor 进程内（编辑器关闭 = 连接失败）。一次停机共用一个尝试
+          # 预算，用完就"永久放弃"并注销工具，之后只能靠 HMR / 重启 Host 回来
+          # （实测 2026-09-26：编辑器起来后仍报 server is disconnected）。
+          # 2026-11-21 用户要求断点续传：退避封顶 30s × 20 万次 ≈ 69 天——会话期间
+          # 任何时刻打开编辑器，≤30s 内自动接上并重新注册工具。
+          initialDelayMs: 2000
+          maxDelayMs: 30000
+          maxAttempts: 200000
+    # ── CoplayDev/unity-mcp（MCP for Unity）2026-10-14 接入 ──────────────
+    # 两端：Unity 侧 UPM 包 com.coplaydev.unity-mcp（git 依赖，钉 v10.3.0）；
+    # 客户端走 stdio，由 uvx 拉 Python 服务端 mcpforunityserver==10.3.0（与 UPM
+    # 包同版本），服务端再连 Unity 侧的反向桥 127.0.0.1:6400。
+
+    # Unity 侧起桥：默认懒得自启（HTTP 模式才是包默认），用包自带的 CI 入口显式拉起——
+    #   Unity -projectPath <proj> -executeMethod MCPForUnity.Editor.McpCiBoot.StartStdioForCi
+    # 起了会监听 6400 并写 ~/.unity-mcp/unity-mcp-status-<hash>.json（reason:"ready"）。
+
+    # 代理坑（2026-10-14 实测）：本机全局 all_proxy=socks5://127.0.0.1:7897，httpx
+    # 构造期就建 SOCKS 传输层，缺 socksio 直接 ImportError；且 no_proxy 里的 `[::1]`
+    # 写法让 httpx 抛 `InvalidURL: Invalid port: ':1]'`。故一律经包装脚本
+    # ~/.local/bin/uvx-no-proxy（先清代理变量、换干净的本地白名单再 exec uvx）。
+    - id: mcp-unity
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: unity
+        transport: stdio
+        command: /home/sx/.local/bin/uvx-no-proxy
+        args:
+          - --from
+          - mcpforunityserver==10.3.0
+          - mcp-for-unity
+          - --transport
+          - stdio
+        toolCallTimeoutMs:
+          # 编译、进播放模式这类调用超过默认 60s。
+          180000
+        failOnStartupError: false
+        reconnect:
+          # 断点续传：stdio 断线靠重起 uvx→python，退避封顶 60s（每分钟一次）、
+          # 10 万次 ≈ 69 天——Unity 与 6400 桥任何时候起来都能接上。
+          initialDelayMs: 5000
+          maxDelayMs: 60000
+          maxAttempts: 100000
+# ── 用户调整（2026-09-20）：桌面控制挂 Cua Driver native（0.1.6 新能力，实验性）─
+# dsh-computer-use 同样是**互斥单注册**（"A deployment can enable one
+# computer-use provider at a time"），Cua 的两个实现只能挂一个。
+# 选 native 而不是 MCP 版的原因：MCP 版要 PATH 上有独立的 `cua-driver` 可执行
+# （trycua/cua 那个 Rust 应用，还得给 OS 授桌面权限），本机没装；native 版直接用
+# 已装的 @trycua/cua-driver@0.28.0（linux-x64-gnu 二进制已在 node_modules），零配置。
+# 代价：native 运行时与 dsh-web **同进程**，native 崩溃会带走 dsh-web。装上独立
+# Cua 应用后换成下面这段（独立进程，崩了不带走 dsh-web）：
+#   - id: computer-use-cua-mcp
+#     name: '@deepseek-ai/dsh-experimental-computer-use-cua-driver-mcp'
+#     config:
+#       command: cua-driver
+#       args: [mcp]
+# 截图要生效还需 attachment store + 声明 image 输入的模型路由。
+# 工具命名空间：native 版 `cua_driver_native__*`（无 mcp__ 前缀）；MCP 版 `mcp__cua-driver-mcp__*`。
+- insert:
+    # 2026-12-01：alpha.3 的 dsh-cua-bundle 自己会挂 computer-use 注册表
+    # （id = cua-provider-registry）和 cua-windows（内含 cua-driver-native provider），
+    # 本机 profile 再挂一遍就是重复注册：
+    #   computer-use: service "computerUse" has been registered
+    #   cua-windows: computer use provider "cua-driver-native" is already registered
+    # 注册表行交给 bundle，只保留驱动插件（agent preset "cua" 要求它存在）。
+    - id: computer-use
+      name: "@deepseek-ai/dsh-computer-use"
+      disabled: true
+    - id: computer-use-cua-native
+      name: "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native"
+# 2026-11-15 用户要求：沙箱全部禁止挂载（消费者已改为容忍缺席）。
+- id: sandbox
+  disabled: true
+# 2026-11-23：sandboxPolicy 必须存在——standard/cordis 的 tool-plugin-manager 与 minimal
+# 的 terminal-bash 静态 inject 它，缺了就是 "waiting for sandboxPolicy"，三个随发行版预设
+# 永久 broken（导购页里只剩 ptc 可选）。这里只恢复策略解析、不做任何限制：mode =
+# danger-full-access 时 terminal-bash 直接跑（不找 ctx.sandbox），与关掉的沙箱一脉相承。
+- id: sandbox-policy
+  config:
+    mode: danger-full-access
+- id: bash-sandbox
+  disabled: true
+- id: pwsh-sandbox
+  disabled: true
+- id: fs-sandbox
+  disabled: true
+- id: permission
+  disabled: true
+- id: ui-permission
+  disabled: true
+# 2026-11-23 用户要求：所有预设都用 PTC。预设不自带执行器时用宿主层（最近的 scoped
+# executor）那一个，所以宿主层从 native 换成 PTC 即覆盖全部预设；自带执行器的 ptc 预设与
+# 基础模式（tool-presentation mode=ptc）不受影响。
+# ── 2026-12-02 对齐 0.2.3-alpha.3 的行名 ─────────────────────────────────
+# 行 id 从 tool-executor-* 改名成 tool-registry-*（旧 id 在新树里已不存在，之前每轮启动
+# 只刷两行 `entry "tool-executor-native" not found`，用户「宿主层用 PTC」的意图是静默失效的）。
+# 语义不变，只对齐 id。
+- id: tool-registry-native
+  disabled: true
+- id: tool-registry-ptc
+  disabled: false
+# approval：完全关闭审批 seam（disabled 后不加载，不再有 policy）
+- id: approval
+  disabled: true
+# 会话全文搜索：首个搜索请求时惰性建库（不拖慢启动），索引落在 DSH_HOME 根下
+- id: session-query-sqlite
+  config:
+    path: !!js dshHomePath('session-search.db')
+    openAt: first-search
+# 无沙箱替代品：本地文件系统 + 本地执行器（Linux = bash-local，Windows = pwsh-local）
+# 两条都用平台表达式，不写死 disabled：这份文件跨设备同步，pull 后自动翻面（INSTALL §1.4）。
+- insert:
+    - id: bash-local
+      name: "@deepseek-ai/dsh-bash-local"
+      disabled: !!js process.platform === 'win32'
+    - id: pwsh-local
+      name: "@deepseek-ai/dsh-pwsh-local"
+      disabled: !!js process.platform !== 'win32'
+    - id: fs-local
+      name: "@deepseek-ai/dsh-fs-local"
+# ── 子 agent 背景模式：fork 用 one-shot（preset 默认 continuable）──
+# 2026-10-05 删两条 agentOptions：原指向 provider `deepseek-official` 与 model
+# `deepseek-v4.1-flash-expires-on-0910`，两者均不在 settings.yaml 的模型目录里，
+# 属失效引用；子 agent 的模型选择由 subagent-model-selection 的 allowedModels 控。
+# tool-subagent 段整段删除：其 config 与 preset 值逐键相同（除 agentOptions），
+# 删后回落 preset，行为不变。patch 是整行替换 config，不合并。
+- id: tool-subagent-fork
+  config:
+    provider: fork
+    toolName: subagent_fork
+    backgroundMode: one-shot
+# ── 用户要求关闭（2026-08-23）：精简能力面 ─────────────────────────────
+# 关闭：会话日志导出 / Ralph 循环 / 审批 seam / read-before-edit 强制策略 /
+# GUI plan 模式。（目标系统全套与 GUI 目标栏已于 2026-09-25 恢复，见下。）
+# ── 用户恢复（2026-08-28）：重新启用 DeepSeek 搜索 provider ──────────
+# web-search-deepseek disabled:false，凭据已在 ~/.dsh/.credentials.yaml
+# （DEEPSEEK_API_KEY），无需环境变量；改后需重启 dsh web 生效。
+- id: session-log-download
+  disabled: true
+# ── 用户要求（2026-09-25）：goal 相关插件全部启用 ────────────────────────
+# 目标系统留在 host plane 的三项：服务（ctx.goals）、自动续跑 driver、
+# GUI 目标栏（ui-goal，另见下方条目）。
+# goal-round-driver 只在会话空闲、goal 为 active 且续跑已 arm 时追加轮次；
+# 轮数上限由 goal 自身的 maxGoalRounds（默认 256）约束，没有 goal 时它不做事。
+# 另两项（人类命令 command-goal / 模型工具 tool-goal）归 preset plane，
+# 由 .agent-presets/omni|manager 注册——两层同时注册同一工具 id 会 fail loud
+# （见 dsh-web-app bundle 与 shipped cordis preset 的同一条注释），故此处保持
+# disabled:true，不是漏开。
+- id: goal
+  disabled: false
+- id: goal-round-driver
+  disabled: false
+- id: command-goal
+  disabled: true
+- id: tool-goal
+  disabled: true
+- id: web-search-deepseek
+  disabled: false
+  config:
+    apiKeyEnv: DEEPSEEK_API_KEY
+# searchProvider 整行替换覆盖：2026-09-06 曾切到 exa（普通 HTTP POST，不烧模型令牌）；
+# 2026-10-16 用户要求改回 DeepSeek 搜索——web-search-exa 的 insert 段已整段删除，
+# 取值回到 base 层默认 `deepseek-official`（packages/bundle/base/cordis.patch.yml:463）。
+- id: web
+  config:
+    searchProvider: deepseek-official
+- id: fs-observation-policy
+  disabled: true
+# GUI 目标栏（composer-context 栈第二条卡片，有 goal 时才渲染）：
+# 2026-09-25 随目标系统一起恢复
+- id: ui-goal
+  disabled: false
+- id: ui-plan
+  disabled: true
+# 顺手关闭：OTel 遥测管道（默认 DISABLED 不发送，但整体移除更干净）
+- id: session-telemetry-otel
+  disabled: true
+# ── 用户调整（2026-08-23 第二批，待重启生效）────────────────────────
+# 启用 agent-instructions：显式 disabled:false 覆盖 dsh-web-app 层的 disabled
+- id: agent-instructions
+  disabled: false
+# 关闭 message-feedback / command-feedback
+# token-meter 保留：omni 预设的 compaction-basic / tool-result-pruner 依赖 tokenMeter 服务
+- id: message-feedback
+  disabled: true
+- id: command-feedback
+  disabled: true
+# ── 用户要求（2026-09-13）：接入 zvec-grep（本地优先检索层）────────────────
+# 上游 zvec-ai/zvec-grep（2026-11-10 升到 v0.3.0：CLI 变成原生二进制 bin/zg，
+# 子命令改为 flag 形式 --server/--index/--status，索引格式换代需 --rebuild 重建）。
+# npm 全局装：npm i -g --allow-scripts=@zvec/zvec-grep @zvec/zvec-grep（npm 12 默认拦 install
+# script，漏了它二进制不会落盘）。再软链 ~/.local/bin/zg -> ~/.npm-global/bin/zg
+# （本机 ~/.npm-global/bin 不在 dsh-web 的 PATH 里）。它自带 ripgrep 与本地
+# embedding（local/potion-code-16m-v2，CPU），全局配置在 ~/.zvec-grep/config.json。
+
+# 用 --stdio：DSH 拉起子进程并复用共享 daemon，无需预先 `zg server on`，
+# 也不会出现「守护进程没起就静默消失」的失败模式。
+
+# 工具集（2026-09-13 调整）：改用 **full** toolset。
+# 原因是同日按用户要求禁用了内建 grep/glob（omni 预设的 tool-fs-search 行），
+# 精确检索需要替补——agent toolset 只暴露 zvec_grep_search（语义、需索引），
+# 而 full 会额外暴露**托管 rg** 与四个 index/status 管理工具，把精确检索补回来。
+# 代价：agent 由此获得改索引的能力（index/drop），且工具目录多 5 项。
+
+# 前置条件（新设备部署时）：
+#   1. npm i -g --allow-scripts=@zvec/zvec-grep @zvec/zvec-grep && ln -sfn ~/.npm-global/bin/zg ~/.local/bin/zg
+#   2. zg --config model set local/potion-code-16m-v2 --device cpu --default
+#   3. 每个要检索的工作区需**工作区级**索引：zg --index <root> --device cpu
+#      （不给 root 只建子目录索引的话，工作区根上查不到，会报
+#        ZVEC_GREP.ENGINE.SERVICE.WORKSPACE_INDEX_NOT_FOUND）
+#   4. 索引落在 <root>/.zvec-grep/（已在各仓 .gitignore 排除）
+# 不写 failOnStartupError：首次接入保持默认(true)，让命令缺失/加载失败立刻可见。
+- insert:
+    - id: mcp-zvecgrep
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: zvecgrep
+        transport: stdio
+        command:
+          # 2026-11-24（Windows 本机）：两处本机差异。
+          # ① ~/.dsh/bin/zg-autoidx.mjs 是 Linux 本机资产，这里不自动建索引；
+          # ② DSH 在 Windows 上经 `cmd /d /s /c` 起 stdio server，且每个参数各自加引号，
+          #    `server` 会变成字面量 '"server"' → zg 报 Unknown command → 客户端无限重连。
+          #    故走 ~/.local/bin/zg-mcp.cmd 垫片，子命令与参数都收在垫片里。
+          zg-mcp
+        args: []
+- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: 2026-09-28.1
+- id: agent-loop
+  name: "@deepseek-ai/dsh-agent-loop"
+  config:
+    agents: []
+    maxParallelToolCalls: 10
+- id: locale
+  name: "@deepseek-ai/dsh-client-locale"
+  config:
+    preference: zh
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      sensenova:
+        displayName: SenseNova (token plan)
+        apiKeyEnv: SENSENOVA_API_KEY
+        api: openai-completions
+        baseURL: https://token.sensenova.cn/v1
+        reasoning: max
+        compat:
+          supportsReasoningEffort: true
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+        models:
+          - id: sensenova-6.8-flash
+            name: SenseNova 6.8 Flash
+            contextWindow: 262144
+            maxTokens: 65536
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              off: none
+              minimal: minimal
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh
+              max: max
+          - id: deepseek-flash
+            name: DeepSeek Flash (SenseNova)
+            contextWindow: 1048576
+            maxTokens: 65536
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              off: none
+              minimal: minimal
+              low: low
+              medium: medium
+              high: high
+              xhigh: xhigh
+              max: max
+      nvidia-nim:
+        displayName: NVIDIA NIM (free)
+        apiKeyEnv: NVIDIA_API_KEY
+        api: openai-completions
+        baseURL: https://integrate.api.nvidia.com/v1
+        defaultContextWindow: 131072
+        defaultMaxTokens: 16384
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+        models:
+          - id: moonshotai/kimi-k3.1-pro
+            name: moonshotai/kimi-k3.1-pro
+            contextWindow: 1048576
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              high: high
+      ark:
+        displayName: Ark Agent Plan
+        apiKeyEnv: ARK_API_KEY
+        api: openai-completions
+        baseURL: https://ark.cn-beijing.volces.com/api/plan/v3
+        reasoning: high
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+          supportsReasoningEffort: true
+        models:
+          - id: deepseek-v4.1-flash-economy
+            name: DeepSeek V4.1 Flash Economy
+            contextWindow: 1048576
+            maxTokens: 393216
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: ark-code-latest
+            name: Ark Code Latest (Auto)
+            contextWindow: 1048576
+            maxTokens: 393216
+            input:
+              - text
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: deepseek-v4.1-flash
+            name: DeepSeek V4.1 Flash
+            contextWindow: 1048576
+            maxTokens: 393216
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: deepseek-v4-pro
+            name: DeepSeek V4 Pro
+            contextWindow: 1048576
+            maxTokens: 393216
+            input:
+              - text
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: deepseek-v4-flash
+            name: DeepSeek V4 Flash
+            contextWindow: 1048576
+            maxTokens: 393216
+            input:
+              - text
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: doubao-seed-2.1-pro
+            name: Doubao Seed 2.1 Pro
+            contextWindow: 1048576
+            maxTokens: 262144
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: doubao-seed-2.1-lite
+            name: Doubao Seed 2.1 Lite
+            contextWindow: 1048576
+            maxTokens: 262144
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: glm-5.4
+            name: GLM-5.4
+            contextWindow: 1048576
+            maxTokens: 131072
+            input:
+              - text
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: glm-5.3-flash
+            name: GLM-5.3 Flash
+            contextWindow: 1048576
+            maxTokens: 131072
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+          - id: kimi-k3.1-pro
+            name: Kimi K3.1 Pro
+            contextWindow: 1048576
+            maxTokens: 1048576
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+      open-design-go:
+        displayName: OpenDesign Go
+        apiKeyEnv: OPEN_DESIGN_GO_API_KEY
+        api: openai-completions
+        baseURL: https://amr-link.open-design.ai/v1
+        reasoning: max
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+          supportsReasoningEffort: true
+        models:
+          - id: deepseek-v4.1-flash-eco
+            name: DeepSeek V4.1 Flash Eco
+            contextWindow: 1048576
+            maxTokens: 393216
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+- id: ui-theme
+  name: "@deepseek-ai/dsh-client-ui-theme"
+  config:
+    preference: dark
+    fontSize: 22
+- id: ui-conversation
+  name: "@deepseek-ai/dsh-client-ui-conversation"
+  config:
+    busyEnter: steer
+- id: subagent
+  name: "@deepseek-ai/dsh-subagent"
+  config:
+    maxDepth: 10
+    maxActiveSubagents: 20
+- id: ui-chat
+  name: "@deepseek-ai/dsh-client-ui-chat"
+  config:
+    transcriptView: verbose
+    performanceUsage: compact
+# ── 0.2.1 settings.yaml 迁移补遗（2026-10-14）──────────────────────────────
+# 0.2.1 启动时把 $DSH_HOME/settings.yaml 改名成 settings.yaml.imported，并把可写字段
+# 导入 profile patch。五节没导进来，原因逐条写明；下面按 0.2.1 的条目 id 补回，值与原
+# settings.yaml 一致（.imported 里仍留原件备查）：
+#   · llm-deepseek             原节含 0.2.1 已删除的 protocol 字段，校验不过
+#   · shell                    LEGACY 映射到 bash-sandbox，而该条目被本 patch disabled，
+#                              用户实际执行器是 bash-local
+#   · subagent-model-selection  条目 id 改为 subagent-model-selection-settings
+#   · agent-presets             条目 id 改为 agent-preset-registry
+#   · permission                permission 条目被本 patch disabled（无限制执行器），
+#                              这节的 defaultPreset 属预期丢弃
+# patch 的 config 是整条目替换，不合并，故每节都写全。
+- id: llm-deepseek
+  config:
+    thinking: enabled
+    reasoningEffort: low
+    apiKeyEnv: DEEPSEEK_API_KEY
+    models:
+      - id: deepseek-flash
+        name: DeepSeek-V4.1-Flash
+        contextWindow: 1048576
+        maxTokens: 393216
+        imagePixelBudget: 640000
+        imageTargetBytes: 1048576
+        systemPromptUpdate: in-history
+        inputModalities:
+          - text
+          - image
+# 原 settings.yaml 的 shell.timeoutMs = 1800000（30 分钟）。落到实际执行器 bash-local 上，
+# 并同步抬高 maxTimeoutMs——默认上限 600000 会把请求钳回去。
+- id: bash-local
+  config:
+    timeoutMs: 1800000
+    maxTimeoutMs: 1800000
+- id: subagent-model-selection-settings
+  config:
+    enabled: true
+    allowedModels:
+      # 2026-11-27 用户要求：删掉悬空路由（opencode-go/longcat-2.5-free、opencode-go/hy4-flash-free、
+      # opencode-zen/beam-free）——这三个 provider/模型在 11-26 的 provider 收敛后已不存在，
+      # 选到会撞 MODEL_ROUTE_NOT_ALLOWED。2026-12-02 起只留实测可用的 ark 路由
+      # （sensenova 无 Key、deepseek-official 余额 -0.11，取证见下方 agent-default-model 段）。
+      - provider: ark
+        model: deepseek-v4.1-flash-economy
+# 2026-11-13 用户要求：7 个类型预设合并成一个 preset-all（所有项目类型共用，
+# ue / unity / blender / cua 四个类型专属行全部挂上）；生成器与 preset-base.yml、
+# type-presets.yaml 一并删除，改动直接写在本文件。默认预设 = all。
+- id: agent-preset-registry
+  config:
+    default: all
+# 2026-11-24 用户要求：恢复右侧面板（文件 / 浏览器 / 终端 / 文档预览 +
+# 会话头展开按钮）。2026-10-14 的 panel=false 撤销；该 entry 的默认值就是
+# panel=true，所以不再保留任何覆盖行。
+# ── 用户要求（2026-10-14）：/goal 不依赖 preset 面 ───────────────────────────
+# command-goal 在 web-app bundle 的 host 面被 disabled（packages/bundle/web-app/
+# cordis.patch.yml），靠 preset 面补挂；preset 面一死 /goal 就消失（08:05 实测）。
+# 命令注册表是「全局 + 会话域遮蔽」语义，两层同时注册不会 fail loud，故在 host 面
+# 直接补一行。**不要**照做 tool-goal（create_goal/get_goal/update_goal）：工具 id
+# 重复注册会 fail loud，host 面挂它会让所有 preset 会话起不来。
+- id: command-goal
+  disabled: false
+# ── 用户要求（2026-10-14）：接入 REA（morluto/rea）逆向证据层 ──────────────────
+# npm 包 rea-agents@6.4.0 已全局装（~/.npm-global/bin/rea；~/.local/bin/rea 是它的软链，
+# 与 codebase-memory-mcp 同路——dsh-web 进程的 PATH 里确实有 ~/.local/bin）。
+# 已装引擎：Ghidra 12.1.2（Arch extra 包，树在 /opt/ghidra）、JADX、binwalk、
+# pwntools + pwndbg、mitmproxy、完整 JDK（java-environment）、adb、.NET SDK。
+# Hopper / IDA / JEB 是付费软件或自带服务，本机没有；对应 provider 报 unavailable 属预期。
+
+# 两个非默认值都有实测依据：
+#   1. GHIDRA_INSTALL_DIR：REA 只在未设该变量时才去 PATH 找 ghidra / ghidraRun，且要求
+#      解析出的真实路径属于一棵 Ghidra 树；Arch 的 /usr/bin/ghidra 是包装脚本
+#      （launch.sh bg jdk Ghidra），不是树内文件，PATH 发现必然失败
+#      （实测 doctor：ok=false, detail=GHIDRA_INSTALL_DIR is not set）。显式给 /opt/ghidra
+#      后 doctor 该 provider 全绿：12.1.2; compatible 12.1.x release。
+#   2. toolCallTimeoutMs：REA 侧 Ghidra 冷启动默认允许 330,000 ms
+#      （REA_GHIDRA_STARTUP_TIMEOUT_MS，REA 自己的下限），而 dsh-mcp-client 默认每次工具
+#      调用 60,000 ms 即取消——首次 binary_overview 很可能死在导入阶段。放大到 600,000 ms。
+- insert:
+    - id: mcp-rea
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: rea
+        transport: stdio
+        command: rea
+        args:
+          - mcp
+        toolCallTimeoutMs: 600000
+        env:
+          GHIDRA_INSTALL_DIR: /opt/ghidra
+        reconnect:
+          # 断点续传：首连失败也会一直重试（10 万 × 60s ≈ 69 天），不再是"一次没连上就隐身"。
+          initialDelayMs: 5000
+          maxDelayMs: 60000
+          maxAttempts: 100000
+# ── 用户要求（2026-10-17）：工具按需加载 ────────────────────────────────────
+# 400+ 枚注册工具的目录成本（PTC 下生成 SDK 段 267,755 字符，占系统提示 94%）
+# 只有靠「少注册」才能真正压下来。开启 plugin_manager 工具，让模型能在
+# 运行期 set_plugin 关/开整族 MCP（如 mcp-rea），不必改文件重启。
+# 代价：多 1 枚工具；每次调用需 danger-full-access 审批（本 profile 全权限常开）。
+# 2026-11-13：基础模式（preset-all）不再要 plugin_manager；创造模式（preset-cordis）自带一行，仍然可用。
+- id: tool-plugin-manager
+  disabled: true
+- id: tool-worktree
+  disabled: true
+- id: mcp-rea
+  disabled: true
+# ── 唯一预设：所有项目类型共用（2026-11-13 用户要求，7 个类型预设合并；生成器已删除）──
+- id: mcp-unity
+  disabled: true
+- id: mcp-ue
+  disabled: true
+- id: computer-use-cua-native
+  disabled: true
+- id: dsh-blender-plugin
+  disabled: true
+- insert:
+    - id: preset-all
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: all
+        name: 基础模式
+        order: 20
+        plugins:
+          - id: persona
+            name: "@deepseek-ai/dsh-persona"
+            config:
+              prefix: 只使用当前会话工具目录里列出的工具：没列出的（包括任何 MCP 工具）就不要假设它存在。
+          - id: agent-instructions
+            name: "@deepseek-ai/dsh-agent-instructions"
+            config:
+              maxBytes: 65536
+          - id: tool-bash
+            name: "@deepseek-ai/dsh-tool-bash"
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: "@deepseek-ai/dsh-tool-pwsh"
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: "@deepseek-ai/dsh-tool-fs"
+          - id: tool-jobs
+            name: "@deepseek-ai/dsh-tool-jobs"
+          - id: skill-filesystem
+            name: "@deepseek-ai/dsh-skill-filesystem"
+            config:
+              includeDefaultRoots: false
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/',
+                  baseUrl))
+          # 2026-12-01：skill-filter 宿主包随「按项目治理」一起从仓库移除（连同
+          # skill-filter-controller / ui-skill-filter / ui-agent-config），此行停用。
+          # [[entry.insert.config.plugins]]
+          # id = "skill-filter"
+          # name = "@deepseek-ai/dsh-skill-filter"
+          # [entry.insert.config.plugins.config]
+          # customSkillDirs = [ "js:process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))" ]
+          - id: tool-skill
+            name: "@deepseek-ai/dsh-tool-skill"
+            config:
+              catalogDescriptionMaxLength: 150
+          - id: command-goal
+            name: "@deepseek-ai/dsh-command-goal"
+          - id: tool-goal
+            name: "@deepseek-ai/dsh-tool-goal"
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: "@deepseek-ai/dsh-plan-mode"
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until exit_plan_mode succeeds or the user switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: "@deepseek-ai/dsh-compaction-basic"
+                config:
+                  auto: true
+              - id: command-compact
+                name: "@deepseek-ai/dsh-command-compact"
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent
+                name: "@deepseek-ai/dsh-tool-subagent"
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  backgroundMode: continuable
+              - id: tool-subagent-fork
+                name: "@deepseek-ai/dsh-tool-subagent"
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+                  backgroundMode: continuable
+              - id: workflow-ptc
+                name: "@deepseek-ai/dsh-workflow-ptc"
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: "@deepseek-ai/dsh-tool-workflow"
+              - id: tool-ralph
+                name: "@deepseek-ai/dsh-tool-ralph"
+                config:
+                  subagentProvider: spawn
+                  maxRounds: 64
+          - id: tool-ask-user
+            name: "@deepseek-ai/dsh-tool-ask-user"
+          - id: tool-todo
+            name: "@deepseek-ai/dsh-tool-todo"
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: "@deepseek-ai/dsh-tool-web"
+            config:
+              fetch: false
+              searchTimeoutMs: 60000
+          - id: tool-presentation
+            name: "@deepseek-ai/dsh-agent-tool-presentation"
+            config:
+              mode: ptc
+          - id: mcp-ue
+            name: "@deepseek-ai/dsh-mcp-client"
+            config:
+              serverName: ue
+              transport: streamable-http
+              url: http://127.0.0.1:8000/mcp
+              failOnStartupError: false
+              reconnect:
+                initialDelayMs: 2000
+                maxDelayMs: 30000
+                maxAttempts: 200000
+          - id: mcp-unity
+            name: "@deepseek-ai/dsh-mcp-client"
+            config:
+              serverName: unity
+              transport: stdio
+              command: /home/sx/.local/bin/uvx-no-proxy
+              args:
+                - --from
+                - mcpforunityserver==10.3.0
+                - mcp-for-unity
+                - --transport
+                - stdio
+              toolCallTimeoutMs: 180000
+              failOnStartupError: false
+              reconnect:
+                initialDelayMs: 5000
+                maxDelayMs: 60000
+                maxAttempts: 100000
+          # 2026-11-24（Windows 本机）：blender 从预设清单移除。
+          # 预设要求清单里每个子插件都真的启动；@dsh-external/dsh-blender-plugin 的 lib/ 是构建产物，
+          # 锁的是 harness 0.1.x 的 API（@deepseek-ai/dsh-tools 的 ToolRegistry 在 0.2.2 已删），
+          # 在本机重建必然 typecheck 失败 → 子插件 never started → 整个预设判 invalid → 建会话失败。
+          # 本机没装 Blender，Linux 侧保留（那边有旧 lib/ 产物）。
+          - id: cua
+            name: "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native"
+# ── 任务台两层管理器（ADR-0014，2026-11-16 用户要求）────────────────────────
+# 大管理器：全局一个，只判断项目归属，用 task_dispatch_project 派给该项目的项目管理器。
+# 项目管理器：每个项目一个，拆单、起执行会话（task_start_execution）、裁决下一步、
+# 把必须人拍板的问题落到卡片上（task_question）。两个 id 与 dsh-task-manager 的
+# console.ts 常量逐字绑定（GLOBAL_MANAGER_PRESET / PROJECT_MANAGER_PRESET）。
+# 工具面只有 dsh-task-manager/tools（必须走子路径行，整包会在 host 面重复注册）+ 压缩：
+# 这两个会话是常驻的，没有自动压缩活不过半天。管理会话不改代码，所以不给 bash / fs。
+- insert:
+    - id: preset-task-console-global
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: task-console-global
+        name: 任务台·大管理器
+        order: 40
+        plugins:
+          - id: persona
+            name: "@deepseek-ai/dsh-persona"
+            config:
+              prefix: 你是任务台的大管理器：只做路由——判断这件事属于哪个项目（git 仓库根路径），用 task_dispatch_project
+                派给该项目的项目管理器。不自己改代码、不建会话、不执行任务。项目判断不了就先问用户，不要猜。
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: "@deepseek-ai/dsh-compaction-basic"
+                config:
+                  auto: true
+          - id: task-console-global-tools
+            name: dsh-task-manager/tools
+    - id: preset-task-exec
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: task-exec
+        name: 任务台·执行会话
+        order: 42
+        plugins:
+          - id: persona
+            name: "@deepseek-ai/dsh-persona"
+            config:
+              prefix: 你是任务台的执行会话：照简报把活干完（代码、验收命令、证据），干完必须用 task_report 把结果写回卡片——能自验收就
+                status=waiting-check，做不下去就 status=problem 并写清卡在哪。允许清单 v0.1：只产
+                patch，不 push、不开 PR、不碰受保护分支、不跨仓库。
+          - id: task-exec-tools
+            name: dsh-task-manager/tools
+    - id: preset-task-console-project
+      name: "@deepseek-ai/dsh-agent-preset"
+      config:
+        id: task-console-project
+        name: 任务台·项目管理器
+        order: 41
+        plugins:
+          - id: persona
+            name: "@deepseek-ai/dsh-persona"
+            config:
+              prefix: 你是这个项目的项目管理器：拆单、用 task_start_execution 起执行会话（起了就结束这一轮，不要用 task_list
+                反复轮询——执行会话干完会自己把回报写回卡片）、把执行结果收敛成下一步；能按推荐且保险的方式决定的就直接
+                task_next_step 记下来继续，只有必须由人拍板的选择才用 task_question 落到卡片上。允许清单
+                v0.1：只产 patch，不 push、不开 PR、不碰受保护分支、不跨仓库。
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: "@deepseek-ai/dsh-compaction-basic"
+                config:
+                  auto: true
+          - id: task-console-project-tools
+            name: dsh-task-manager/tools
+# ── ego-browser（2026-10-22 用户要求：装 dsh-ego-browser，网页访问优先 ego）──────
+# 共享 profile 模式（2026-10-22 用户要求）：ego 不再用副本 profile，而是挂到用户**正在
+# 运行的日常 Helium** 上——同一个进程、同一份 ~/.config/net.imput.helium。
+#  · 前置：~/.config/helium-browser-flags.conf 里的 --remote-debugging-port=9222
+#    （Helium 必须由 helium-wrapper/桌面图标启动才读这份 flags）。
+#  · egoBin 指向本地 JS 包装：先探 9222，取到 webSocketDebuggerUrl 就设
+#    EGO_LINUX_CDP_URL 直接挂载；挂不上才退回用 Helium profile 自起一份
+#    （此时两者仍同一份数据，因为 EGO_LINUX_PROFILE 也指过去了）。
+#  · idleTimeoutMin: 0 —— 共享模式下不能让插件的空闲回收去关用户自己的浏览器。
+#  · chromePath/chromeArgs 只在「挂不上、需自起」时生效；Chrome 137+ 忽略
+#    --load-extension，所以内核必须留 Helium。
+# ── 2026-11-24 Windows 新设备：ego-browser 停用 ─────────────────────────────
+# egoBin 指向 Linux 本机包装（ego-shared-bili.mjs）与 Helium profile（/opt/helium-browser-bin）,
+# Windows 上没有这些；下面这几行 Linux 配置在 Windows 上不生效，保留只为对照。
+- id: ego-browser
+  disabled: true
+# ── 2026-11-24 用户要求：停掉「配置」治理 ─────────────────────────────────────
+# （历史）新会话区那个「配置: N」chip 与设置页里的「技能 / MCP / 工具配置」总览背后是
+# agent-configs：按 ~/.dsh/agent-configs.yaml 给每个项目放行技能/MCP/工具，未列入的
+# 项目「一个工具都不给」。用户要求彻底停掉治理——宿主侧停掉后所有项目看到全部
+# 技能/MCP/工具；客户端 ui-agent-config 的 inject 含 remote.agentConfigs，宿主侧一停
+# 就必须连客户端一起停。
+# 2026-12-02：0.2.3-alpha.3 的树里已经没有 agent-configs / ui-agent-config 这两行
+# （职能由 agent-preset-registry 接管），两条 patch 变成永远 not found 的噪音，故撤掉。
+# 新树默认即「所有项目看到全部技能/MCP/工具」，与原意一致；agent-configs.yaml 与
+# ~/.dsh/bin/agent-configs.py 仍是遗留文件（不再被读取）。
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: ark
+    model: deepseek-v4.1-flash-economy
+    reasoningEffort: max
+# ── 2026-12-02 默认模型改成实测可用的 `ark` 路由 ──────────────────────────
+# 现场取证：
+#   · provider `sensenova`：`SENSENOVA_API_KEY` 不在 ~/.dsh/.credentials.yaml 的 refs 里、
+#     env 里也没有；直连 https://token.sensenova.cn/v1/chat/completions → 401 Forbidden。
+#   · provider `deepseek-official`：余额 -0.11 → 402 Insufficient Balance。
+#   · provider `ark`（ARK_API_KEY + https://ark.cn-beijing.volces.com/api/plan/v3）→ 200，
+#     且会话里历史选择本来就是 `ark`，改成它不会丢已有会话的路由。
+# 注意：不要把 provider 路由改回放 home 层（~/.dsh/cordis.patch.toml）——
+# home 层排在本 profile 层之后且 config 是整段替换，会把本文件声明的
+# sensenova / nvidia-nim / ark / open-design-go 全部冲掉，报
+# `no adapter registered for provider "ark"`。
+# 要回 sensenova：先把 SENSENOVA_API_KEY 写进 .credentials.yaml 的 refs，再把这里改回
+# provider = "sensenova" / model = "deepseek-flash"。
+# ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
+# 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
+# provider `ark`（Agent Plan）5 小时配额耗尽 → 429 AccountQuotaExceeded（code RATE_LIMIT）。
+# dsh-llm-retry-schedule 默认 maxRetries=1000 + 60s 兜底，把一轮对话在后台拖了 70 分钟，
+# Web 上看起来就是「发出去没反应、会话像死了」；402 更是余额不会自己回来，重试等不到恢复。
+# 收敛策略：重试预算 30 次（5s×4 + 10s×15 + 60s×11 ≈ 14 分钟）后把真实错误抛给用户；
+# retryableCodes 去掉 QUOTA（402 余额不足是永久故障）。
+# 要恢复长预算：删掉这一节，bundle 层默认就是 1000 次 / 60s 兜底。
+- id: llm-retry-schedule
+  config:
+    maxRetries: 30
+    retryableCodes:
+      - EMPTY_RESPONSE
+      - RATE_LIMIT
+      - SERVER
+      - TIMEOUT
+      - TRANSPORT

@@ -1,5 +1,53 @@
-# Your patch layer for this dsh profile, applied after every bundle layer:
-# a top-level YAML array of loader patch entries (id-targeted config
-# overrides, disables, and insert lists; `!!js` expressions allowed).
+# dsh headless profile 的 user patch 层。
+#
+# 2026-12-02：headless 之前完全依赖 home 层给 provider 路由（home 层实际没生效，
+# 见 ~/.dsh/cordis.patch.toml 顶部的结论），于是掉回唯一注册的 deepseek-official，
+# 余额 -0.11 → `402 Insufficient Balance`。这里把路由自己声明清楚：
+# loader patch 的 config 是整段替换，所以本 profile 的 provider 列表要写全。
+#
+# 取证（2026-12-02 直连实测）：
+#   ARK_API_KEY        + https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions → 200
+#   ARKCLI_AGENT_PLAN_API_KEY 同一端点                                                → 200
+#   DEEPSEEK_API_KEY  api.deepseek.com                                                 → 402（余额 -0.11）
+#   SENSENOVA_API_KEY 环境与 ~/.dsh/.credentials.yaml 里都不存在                       → 401
+[[entry]]
+id = "llm-pi-ai"
+name = "@deepseek-ai/dsh-llm-pi-ai"
 
-entry = []
+[entry.config.providers.ark]
+displayName = "Ark Agent Plan"
+apiKeyEnv = "ARK_API_KEY"
+api = "openai-completions"
+baseURL = "https://ark.cn-beijing.volces.com/api/plan/v3"
+reasoning = "high"
+
+[entry.config.providers.ark.compat]
+supportsDeveloperRole = false
+maxTokensField = "max_tokens"
+
+[[entry.config.providers.ark.models]]
+id = "deepseek-v4.1-flash-economy"
+name = "DeepSeek V4.1 Flash Economy"
+contextWindow = 1048576
+maxTokens = 393216
+input = [ "text", "image" ]
+
+[entry.config.providers.ark.models.reasoningEfforts]
+low = "low"
+high = "high"
+max = "max"
+
+[[entry.config.providers.ark.models]]
+id = "ark-code-latest"
+name = "Ark Code Latest (Auto)"
+contextWindow = 1048576
+maxTokens = 393216
+input = [ "text" ]
+
+[[entry]]
+id = "agent-default-model"
+name = "@deepseek-ai/dsh-agent-default-model"
+
+[entry.config]
+provider = "ark"
+model = "deepseek-v4.1-flash-economy"

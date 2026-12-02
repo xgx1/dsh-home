@@ -2,6 +2,15 @@
 
 只放**任何工作区都成立**的规则；工作区特有的路径与仓库事实（DSH 检出在哪、dsh-extensions 的 submodule、install-skill.sh 用法）落在各自工作区的 AGENTS.md。
 
+## 补丁文件铁律（2026-12-02 血案）
+
+完整事故复盘与改动清单：**`~/.dsh/HANDOVER-2026-12-02-dsh-boot-fixes.md`**（动 `cordis.patch.*` 前先读）。四条不能忘：
+
+1. **一个层只留一个方言文件**：同目录 `.toml` 与 `.yml` 并存时，运行时取 `.toml`、旧版 `--dump-config` 取 `.yml` → 两份内容不同就是 dump 骗人。转换必须在同一次操作里删掉另一份。
+2. **别把 YAML 写进 `.toml`（反之亦然）**：解析器按扩展名选方言，写错 = 重启必死（`Invalid TOML document: illegal character in key`）。`dsh-web-launch.ps1` 的 BOM 守卫救不了这个。
+3. **home 层（`~/.dsh/cordis.patch.*`）禁止声明 `llm-pi-ai.providers` / `agent-default-model`**：home 层排在 profile 层之后，且 patch 的 `config` 是**整段替换不是深合并**，写了会抹掉所有 profile 的路由与默认模型（现场症状 `NO_ADAPTER: no adapter registered for provider "ark"`）。provider 路由的家在各自 `profiles/<名>/cordis.patch.*`。
+4. **改完必跑 `dsh <profile> --dump-config | grep "not found"`**：0.2.x 行 id 会漂移（`tool-executor-*`→`tool-registry-*`，`agent-configs`/`ui-agent-config` 已删除），旧 id 不报错、只静默失效。
+
 ## 修改位置
 
 - **改动默认提交并推送**：`~/.dsh`、`dsh-extensions` 与其 submodule 提交后直接推 origin（submodule 先推，再推上级），不必每次再问。（2026-10-17 用户指示）submodule 改动在各自目录里提交，上层只保存指针。
@@ -14,9 +23,9 @@
 
 ## 每个工作区能看到什么（按项目治理已停用，2026-11-24）
 
-**停用原因与现状**：新会话区那个「配置: N」chip 与设置页的「技能 / MCP / 工具配置」总览已去掉——`agent-configs` 与 `ui-agent-config` 两行在 `profiles/web/cordis.patch.toml` 里 `disabled = true`（宿主侧先停，客户端 inject 的 `remote.agentConfigs` 随之消失，必须一起停）。个人层 `skill-filter.yaml`（`allow: []` 全禁）也已移走——**它和设备停治理是配套的**：技能只靠 agent-configs 放行，留着全禁层等于一个技能都不给。现状是所有工作区一律看到全部技能、全部 MCP、全部工具，没有白名单，也没有「未列入就不给」。
+**停用原因与现状**：新会话区那个「配置: N」chip 与设置页里的「技能 / MCP / 工具配置」总览已去掉——旧版靠 `agent-configs` / `ui-agent-config` 两行 `disabled = true` 实现。**2026-12-02 起这两行在新树里已不存在（职能转 `agent-preset-registry`），对应的两条 patch 已从 `profiles/web/cordis.patch.*` 撤销**（见 `HANDOVER-2026-12-02-dsh-boot-fixes.md` 故障 D）；新树默认状态就是「全部技能 / 全部 MCP / 全部工具对每个工作区可见」，意图不变。个人层 `skill-filter.yaml`（`allow: []` 全禁）也已移走——**它和设备停治理是配套的**：技能只靠 agent-configs 放行，留着全禁层等于一个技能都不给。
 
-**遗留（不再生效，别再照旧文档操作）**：`~/.dsh/agent-configs.yaml`、`~/.dsh/bin/agent-configs.py`、`~/.dsh/bin/audit-agent-configs.py` 保留但没人读；不要为了「让模型看见某技能」去改它，也不要再造 `skill-filter.yaml`。要恢复治理：删掉那两条 `disabled`，同时把个人层 `allow: []` 放回去。
+**遗留（不再生效，别再照旧文档操作）**：`~/.dsh/agent-configs.yaml`、`~/.dsh/bin/agent-configs.py`、`~/.dsh/bin/audit-agent-configs.py` 保留但没人读；不要为了「让模型看见某技能」去改它，也不要再造 `skill-filter.yaml`。要恢复白名单治理只能在 0.0.x 树里做——0.2.3 没有这个面，别再去找那两条 `disabled`。
 
 ## 会话产物落点（临时文件）
 
