@@ -170,3 +170,83 @@ curl -s -o /dev/null -w "%{http_code}\n" -c /tmp/cj -b /tmp/cj -L \
 5. 两个独立的既有小毛病（与本轮无关、不影响启动）：
    - `dsh-experimental-worktree` 报 `pending (waiting for service: sandbox)`
    - `dsh-cua-windows` 报 `computer use provider "cua-driver-native" is already registered`（重复注册）
+
+---
+
+## 6. 追加修复（12:00–12:15）：**重启"假成功"** —— web 在跑、一发消息就 402
+
+### 症状
+用户在 12:00 之后仍然"DSH 无法正常运行"：页面能打开（HTTP 200），但新建会话一发消息就
+`QUOTA: Insufficient Balance`（402）。**不是** patch 文件的问题——同一时刻用新进程
+`dsh web --no-open --port 3090` 起一份，立刻是正常的：
+
+```
+# 旧 host（pid 9080，启动于 11:43:48）
+default {'provider': 'deepseek-official', 'model': 'deepseek-flash'}
+routable ['deepseek-official']            # ← llm-pi-ai 一条路由都没有
+
+# 新 host（任意新端口）
+default {'provider': 'ark', 'model': 'deepseek-v4.1-flash-economy', 'reasoningEffort': 'max'}
+routable ['nvidia-nim', 'ark', 'deepseek-official']
+```
+
+### 根因链（两个 bug 叠加）
+1. **`restart-dsh-web.ps1` 的健康检查是假判据**：它只问"3080 有没有人在监听"。
+   `Stop-ScheduledTask` 之后旧 node 进程没死、任务仍是 `Running`，`Start-ScheduledTask`
+   变成 no-op；健康检查被**旧进程**的监听满足 → 日志写 `OK`，实际没重启。
+   于是 11:43:48 那个 host 一直活到 12:08（中间 11:49、12:05 两次"重启"全是空转）。
+2. **旧 host 被热重载成了空路由**：11:47–11:48 另一个会话把 profile patch 从
+   `.toml` 换成 `.yml`，而 app-boot 会**热重载 user layer**；正在运行的 host 在身边
+   文件被替换/短暂缺失的过程中重载成了 `llm-pi-ai` 零路由，于是所有新会话掉回
+   `deepseek-official`（余额 -0.11）→ 402。
+
+### 修法
+- `bin/restart-dsh-web.ps1` 的 worker 改成**认 PID**：
+  记旧监听 PID → `Stop-ScheduledTask` → 等旧 PID 真消失（超时则 `Stop-Process -Force`）
+  → `Start-ScheduledTask` → 等到**一个新 PID** 在 3080 监听才算 OK。
+  日志形如 `worker: OK 3080 listening by pid 27468 (was 15424), task state=Running`。
+  警告：`Get-NetTCPConnection` 在本机 **监听行的 `State` 是空的**，必须按
+  `RemotePort -eq 0 / RemoteAddress -eq 0.0.0.0` 判断，按 `State -eq 'Listen'` 会永远匹配不到。
+- 落地后实测（12:13）：
+  ```
+  worker: old listener pid=15424 → stop → start → OK 3080 listening by pid 27468 (was 15424)
+  ```
+  3080 页面 200；`modelCatalog` = ark 默认、routable 三条；真发一轮 prompt
+  → `ROUTE ark/deepseek-v4.1-flash-economy, reasoningEffort max`，回答 `FINALOK`，`turn/end completed`。
+
+### 由此得到的两条新铁律
+- **改 patch 文件前先停 host**（或改完立刻用 PID 视图重启）：长驻 host 会热重载 user layer，
+  在你的"写一半/删一半"窗口里重载出空配置，症状是"能开页面、一发消息就 402"。
+- **验证 web 是否真的健康，不要只看 HTTP 200**，看这三个 RPC 事实：
+  `session/modelCatalog` 的 `default` + `routableProviders`、真发一条 `session/prompt`、
+  以及 host 进程的 PID/启动时间是不是你刚起的那个。
+
+## 7. 可复制的诊断命令（web RPC，需要 `.web-token`）
+
+```bash
+# 1) 建立带 cookie 的会话
+curl -s -c /tmp/cj -b /tmp/cj -L -o /dev/null   "http://127.0.0.1:3080/?token=$(cat ~/.dsh/.web-token)"
+
+# 2) 运行时路由真相（唯一能证明"模型真的注册上了"的探针）
+curl -s -b /tmp/cj -X POST -H 'Content-Type: application/json'   -d '{"type":"client-request","rpcId":"t","method":"session/modelCatalog","payload":{"args":{}}}'   http://127.0.0.1:3080/api/session/modelCatalog
+#   期望: default.provider=ark, routableProviders 含 ark / nvidia-nim / deepseek-official
+
+# 3) 真发一轮（端到端）
+SID=$(curl -s -b /tmp/cj -X POST -H 'Content-Type: application/json'   -d '{"type":"client-request","rpcId":"c","method":"session/create","payload":{"args":{"request":{"cwd":"C:/Users/Admin/Project/MyAI"}}}}'   http://127.0.0.1:3080/api/session/create | python -c "import sys,json;print(json.load(sys.stdin)['result']['value']['sessionId'])")
+curl -s -b /tmp/cj -X POST -H 'Content-Type: application/json'   -d "{\"type\":\"client-request\",\"rpcId\":\"p\",\"method\":\"session/prompt\",\"payload\":{\"args\":{\"request\":{\"requestId\":\"r1\",\"sessionId\":\"$SID\",\"mode\":\"queue\",\"content\":[{\"type\":\"text\",\"text\":\"reply with exactly: OK\"}]}}}}"   http://127.0.0.1:3080/api/session/prompt
+# 4) 看结果：解压 ~/.dsh/sessions/<ws>/<sid>/session.v4.jsonl.zstd，确认
+#    request/header 的 provider=ark、有 assistant/message、turn/end reason=completed
+```
+
+## 8. `dsh tui` 现状（12:05 更新，比第 5 节更具体）
+
+- 已做：`dsh plugin --profile tui allow-version "@deepseek-ai/dsh-tui@0.0.1" --dsh-version 0.2.3-alpha.3 --accept-risk`；
+  新建 `profiles/tui/cordis.patch.toml`：把 tui bundle 的 `tools.mode: native` 抹成未设置
+  （0.2.3 里 `tools.mode` 已 nullable，旧值直接 `ValidationError`），并声明 `providers.ark` + 默认模型 ark。
+- **仍然不可用**，而且不是配置问题：用真 PTY 起 `dsh --profile tui` 得到
+  `TypeError: ctx.agents.roots is not a function` —— tui@0.0.1 调的是 0.0.1 代的 agents API，
+  0.2.3 已经不是这个形状。上游（turtle-ui）main 与 `feat/migrate-cmdline-service` 两支的
+  peer 都还是 `^0.0.1`，没有可用版本。
+- 结论：**要恢复 tui 只能给 turtle-ui 做一次真实移植**（或回退到 0.0.1 代 runtime）。
+  只加版本豁免不够，别再花时间试 config 对齐。
+

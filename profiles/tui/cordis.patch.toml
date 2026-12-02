@@ -1,0 +1,57 @@
+# dsh tui profile 的 user patch 层（2026-12-02 为 0.2.3-alpha.3 兼容性新增）。
+#
+# 背景：@deepseek-ai/dsh-tui@0.0.1（turtle-ui）是 0.0.1 时代的插件（peer 全是 ^0.0.1），
+# 已在 `dsh plugin --profile tui allow-version ... --accept-risk` 里显式豁免版本检查。
+# 但它的 bundle patch 用的是旧 config 形状，逐条被新 schema 拒掉，因此这里逐条对齐：
+#   · `tools.mode: native` —— 0.2.3 的 tools.mode 已是 nullable（工具实现改由
+#     tool-registry-* 行选），旧值直接 ValidationError。patch 的 config 是整段替换，
+#     写空表即把 mode 抹成"未设置"。
+[[entry]]
+id = "tools"
+
+[entry.config]
+
+# provider 路由与默认模型：home 层不再声明（见 ~/.dsh/HANDOVER-2026-12-02-dsh-boot-fixes.md，
+# home 层声明 providers 会整段替换掉各 profile 的声明）。tui 若不给默认路由会掉到
+# deepseek-official（余额 -0.11 → 402），所以这里配成实测可用的 ark。
+[[entry]]
+id = "llm-pi-ai"
+name = "@deepseek-ai/dsh-llm-pi-ai"
+
+[entry.config.providers.ark]
+displayName = "Ark Agent Plan"
+apiKeyEnv = "ARK_API_KEY"
+api = "openai-completions"
+baseURL = "https://ark.cn-beijing.volces.com/api/plan/v3"
+reasoning = "high"
+
+[entry.config.providers.ark.compat]
+supportsDeveloperRole = false
+maxTokensField = "max_tokens"
+
+[[entry.config.providers.ark.models]]
+id = "deepseek-v4.1-flash-economy"
+name = "DeepSeek V4.1 Flash Economy"
+contextWindow = 1048576
+maxTokens = 393216
+input = [ "text", "image" ]
+
+[entry.config.providers.ark.models.reasoningEfforts]
+low = "low"
+high = "high"
+max = "max"
+
+[[entry.config.providers.ark.models]]
+id = "ark-code-latest"
+name = "Ark Code Latest (Auto)"
+contextWindow = 1048576
+maxTokens = 393216
+input = [ "text" ]
+
+[[entry]]
+id = "agent-default-model"
+name = "@deepseek-ai/dsh-agent-default-model"
+
+[entry.config]
+provider = "ark"
+model = "deepseek-v4.1-flash-economy"

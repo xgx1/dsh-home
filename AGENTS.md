@@ -9,7 +9,9 @@
 1. **一个层只留一个方言文件**：同目录 `.toml` 与 `.yml` 并存时，运行时取 `.toml`、旧版 `--dump-config` 取 `.yml` → 两份内容不同就是 dump 骗人。转换必须在同一次操作里删掉另一份。
 2. **别把 YAML 写进 `.toml`（反之亦然）**：解析器按扩展名选方言，写错 = 重启必死（`Invalid TOML document: illegal character in key`）。`dsh-web-launch.ps1` 的 BOM 守卫救不了这个。
 3. **home 层（`~/.dsh/cordis.patch.*`）禁止声明 `llm-pi-ai.providers` / `agent-default-model`**：home 层排在 profile 层之后，且 patch 的 `config` 是**整段替换不是深合并**，写了会抹掉所有 profile 的路由与默认模型（现场症状 `NO_ADAPTER: no adapter registered for provider "ark"`）。provider 路由的家在各自 `profiles/<名>/cordis.patch.*`。
-4. **改完必跑 `dsh <profile> --dump-config | grep "not found"`**：0.2.x 行 id 会漂移（`tool-executor-*`→`tool-registry-*`，`agent-configs`/`ui-agent-config` 已删除），旧 id 不报错、只静默失效。
+4. **重启 dsh-web 必须验证「PID 真的换了」**：`bin/restart-dsh-web.ps1` 已按 PID 判据重写（记旧监听 PID → 等它真死 → 起新的 → 要求新 PID 监听 3080）。别再写"3080 在监听 = OK"的检查：旧进程没死时 `Start-ScheduledTask` 是 no-op，健康检查会被旧进程满足（2026-12-02 12:00 因此白转两次，web 页面 200 但一发消息就 402）。注意本机 `Get-NetTCPConnection` 的**监听行 State 是空的**，只能按 `RemotePort -eq 0` 认监听。
+5. **改 `profiles/*/cordis.patch.*` 前先停 host**：长驻 host 会热重载 user layer，在"写一半 / 删一半"窗口里会重载出空配置（典型症状：页面能开、新建会话一发消息就 `402 Insufficient Balance`，因为 llm-pi-ai 零路由掉回 deepseek-official）。改完按 PID 视图重启，并用 `session/modelCatalog` 的 `routableProviders` 复核。
+6. **改完必跑 `dsh <profile> --dump-config | grep "not found"`**：0.2.x 行 id 会漂移（`tool-executor-*`→`tool-registry-*`，`agent-configs`/`ui-agent-config` 已删除），旧 id 不报错、只静默失效。
 
 ## 修改位置
 
