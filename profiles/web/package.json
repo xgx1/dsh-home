@@ -19,7 +19,7 @@
     "dsh-resume-sessions": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-resume-sessions",
     "dsh-sidebar-taskbar": "link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-sidebar-taskbar",
     "dsh-super-agent": "link:../../../projects/MyAI/deepseek-harness-dev/extensions/dsh-super-agent",
-    "dsh-task-manager": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-task-manager"
+    "dsh-task-manager": "link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-task-manager"
   },
   "dsh": {
     "profile": {
