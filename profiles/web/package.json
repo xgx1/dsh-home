@@ -16,6 +16,7 @@
     "dsh-openviking-enhance": "^0.3.0",
     "dsh-openviking-manager": "^0.6.1",
     "dsh-perf-mode": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode",
+    "dsh-resume-sessions": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-resume-sessions",
     "dsh-sidebar-taskbar": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-sidebar-taskbar",
     "dsh-super-agent": "link:../../../projects/MyAI/deepseek-harness/extensions/dsh-super-agent",
     "dsh-task-manager": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-task-manager"
@@ -34,6 +35,7 @@
         "@dsh-external/dsh-blender-plugin",
         "dsh-ego-browser",
         "dsh-perf-mode",
+        "dsh-resume-sessions",
         "@deepseek-ai/dsh-experimental-tool-worktree",
         "@deepseek-ai/dsh-experimental-terminal-bundle",
         "@deepseek-ai/dsh-timeline",

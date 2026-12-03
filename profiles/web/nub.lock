@@ -50,6 +50,9 @@ importers:
       dsh-perf-mode:
         specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode
         version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode
+      dsh-resume-sessions:
+        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-resume-sessions
+        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-resume-sessions
       dsh-sidebar-taskbar:
         specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-sidebar-taskbar
         version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-sidebar-taskbar
