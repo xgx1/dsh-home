@@ -49,13 +49,13 @@ importers:
         version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode
       dsh-purge-community:
         specifier: file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz
-        version: file:../../dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz
+        version: file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz
       dsh-resume-sessions:
         specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-resume-sessions
         version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-resume-sessions
       dsh-sidebar-taskbar:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-sidebar-taskbar
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-sidebar-taskbar
+        specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-sidebar-taskbar
+        version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-sidebar-taskbar
       dsh-super-agent:
         specifier: link:../../../projects/MyAI/deepseek-harness-dev/extensions/dsh-super-agent
         version: link:../../../projects/MyAI/deepseek-harness-dev/extensions/dsh-super-agent
@@ -127,11 +127,8 @@ packages:
       '@openviking/dsh-memory-plugin':
         optional: true
 
-  dsh-purge-community@file:../../dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz:
-    resolution: {integrity: sha512-yXBFQufiE44kFHQj9RpLorcmYfTPOCE/JWENJuskKhS8GlVw1SRccPSx7+mgceKqIHRqoBAO0vl/glM1idF+vw==, tarball: file:../../dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz}
-    version: 1.7.20
-    engines: {node: '>=18'}
-    hasBin: true
+  dsh-purge-community@file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz:
+    resolution: {tarball: file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
 
@@ -167,7 +164,7 @@ snapshots:
     optionalDependencies:
       '@openviking/dsh-memory-plugin': link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
 
-  dsh-purge-community@file:../../dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz:
+  dsh-purge-community@file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz:
     dependencies:
       yaml: 2.9.1
 
