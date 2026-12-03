@@ -673,15 +673,10 @@ id = "skill-filesystem"
 name = "@deepseek-ai/dsh-skill-filesystem"
 
 [entry.insert.config.plugins.config]
-includeDefaultRoots = false
-customSkillDirs = [ "js:process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))" ]
-
-[[entry.insert.config.plugins]]
-id = "skill-filter"
-name = "@deepseek-ai/dsh-skill-filter"
-
-[entry.insert.config.plugins.config]
-customSkillDirs = [ "js:process.getBuiltinModule('node:url').fileURLToPath(new URL('skills/', baseUrl))" ]
+# 2026-12-03：includeDefaultRoots 必须为 true，skill-filter 行已删。desktop-ops 分支
+# 已快进到 master（skill-filter 包随之删除），原写法 false + 指向不存在的
+# profiles/web/skills 会让桌面实例一个本地技能都扫不到。
+includeDefaultRoots = true
 
 [[entry.insert.config.plugins]]
 id = "tool-skill"
