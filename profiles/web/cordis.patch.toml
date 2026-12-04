@@ -210,13 +210,9 @@ disabled = false
 id = "goal-round-driver"
 disabled = false
 
-[[entry]]
-id = "command-goal"
-disabled = true
-
-[[entry]]
-id = "tool-goal"
-disabled = true
+# command-goal 与 tool-goal 的开启在**本文件后面的 preset 段**（搜「/goal 不依赖 preset 面」），
+# 那里直接写 disabled = false。此处不再写一条 disabled = true 的同 id 条目——
+# 同一个文件里同 id 一开一关、靠「后出现覆盖」生效，改顺序就会翻车（2026-12-04 清掉）。
 
 [[entry]]
 id = "web-search-deepseek"
@@ -477,7 +473,7 @@ id = "ui-theme"
 name = "@deepseek-ai/dsh-client-ui-theme"
 
 [entry.config]
-preference = "dark"
+preference = "system"
 fontSize = 22
 
 [[entry]]
@@ -549,12 +545,12 @@ id = "subagent-model-selection-settings"
 enabled = true
 
 [[entry.config.allowedModels]]
-provider = "sensenova"
-model = "deepseek-flash"
+provider = "open-design-go-2"
+model = "deepseek-v4.1-flash-eco"
 
-[[entry.config.allowedModels]]
-provider = "ark"
-model = "deepseek-v4.1-flash-economy"
+[entry.config.defaultModel]
+provider = "open-design-go-2"
+model = "deepseek-v4.1-flash-eco"
 
 # 2026-11-13 用户要求：7 个类型预设合并成一个 preset-all（所有项目类型共用，
 # ue / unity / blender / cua 四个类型专属行全部挂上）；生成器与 preset-base.yml、
@@ -624,6 +620,15 @@ maxAttempts = 100000
 # 2026-11-13：基础模式（preset-all）不再要 plugin_manager；创造模式（preset-cordis）自带一行，仍然可用。
 [[entry]]
 id = "tool-plugin-manager"
+disabled = true
+
+# 2026-12-04：`worktree` 这个服务（由 @deepseek-ai/dsh-experimental-tool-worktree 的
+# cordis.patch.toml 与 tool-worktree 一起插入）静态 inject 了 `sandbox`。本 profile 把
+# sandbox 关了，于是它永远 pending —— 这就是每次启动那句
+# `dsh: warning: 1 entry did not activate` / `worktree: pending (waiting for service: sandbox)`。
+# 它的唯一消费方就是下面这个已经 disabled 的 tool-worktree，故一并关掉，告警随之消失。
+[[entry]]
+id = "worktree"
 disabled = true
 
 [[entry]]
@@ -1006,8 +1011,9 @@ id = "agent-default-model"
 name = "@deepseek-ai/dsh-agent-default-model"
 
 [entry.config]
-provider = "open-design-go"
-model = "deepseek-v4.1-flash-eco"
+provider = "agy-acp"
+model = "gemini-4-neon"
+reasoningEffort = "xhigh"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -1043,3 +1049,10 @@ name = "@deepseek-ai/dsh-session-persistence-turso"
 
 [entry.insert.config]
 path = "js:dshHomePath('sessions.db')"
+
+[[entry]]
+id = "action-cards"
+name = "@deepseek-ai/dsh-action-cards"
+
+[entry.config]
+enabled = false

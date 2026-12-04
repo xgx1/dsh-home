@@ -23,6 +23,8 @@ cache/
 storages/
 # 含 -shm / -wal 两个 SQLite 伴随文件
 session-search.db*
+# resume-sessions 插件的运行态（Turso 本地库，同样带 -wal），纯本机数据
+resume.db*
 # 会话库（Turso 单库，同样带 -shm / -wal）
 sessions.db*
 # dsh-guard 的运行状态（findings/state），只在本机有意义
@@ -40,14 +42,13 @@ llm-deepseek/
 /skills/
 
 # ── 本机专属脚本与状态 ────────────────────────────────────────────────────
-# bin/hypr-place 依赖本机 Hyprland；evolve/ 含 rubric.key 与运行时日志
+# evolve/ 含 rubric.key 与运行时日志（本机专属，不入库）
 bin/*
 !bin/gen-project-presets.py
 # 2026-11-24：Windows 侧手动重启入口（WMI worker 脱离计划任务进程树，避免 Stop 把自己杀掉）。
 !bin/restart-dsh-web.ps1
-# 2026-11-17：ego 标签页看门狗与工作区迁移脚本是配置层的一部分，换机也要有。
+# 2026-11-17：ego 标签页看门狗是配置层的一部分，换机也要有。
 !bin/ego-tab-janitor.mjs
-!bin/migrate-workspaces.py
 # 2026-11-29：dsh-guard / dsh-observe 从 sessions.db 只读查会话的公共入口
 # （writer 持排他锁，python sqlite3 读不到，只有 turso 驱动能并发读），两个脚本都依赖它。
 !bin/dsh-sessions-db.mjs
@@ -61,8 +62,6 @@ bin/*
 !bin/dsh-observe.py
 !bin/dsh-desktops.py
 !bin/dsh-view.py
-!bin/agent-configs.py
-!bin/audit-agent-configs.py
 # 2026-11-06：agent 桌面（GUI 默认落点）+ 生产桌面包装脚本
 !bin/agent-desktop.py
 !bin/agent-shell-env.sh

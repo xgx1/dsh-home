@@ -8,15 +8,15 @@
 - **`~/.dsh` 本身是 git 仓库**（`main` → `xgx1/dsh-home`，公开），只跟踪配置层：`AGENTS.md`、`settings.yaml`、`.agent-presets/`、`profiles/*/` 的 composition 与 lock、启动脚本。**密钥（`.credentials.yaml`/`.env`）与运行时数据（`sessions/`、`storages/`、根 `skills/` 软链）永不入库**——新增跟踪内容前先读 `~/.dsh/README.md` 的排除清单与「只锚根目录」陷阱。
 - **`~/.dsh`（main）与 `~/.dsh-dev`（dev，同一仓库的另一个 worktree / orphan 分支）是两个要一起维护的配置层，git 无法 merge 无关历史——同步靠搬文件，不靠 git merge**。（2026-11-15 用户指示：这两个也要提交、合并同步，更新 MyAI 时要一起做）改任一边的配置层都要走完这四步：
   1. **提交**：两边各自 `git commit`（`~/.dsh` → main，`~/.dsh-dev` → dev），各自 push origin。
-  2. **搬到 dev**：把生产的 `profiles/web|headless/{cordis.yml,cordis.patch.yml,package.json,nub.lock,.npmrc}`、home 级 `cordis.patch.yml` 拷到 `~/.dsh-dev` 同名路径。**composition 要转成 TOML**：dev 自 2026-11-16 起用 `cordis.toml` / `cordis.patch.toml`，生产仍是 YAML（生产检出没有 TOML 加载面）；拷完跑 `cd ~/projects/MyAI/deepseek-harness-dev && nubx tsx scripts/convert-compositions-to-toml.ts ~/.dsh-dev/cordis.patch.yml ~/.dsh-dev/profiles/web/cordis.yml ~/.dsh-dev/profiles/web/cordis.patch.yml ~/.dsh-dev/profiles/headless/cordis.yml ~/.dsh-dev/profiles/headless/cordis.patch.yml`，再删掉同名 `.yml`，然后 `link:/home/sx/projects/MyAI/deepseek-harness/` 全部改成 `deepseek-harness-dev/`（`sed -i 's#MyAI/deepseek-harness/#MyAI/deepseek-harness-dev/#g'`）。
-  3. **装依赖 + 重启验证**：在 `~/.dsh-dev/profiles/web`（和 `headless`）里 `nub install --prefer-offline`，`systemctl --user restart dsh-web-dev.service`，刷新 3081 确认能起、能建会话。**仓库改用 nub（hoisted 布局）后，`~/.dsh/profiles/node_modules` 共享层里指向 `deepseek-harness/apps/cli/node_modules/...` 的软链会全部失效**（启动时表现为 `X did not activate` / `ERR_MODULE_NOT_FOUND`）——用 `find ~/.dsh/profiles/node_modules -xtype l` 列出，改指到 `deepseek-harness/node_modules/@deepseek-ai/<name>`（第三方包指到 `deepseek-harness/node_modules/<name>`）即可。
-  4. **提交 dev**：`~/.dsh-dev` 里再 `git commit` + push。判断是否落后：orphan 分支没有共同祖先，`rev-list` 计数无意义——直接比内容：`git -C ~/.dsh diff --stat main dev -- profiles/ cordis.patch.yml`，剩下的差异应只有 `link:` 里的 `-dev/` 那几行与 dev 独有的 `dsh-web-dev-launch.sh`。
+  2. **搬到 dev**：把生产的 `profiles/web/{cordis.toml,cordis.patch.toml,package.json,nub.lock,.npmrc}` 与 home 级 `cordis.patch.toml` 拷到 `~/.dsh-dev` 同名路径（**两边现在都是 TOML**；`profiles/headless/` 已于 2026-12-04 删除，别再拷它）。然后用 `sed -i 's#MyAI/deepseek-harness/#MyAI/deepseek-harness-dev/#g'` 把 `link:` 全部改成 `deepseek-harness-dev/`。（历史：2026-11-16 之前生产是 YAML、dev 用 TOML 需要 `scripts/convert-compositions-to-toml.ts` 转换；生产已迁到 TOML 后这个转换步骤不再需要。）
+  3. **装依赖 + 重启验证**：在 `~/.dsh-dev/profiles/web` 里 `nub install --prefer-offline`，`systemctl --user restart dsh-web-dev.service`，刷新 3081 确认能起、能建会话。**仓库改用 nub（hoisted 布局）后，`~/.dsh/profiles/node_modules` 共享层里指向 `deepseek-harness/apps/cli/node_modules/...` 的软链会全部失效**（启动时表现为 `X did not activate` / `ERR_MODULE_NOT_FOUND`）——用 `find ~/.dsh/profiles/node_modules -xtype l` 列出，改指到 `deepseek-harness/node_modules/@deepseek-ai/<name>`（第三方包指到 `deepseek-harness/node_modules/<name>`）即可。**`~/.dsh-desktop` 没有自己的 `profiles/node_modules` 共享层**，缺哪个包就在 `~/.dsh-desktop/profiles/node_modules/@deepseek-ai/` 下手补一条软链（hooks 就是这么补的）。
+  4. **提交 dev**：`~/.dsh-dev` 里再 `git commit` + push。判断是否落后：orphan 分支没有共同祖先，`rev-list` 计数无意义——直接比内容：`git -C ~/.dsh diff --stat main dev -- profiles/ cordis.patch.toml`，剩下的差异应只有 `link:` 里的 `-dev/` 那几行与 dev 独有的 `dsh-web-dev-launch.sh`。
 
 ## 每个工作区能看到什么（按项目治理已停用，2026-11-24）
 
 **停用原因与现状**：新会话区那个「配置: N」chip 与设置页的「技能 / MCP / 工具配置」总览已去掉——`agent-configs` 与 `ui-agent-config` 两行在 `profiles/web/cordis.patch.toml` 里 `disabled = true`（宿主侧先停，客户端 inject 的 `remote.agentConfigs` 随之消失，必须一起停）。个人层 `skill-filter.yaml`（`allow: []` 全禁）也已移走——**它和设备停治理是配套的**：技能只靠 agent-configs 放行，留着全禁层等于一个技能都不给。现状是所有工作区一律看到全部技能、全部 MCP、全部工具，没有白名单，也没有「未列入就不给」。
 
-**遗留（不再生效，别再照旧文档操作）**：`~/.dsh/agent-configs.yaml`、`~/.dsh/bin/agent-configs.py`、`~/.dsh/bin/audit-agent-configs.py` 保留但没人读；不要为了「让模型看见某技能」去改它，也不要再造 `skill-filter.yaml`。要恢复治理：删掉那两条 `disabled`，同时把个人层 `allow: []` 放回去。
+**遗留（2026-12-04 已删除）**：`~/.dsh/agent-configs.yaml`、`~/.dsh/bin/agent-configs.py`、`~/.dsh/bin/audit-agent-configs.py` 已按要求从仓库移除——治理停用后它们没人读。不要为了「让模型看见某技能」去改它，也不要再造 `skill-filter.yaml`。要恢复治理：删掉 `profiles/web/cordis.patch.toml` 里 `agent-configs` 与 `ui-agent-config` 那两条 `disabled = true`，同时把个人层 `allow: []` 放回去。
 
 ## 会话产物落点（临时文件）
 
@@ -38,7 +38,7 @@
 操作另一批 GUI 应用（Unity、Unreal、浏览器、.NET）或改这套 scoped 输入能力时，先加载技能 `background-window-control`；命令、坑与证据都在技能里。硬约束：
 
 - 能力只存在于 niri fork（`/mnt/Video2/System/repos/niri`，分支 `scoped-input-poc`）；上游 `niri` 包已卸载，生产桌面自 2026-11-05 起跑 fork。
-- **重启 `niri.service` 等于重启整个桌面会话，动手前先问用户**；救急用 `niri-fallback.service`（`/usr/bin/niri`，仅恢复用）。
+- **重启 `niri.service` 等于重启整个桌面会话，动手前先问用户**。救急的 `niri-fallback.service` 已于 2026-12-04 删除——它指向的 `/usr/bin/niri`（上游包）早就不存在了，按了必然失败；真是合成器起不来，就从 `/mnt/Video2/System/repos/niri` 用 `target/release/niri` 手工起一个 TTY 会话。
 - waybar 由 `waybar.service`（`Restart=always`）托管；不要改回 while 循环（会被 reparent 到 systemd --user，桌面重启后不退出，每会话多一个 bar）。
 - 回归夹具在 `~/projects/MyAI/.scratch/background-window-control/regression-visibility`（`python3 cycle.py 1 smoke.py` 自检）。
 - 红线：只清理自己起的进程；禁止 `pkill -f`；不读剪贴板；不把未定向的键鼠发进当前会话。
