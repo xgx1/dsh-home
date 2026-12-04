@@ -346,101 +346,6 @@
               low: low
               high: high
               max: max
-          - id: ark-code-latest
-            name: Ark Code Latest (Auto)
-            contextWindow: 1048576
-            maxTokens: 393216
-            input:
-              - text
-            reasoningEfforts:
-              low: low
-              high: high
-              max: max
-          - id: deepseek-v4.1-flash
-            name: DeepSeek V4.1 Flash
-            contextWindow: 1048576
-            maxTokens: 393216
-            input:
-              - text
-              - image
-            reasoningEfforts:
-              low: low
-              high: high
-              max: max
-          - id: deepseek-v4-pro
-            name: DeepSeek V4 Pro
-            contextWindow: 1048576
-            maxTokens: 393216
-            input:
-              - text
-            reasoningEfforts:
-              low: low
-              high: high
-              max: max
-          - id: deepseek-v4-flash
-            name: DeepSeek V4 Flash
-            contextWindow: 1048576
-            maxTokens: 393216
-            input:
-              - text
-            reasoningEfforts:
-              low: low
-              high: high
-              max: max
-          - id: doubao-seed-2.1-pro
-            name: Doubao Seed 2.1 Pro
-            contextWindow: 1048576
-            maxTokens: 262144
-            input:
-              - text
-              - image
-            reasoningEfforts:
-              low: low
-              high: high
-              max: max
-          - id: doubao-seed-2.1-lite
-            name: Doubao Seed 2.1 Lite
-            contextWindow: 1048576
-            maxTokens: 262144
-            input:
-              - text
-              - image
-            reasoningEfforts:
-              low: low
-              high: high
-              max: max
-          - id: glm-5.4
-            name: GLM-5.4
-            contextWindow: 1048576
-            maxTokens: 131072
-            input:
-              - text
-            reasoningEfforts:
-              low: low
-              high: high
-              max: max
-          - id: glm-5.3-flash
-            name: GLM-5.3 Flash
-            contextWindow: 1048576
-            maxTokens: 131072
-            input:
-              - text
-              - image
-            reasoningEfforts:
-              low: low
-              high: high
-              max: max
-          - id: kimi-k3.1-pro
-            name: Kimi K3.1 Pro
-            contextWindow: 1048576
-            maxTokens: 1048576
-            input:
-              - text
-              - image
-            reasoningEfforts:
-              low: low
-              high: high
-              max: max
       open-design-go:
         displayName: OpenDesign Go
         apiKeyEnv: OPEN_DESIGN_GO_API_KEY
@@ -855,12 +760,6 @@
 # （职能由 agent-preset-registry 接管），两条 patch 变成永远 not found 的噪音，故撤掉。
 # 新树默认即「所有项目看到全部技能/MCP/工具」，与原意一致；agent-configs.yaml 与
 # ~/.dsh/bin/agent-configs.py 仍是遗留文件（不再被读取）。
-- id: agent-default-model
-  name: "@deepseek-ai/dsh-agent-default-model"
-  config:
-    provider: ark
-    model: deepseek-v4.1-flash-economy
-    reasoningEffort: max
 # ── 2026-12-02 默认模型改成实测可用的 `ark` 路由 ──────────────────────────
 # 现场取证：
 #   · provider `sensenova`：`SENSENOVA_API_KEY` 不在 ~/.dsh/.credentials.yaml 的 refs 里、
@@ -891,3 +790,8 @@
       - SERVER
       - TIMEOUT
       - TRANSPORT
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: open-design-go
+    model: deepseek-v4.1-flash-eco

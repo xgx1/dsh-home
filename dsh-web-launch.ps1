@@ -15,10 +15,17 @@ if (Test-Path $tokenFile) {
 # profiles\web\package.json 被写进了 UTF-8 BOM，app-boot 的 readProfileManifest 直接
 # JSON.parse 失败（"Unexpected token '\uFEFF'"）。BOM+CRLF 是 PowerShell 5.1
 # `Out-File -Encoding utf8` / `Set-Content` 的特征，多半是某次插件/迁移脚本改写所致。
-# 每次启动前把 profile 清单的 BOM 剥掉，让看门狗的自愈真的能自愈（单点修文件不够 ——
-# 再被写一次就又停摆）。只改真带 BOM 的文件，正常文件不碰。
-Get-ChildItem -Path (Join-Path $DshHome 'profiles') -Filter '*.json' -Recurse -Depth 2 -ErrorAction SilentlyContinue |
-  Where-Object { $_.FullName -notmatch '\\node_modules\\' } |
+# 2026-12-02：全 C 盘扫过（~\dshprobe\scan-bom.ps1，1.95M 文件 / 243k 目录 / 19s），
+# 除本文件外 .dsh 下无其它 BOM；因此这里把范围从 profiles\*.json 扩大到 $DshHome 下
+# 所有 json/jsonc/yml/yaml/toml（排除 node_modules / sessions / logs / backups / cache / tmp），
+# 让看门狗的自愈真正能自愈 —— 单点修文件不够，再被写一次就又停摆。
+# 只改真带 BOM 的文件，正常文件不碰。需要人工全盘检查时用 bin\fix-bom.ps1。
+$bomExts = @('.json', '.jsonc', '.yml', '.yaml', '.toml')
+Get-ChildItem -LiteralPath $DshHome -Recurse -Depth 4 -File -ErrorAction SilentlyContinue |
+  Where-Object {
+    $bomExts -contains $_.Extension.ToLower() -and
+    $_.FullName -notmatch '[\\/](node_modules|sessions|logs|backups|cache|tmp)[\\/]'
+  } |
   ForEach-Object {
     # 日志写入本身只尽力而为：上一轮实例可能还占着 dsh-web.log，不能因为写日志失败而拦住启动。
     $note = $null
