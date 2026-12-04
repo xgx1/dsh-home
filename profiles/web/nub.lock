@@ -29,15 +29,18 @@ importers:
       billion-context:
         specifier: link:../../../projects/MyAI/dsh-extensions/vendor/billion-context
         version: link:../../../projects/MyAI/dsh-extensions/vendor/billion-context
+      dsh-auto-continue:
+        specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-auto-continue
+        version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-auto-continue
       dsh-dracula-theme:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-dracula-theme
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-dracula-theme
+        specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-dracula-theme
+        version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-dracula-theme
       dsh-ego-browser:
         specifier: ^0.8.6
         version: 0.8.6
       dsh-llm-retry-schedule:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
+        specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-llm-retry-schedule
+        version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-llm-retry-schedule
       dsh-openviking-enhance:
         specifier: ^0.3.0
         version: 0.3.0
@@ -45,14 +48,14 @@ importers:
         specifier: ^0.6.1
         version: 0.6.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin)
       dsh-perf-mode:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode
+        specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-perf-mode
+        version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-perf-mode
       dsh-purge-community:
         specifier: file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz
         version: file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz
       dsh-resume-sessions:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-resume-sessions
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-resume-sessions
+        specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-resume-sessions
+        version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-resume-sessions
       dsh-sidebar-taskbar:
         specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-sidebar-taskbar
         version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-sidebar-taskbar
