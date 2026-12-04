@@ -22,6 +22,9 @@ llm-deepseek/
 .agent-presets
 AGENTS.md
 skills
+# 2026-12-04：hooks 也改成指向 ~/.dsh/hooks 的软链（此前 dev 没有 hooks 目录，
+# hooks-claude-code 读不到 skill-context-hooks.json，ponytail 钩子静默失效）
+hooks
 
 # ── 运行时状态、日志与缓存 ────────────────────────────────────────
 *.log

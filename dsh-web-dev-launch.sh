@@ -17,7 +17,7 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
 export DISPLAY="${DISPLAY:-:0}"
 export CUA_DRIVER_RS_ENABLE_WAYLAND=1
-export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-Hyprland}"
+export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-niri}"
 export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
 export BILI_NATIVE_DSH_LANE=dsh-dev
 # 固定入口 token（packages/host/authentication-token 读 DSH_WEB_TOKEN）：
