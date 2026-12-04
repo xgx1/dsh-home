@@ -20,6 +20,10 @@ llm-deepseek/
 .agent-presets
 AGENTS.md
 skills
+# 2026-12-04：hooks 也指向 ~/.dsh/hooks（此前 desktop 没有该目录，钩子静默失效）
+hooks
+# 手补的 @deepseek-ai 软链（desktop 没有自己的 profiles/node_modules 共享层）
+profiles/node_modules/
 
 # ── 运行时状态、日志与缓存 ────────────────────────────────────────
 *.log
