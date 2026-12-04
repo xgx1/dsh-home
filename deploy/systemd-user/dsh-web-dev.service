@@ -5,7 +5,7 @@
 #   开发 = ~/projects/MyAI/deepseek-harness-dev （分支 dev）   ，DSH_HOME=~/.dsh-dev → :3081
 # 两者端口与 DSH_HOME 都不同，sessions/storages 互不可见。
 #
-# 开发循环：改 worktree 代码 → 在 worktree 里 `pnpm run build` → `systemctl --user restart dsh-web-dev.service`。
+# 开发循环：改 worktree 代码 → 在 worktree 里 `nub run build` → `systemctl --user restart dsh-web-dev.service`。
 # 重启这个 unit 不影响正在跑的 3080 生产会话。
 #
 # 退出策略与生产一致：dsh 正常退出时 status=0，Restart=on-failure 不会拉起，服务会静默趴窝

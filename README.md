@@ -12,7 +12,7 @@
 | `AGENTS.md` | 用户级全局规则，每个新会话启动时注入 |
 | `settings.yaml` | 模型路由、权限预设、压缩策略等全局设置 |
 | `.agent-presets/` | 自建 agent preset 文件（只剩 `simple`；当前 harness 已不再加载该目录，只作存档） |
-| `profiles/{web,tui,headless}/` | 各 profile 的 composition：`cordis.yml` + `cordis.patch.yml` + `pnpm-workspace.yaml` + `package.json` + lock |
+| `profiles/{web,headless}/` | 各 profile 的 composition：`cordis.toml` + `cordis.patch.toml` + `package.json` + `nub.lock` + `.npmrc` |
 | `dsh-env.sh` / `dsh-web-launch.sh` | 启动脚本，被 `dsh-web.service` 调用 |
 | `keys.example.yaml` | 凭据模板（**只有键名与格式说明，没有值**） |
 
@@ -26,7 +26,7 @@
 | `storages/` `task-manager/` | 全是本机绝对路径的本机状态，跨设备会互相覆盖 |
 | `skills/` | 根目录下的 337 条**全是软链**（数量随源仓变化，别当常数），由 `dsh-extensions/install-skill.sh` 从仓库外部生成。注意 `.gitignore` 里写的是 `/skills/`（锚定根目录）——`.agent-presets/*/skills/` 是 preset 自带的技能，属于要跟踪的内容，别把它一起吞掉 |
 | `bin/hypr-place` `evolve/` | 本机专属（前者依赖 Hyprland；后者含 `rubric.key`）。`bin/` 已按 `bin/*` 整体忽略，只反选上面两个可移植脚本 |
-| `profiles/*/node_modules/` | 依赖产物，靠 `pnpm install` 重建 |
+| `profiles/*/node_modules/` | 依赖产物，靠 `nub install` 重建 |
 
 判断标准只有一条：**这台设备独有的状态，不属于这个仓库。**
 
@@ -55,7 +55,7 @@ cd ~/.dsh && git init -b main && git remote add origin https://github.com/xgx1/d
 git fetch origin && git checkout -f main
 
 # 3. 重建 profile 依赖（link: 指向刚备好的 dsh-extensions）
-cd ~/.dsh/profiles/web && pnpm install
+cd ~/.dsh/profiles/web && nub install
 mkdir -p patches        # 空目录不进 git，但组成需要它存在
 
 # 4. 重建技能软链（当前 337 条，指向 dsh-extensions/skills/）
@@ -100,6 +100,31 @@ unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`�
 装完用 `command -v <命令>` 逐个确认，再重启 `dsh-web.service`（MCP 子进程由它拉起）。
 `http` 型（如 `mcp-ue` 的 `127.0.0.1:8000`）不依赖命令，依赖那台设备的服务在跑。
 
+
+## OpenViking 记忆后端（本机，`127.0.0.1:1933`，三个 DSH 实例共用）
+
+`~/.openviking/` 不在本仓库（配置与数据都在设备本地）。要点：
+
+- **unit**：`openviking-server.service`、`openviking-auto.{service,timer}`（每 30 分钟自动挂载只读 MCP + 补提交闲置会话）、
+  `openviking-compile-merge.timer`（每周偏好归并）、`llama-rerank.service`（重排）。权威副本都在 `deploy/systemd-user/`。
+- **模型**：`ov.conf` 的 `vlm` 与 `rules.compiler` 走 ark Agent Plan —— `https://ark.cn-beijing.volces.com/api/plan/v3`、
+  `deepseek-v4.1-flash-economy`、`${ARK_API_KEY}`（在 `~/.openviking/env`，600）。2026-11-30 从 open-design-go 切来：
+  后者 coding plan 余额耗尽（402 `insufficient_balance`，`reset_at` 2026-12-05），会让记忆抽取与归档摘要全线失败。
+- **重排**：`llama-rerank.service` 用 CPU 版 llama.cpp 服务 bge-reranker-v2-m3 Q8_0（模型在 `~/.openviking/models/`）。
+  llama.cpp 的 `/v1/rerank` 返回原始 logit（可为负），所以 `ov.conf` 的 `rerank.threshold` 设成 `-1000`
+  —— 只按排序生效、不按 0.1 过滤；换成分数归一化的重排服务后再改回 0.1。
+- **tool env**：重装走 `deploy/install-openviking.sh`（`--check` 只校验 SDK 是否支持 `edit_source`）。
+  必须带 `[bot,local-embed]` extras：缺 bot 服务起不来，缺 local-embed 向量检索全挂。
+- **编译技能**：5 个示例装在 `viking://user/default/skills/`；批量验证用 `~/.openviking/bin/verify-compile-skills.py`。
+  两个「会话型」技能（daily-report / ov-session-report）要的是**本地 .jsonl 目录 + 每条消息带时间戳**，
+  而 `ov compile` 的输入只能是 viking:// 资源、且拒绝 provider 专有 args ——
+  所以先用 `~/.openviking/bin/export-sessions.py` 把会话导成 `~/.openviking/exports/sessions/YYYY-MM-DD.jsonl`
+  （含 timestamp/role/text/session_key），再 `ov add-resource <目录>` 导入并当作 `from`。
+  其中 daily-report 实测跑通（8 篇日报 / 816 秒）；ov-session-report 的交付形态与 compile 的 map/reduce
+  契约不匹配，三次尝试都 COMPILE_INCOMPLETE，只作普通技能用。细节见 `~/.openviking/exports/README.md`。
+  `daily-report` 与 `ov-session-report` 这两个「会话型」技能要的是本地 `.jsonl` 目录或带时间戳的来源，
+  而 `ov compile` 又不接受 provider 专有 args —— 它们在本机不能作为 compile 任务使用（
+  knowledge-graph / knowledge-distillation / llm-wiki 三个已验证可用）。
 
 ## 凭据机制备忘
 
