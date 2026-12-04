@@ -35,6 +35,7 @@
         "@dsh-external/dsh-blender-plugin",
         "dsh-ego-browser",
         "dsh-perf-mode",
+        "dsh-task-manager",
         "dsh-resume-sessions",
         "@deepseek-ai/dsh-experimental-tool-worktree",
         "@deepseek-ai/dsh-experimental-terminal-bundle",
