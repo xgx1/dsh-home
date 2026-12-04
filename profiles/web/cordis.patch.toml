@@ -601,6 +601,13 @@ maxAttempts = 100000
 id = "tool-plugin-manager"
 disabled = true
 
+# 2026-12-04：`worktree` 服务（与 tool-worktree 一起插入）静态 inject 了 `sandbox`；本 profile
+# 把 sandbox 关了，于是它永远 pending（启动那句 `1 entry did not activate`）。其唯一消费方
+# 就是下面这个已 disabled 的 tool-worktree，故一并关掉。
+[[entry]]
+id = "worktree"
+disabled = true
+
 [[entry]]
 id = "tool-worktree"
 disabled = true
