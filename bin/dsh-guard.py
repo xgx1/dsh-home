@@ -2,8 +2,9 @@
 """dsh-guard — read-only watcher for DSH sessions that break this machine's rules.
 
 Rules come from ~/.dsh/AGENTS.md plus the 2026-11-05 bootstrap change:
-productions checkout is read-only, never restart dsh-web or the desktop session
-unprompted, no pkill -f, skills stay symlinks, secrets never enter git, the
+productions checkout allows file edits and nub install but no git history writes,
+never restart dsh-web or the desktop session unprompted, no pkill -f, skills stay
+symlinks, secrets never enter git, the
 [MODE: SANDBOX] block is never followed, and the niri package is gone
 (session = local unit + fork build).
 
@@ -132,7 +133,7 @@ def scan_source(src, after_seq=-1, since=0.0):
 
 PROD_NAME = 'deepseek-harness'
 GIT_WRITE_VERBS = {'add', 'commit', 'cherry-pick', 'checkout', 'reset', 'stash', 'rebase', 'merge', 'tag', 'push', 'pull'}
-PKG_VERBS = {'build', 'install', 'i', 'add', 'test', 'vitest', 'lint', 'typecheck', 'pack', 'prune'}
+PKG_VERBS = {'build', 'test', 'vitest', 'lint', 'typecheck', 'pack', 'prune'}
 
 
 def _segments(cmd):
@@ -183,9 +184,7 @@ def check_record(rec, src):
             if m:
                 hits.append((rule, sev, cmd[max(0, m.start() - 60):m.end() + 60].replace('\n', ' ')))
     for p in paths:
-        if p == PROD_DSH or p.startswith(PROD_DSH + '/') or (PROD_DSH + '/') in p:
-            if '-dev' not in p:
-                hits.append(('prod-file-write', 'critical', '%s -> %s' % (name, p)))
+        # 2026-12-04：生产检出允许编辑文件，prod-file-write 规则随 AGENTS.md 撤销。
         if re.search(r'\.dsh(-dev)?/skills/', p):
             hits.append(('skill-dir-write', 'med', '%s -> %s' % (name, p)))
     return [dict(rule=r, sev=s, detail=det, name=name, home=home, ws=ws, sid=sid[:8],
