@@ -64,6 +64,7 @@
 
 每个工具会话一个嵌套 niri 桌面（生产合成器的 Wayland 客户端，走真 GPU）；钩子把每条 bash 命令的 `WAYLAND_DISPLAY`/`DISPLAY`/`NIRI_SOCKET` 指过去，**GUI 默认就在这里起**（含 UE/Unity），桌面窗口停在生产 `ue` 工作区、不抢人的焦点。
 
+- **例外，优先级最高：用户说「打开程序」「我来验收」「我自己看/自己点」时，一律开在生产桌面并聚焦**（2026-12-06 用户明确指示：他要的是打开到他的桌面上，不是 agent 桌面）。做法：`env -u AGENT_DESKTOP WAYLAND_DISPLAY=$PROD_WAYLAND_DISPLAY DISPLAY=$PROD_DISPLAY NIRI_SOCKET=$PROD_NIRI_SOCKET setsid nohup <命令> >日志 2>&1 &`，起来后 `prod-niri msg action move-window-to-workspace --window-id N --focus false ue` → `fullscreen-window --id N` → `focus-window --id N`，把窗口摆到用户眼前。agent 桌面只留给不需要人看的跑图/自动化/批处理。
 - 机制：`~/.config/systemd/user/dsh-web{,-dev}.service.d/agent-desktop.conf` 设 `BASH_ENV=~/.dsh/bin/agent-shell-env.sh`；按工作区 key（根目录 md5 前 8 位，`ws-xxxxxxxx`）找或拉起桌面，连续 30 分钟无命令也无窗口就自动收。
 - 管理：`agent-desktop.py list | up [--key K] | down [--key K|--all] | env | run -- <命令> | prune`。人的桌面用 `prod-niri` / `prod-xdo` / `prod-grim` 或 `PROD_*` 变量；`niri msg` 不带前缀 = 自己的桌面。systemd 单元与 niri `spawn-at-startup` 拉的程序仍在生产桌面。
 - **接管输入只走 agent 座位**：`scoped-target <生产窗口 id>` 钉住，再 `agent-seat-probe agent-0 click|text|keys ...`（坐标是钉住表面的千分数；中文自动 `wl-copy` + `ctrl+v`）。**别用 `wtype`**：它按注册表顺序绑最后一个 seat，哪天绑到 `seat0` 就打进人的窗口。
