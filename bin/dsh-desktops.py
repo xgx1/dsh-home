@@ -45,7 +45,13 @@ GRIM = shutil.which('grim') or '/usr/bin/grim'
 WL_COPY = shutil.which('wl-copy') or '/usr/bin/wl-copy'
 MAGICK = shutil.which('magick') or '/usr/bin/magick'
 XDOTOOL = shutil.which('xdotool') or '/usr/bin/xdotool'
-PROBE_DIR = os.path.join(HOME, 'projects', 'agent-seat-probe', 'target', 'debug')
+_PROBE_CANDIDATES = (
+    os.environ.get('AGENT_SEAT_PROBE_DIR') or '',
+    os.path.join(HOME, 'projects', 'MyAI', 'repos', 'agent-seat-probe', 'target', 'debug'),
+    '/mnt/Video2/System/repos/agent-seat-probe/target/debug',
+    os.path.join(HOME, 'projects', 'agent-seat-probe', 'target', 'debug'),
+)
+PROBE_DIR = next((p for p in _PROBE_CANDIDATES if p and os.path.isdir(p)), _PROBE_CANDIDATES[1])
 SCOPED_SHOT = os.path.join(PROBE_DIR, 'scoped-shot')
 SCOPED_TARGET = os.path.join(PROBE_DIR, 'scoped-target')
 PROBE = os.path.join(PROBE_DIR, 'agent-seat-probe')
@@ -845,16 +851,19 @@ def cmd_action(args):
     return code
 
 
-def prune():
-    if not os.path.isdir(ROOT):
+def prune(watch_root=None):
+    base = watch_root or ROOT
+    if not os.path.isdir(base):
         return 0, 0, 0
     cutoff = now_ts() - RETAIN_HOURS * 3600
     files = []
-    for root, _dirs, names in os.walk(ROOT):
+    for root, _dirs, names in os.walk(base):
         for name in names:
             if not name.endswith(('.jpg', '.png')):
                 continue
             path = os.path.join(root, name)
+            if os.path.islink(path):
+                continue
             try:
                 st = os.stat(path)
             except OSError:
@@ -883,8 +892,15 @@ def prune():
                 total -= size
             except OSError:
                 pass
-    for root, _dirs, _names in os.walk(ROOT, topdown=False):
-        if root == ROOT:
+    for root, _dirs, names in os.walk(base, topdown=False):
+        for name in names:
+            p = os.path.join(root, name)
+            if os.path.islink(p) and not os.path.exists(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        if root == base:
             continue
         try:
             if not os.listdir(root):

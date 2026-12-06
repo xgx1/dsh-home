@@ -45,6 +45,8 @@ PARENT_WORKSPACE = os.environ.get('AGENT_DESKTOP_PARENT_WS') or 'ue'
 DEFAULT_SIZE = '1920x1080'
 IDLE_TIMEOUT = float(os.environ.get('AGENT_DESKTOP_IDLE') or 1800)
 KEEP_DAYS = 7.0
+NIRI_LOG_MAX = 10 * 1024 * 1024
+SIZE_RE = re.compile(r'^\d+x\d+$')
 WS_MARKERS = ('.git', 'AGENTS.md', '.dsh')
 
 
@@ -61,14 +63,15 @@ def key_for_cwd(cwd):
     d = os.path.realpath(cwd or os.getcwd())
     root = d
     cur = d
+    home = os.path.realpath(HOME)
     while True:
+        if cur == home:
+            break
         if any(os.path.exists(os.path.join(cur, m)) for m in WS_MARKERS):
             root = cur
             break
         parent = os.path.dirname(cur)
         if parent == cur:
-            break
-        if cur == HOME:
             break
         cur = parent
     digest = hashlib.md5(root.encode('utf-8')).hexdigest()[:8]
@@ -139,6 +142,7 @@ def env_lines(doc):
         'export WAYLAND_DISPLAY=%s' % doc['wayland'],
         'export DISPLAY=%s' % doc['app_display'],
         'export NIRI_SOCKET=%s' % doc['niri_socket'],
+        'unset GTK_IM_MODULE QT_IM_MODULE XMODIFIERS',
     ]
     return lines
 
@@ -161,14 +165,41 @@ def touch_heartbeat(key):
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, 'heartbeat'), 'w', encoding='utf-8') as fh:
             fh.write('%d\n' % int(now()))
+        os.utime(d, None)
     except OSError:
         pass
 
 
-def cleanup_stale_sockets():
-    """清掉死掉的 niri / wayland socket：SIGKILL 之后这些文件会留在 runtime 目录里。"""
+def _bound_unix_paths(proc_net_unix='/proc/net/unix'):
+    """读取当前内核里仍然绑定着的 Unix domain socket 路径（含懒激活监听）。"""
+    paths = set()
+    try:
+        with open(proc_net_unix, 'r', encoding='utf-8', errors='replace') as fh:
+            next(fh, None)
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 8:
+                    paths.add(parts[-1])
+    except OSError:
+        return None
+    return paths
+
+
+def _lock_pid_alive(lock_path):
+    try:
+        with open(lock_path, 'r', encoding='utf-8', errors='replace') as fh:
+            raw = fh.read().strip()
+        return bool(raw) and alive(int(raw))
+    except (OSError, ValueError):
+        return False
+
+
+def cleanup_stale_sockets(runtime=None, x11_dir='/tmp/.X11-unix',
+                          lock_dir='/tmp', proc_net_unix='/proc/net/unix'):
+    """清掉死掉的 niri / wayland / X11 socket：SIGKILL 之后这些文件会留在 runtime 或 /tmp 里。"""
+    rt = runtime or RUNTIME
     removed = []
-    for sock in glob.glob(os.path.join(RUNTIME, 'niri.wayland-*.sock')):
+    for sock in glob.glob(os.path.join(rt, 'niri.wayland-*.sock')):
         pid = sock.rsplit('.', 2)[-2] if sock.count('.') >= 3 else ''
         try:
             os.kill(int(pid), 0)
@@ -182,37 +213,102 @@ def cleanup_stale_sockets():
             pass
     # wayland-N 本体和锁文件：只有确实没有活着的 niri 认领时才删
     live_waylands = set()
-    for sock in glob.glob(os.path.join(RUNTIME, 'niri.wayland-*.sock')):
+    for sock in glob.glob(os.path.join(rt, 'niri.wayland-*.sock')):
         name = os.path.basename(sock)[len('niri.'):]
-        live_waylands.add(name.rsplit('.', 2)[0] + '-' + name.rsplit('.', 2)[1])
-    for cand in glob.glob(os.path.join(RUNTIME, 'wayland-*')):
+        live_waylands.add(name.rsplit('.', 2)[0])
+    for cand in glob.glob(os.path.join(rt, 'wayland-*')):
         name = os.path.basename(cand)
         base = name[:-len('.lock')] if name.endswith('.lock') else name
         # 生产桌面（wayland-1）与还活着的 agent 桌面都别动
-        if base == 'wayland-1':
+        if base == 'wayland-1' or base in live_waylands:
             continue
-        if any(w.endswith('-' + base.split('-')[-1]) for w in live_waylands):
-            continue
-        if os.path.exists(os.path.join(RUNTIME, 'niri.' + base + '.')) or \
-           any(os.path.basename(s).startswith('niri.' + base + '.') for s in
-               glob.glob(os.path.join(RUNTIME, 'niri.*.sock'))):
+        if any(os.path.basename(s).startswith('niri.' + base + '.') for s in
+               glob.glob(os.path.join(rt, 'niri.*.sock'))):
             continue
         try:
             os.unlink(cand)
             removed.append(cand)
         except OSError:
             pass
+    # X11 socket 与锁文件：不能靠查 Xwayland 进程（niri 懒激活在 spawn 之前就已监听），
+    # 也不能 connect() 探测（会误触发 xwayland-satellite）；通过 /proc/net/unix 精确判死活。
+    bound = _bound_unix_paths(proc_net_unix)
+    if bound is not None:
+        uid = os.getuid()
+        if os.path.isdir(x11_dir):
+            try:
+                entries = os.listdir(x11_dir)
+            except OSError:
+                entries = []
+            for base in entries:
+                m = re.fullmatch(r'X(\d+)', base)
+                if not m or m.group(1) == '0':
+                    continue
+                num = m.group(1)
+                sock = os.path.join(x11_dir, base)
+                try:
+                    if os.lstat(sock).st_uid != uid:
+                        continue
+                except OSError:
+                    continue
+                if sock in bound or ('@' + sock) in bound:
+                    continue
+                lock = os.path.join(lock_dir, '.X%s-lock' % num)
+                if os.path.exists(lock) and _lock_pid_alive(lock):
+                    continue
+                try:
+                    os.unlink(sock)
+                    removed.append(sock)
+                except OSError:
+                    pass
+                if os.path.exists(lock):
+                    try:
+                        if os.lstat(lock).st_uid == uid:
+                            os.unlink(lock)
+                            removed.append(lock)
+                    except OSError:
+                        pass
+        if os.path.isdir(lock_dir):
+            for lock in glob.glob(os.path.join(lock_dir, '.X*-lock')):
+                m = re.fullmatch(r'\.X(\d+)-lock', os.path.basename(lock))
+                if not m or m.group(1) == '0':
+                    continue
+                num = m.group(1)
+                sock = os.path.join(x11_dir, 'X' + num)
+                if os.path.exists(sock) or sock in bound or ('@' + sock) in bound:
+                    continue
+                try:
+                    if os.lstat(lock).st_uid != uid:
+                        continue
+                except OSError:
+                    continue
+                if _lock_pid_alive(lock):
+                    continue
+                try:
+                    os.unlink(lock)
+                    removed.append(lock)
+                except OSError:
+                    pass
     return removed
 
 
-def prune_old():
+def prune_old(root=None):
+    base = root or ROOT
     try:
-        for name in os.listdir(ROOT):
-            path = os.path.join(ROOT, name)
+        for name in os.listdir(base):
+            path = os.path.join(base, name)
             if not os.path.isdir(path):
                 continue
+            doc = read_json(os.path.join(path, 'desk.json'))
+            if doc and alive(doc.get('niri_pid')):
+                continue
             try:
-                if now() - os.path.getmtime(path) > KEEP_DAYS * 86400:
+                mtime = os.path.getmtime(path)
+                for sub in ('heartbeat', 'desk.json', 'niri.log'):
+                    sp = os.path.join(path, sub)
+                    if os.path.exists(sp):
+                        mtime = max(mtime, os.path.getmtime(sp))
+                if now() - mtime > KEEP_DAYS * 86400:
                     shutil.rmtree(path, ignore_errors=True)
             except OSError:
                 pass
@@ -336,25 +432,33 @@ def wait_for(pattern, path, timeout=20.0):
     return None
 
 
-def write_kdl(path):
+def write_kdl(path, size=DEFAULT_SIZE):
+    mode = size if (size and SIZE_RE.match(size)) else DEFAULT_SIZE
     with open(path, 'w', encoding='utf-8') as fh:
         fh.write('// agent 桌面：工具会话自己的嵌套 niri；故意不配热键、不 spawn 任何东西\n'
                  'prefer-no-csd\n'
                  'hotkey-overlay {\n'
                  '    skip-at-startup\n'
+                 '}\n'
+                 'output "winit" {\n'
+                 '    mode "%s"\n' % mode +
                  '}\n')
 
 
 def cmd_supervise(args):
     key = sanitize(args.key)
-    size = args.size or DEFAULT_SIZE
+    size = args.size if (args.size and SIZE_RE.match(args.size)) else DEFAULT_SIZE
     d = desk_dir(key)
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d, exist_ok=True)
     config = os.path.join(d, 'config.kdl')
-    write_kdl(config)
-    niri_log = open(os.path.join(d, 'niri.log'), 'w')
+    write_kdl(config, size)
+    log_path = os.path.join(d, 'niri.log')
+    niri_log = open(log_path, 'a')
     stop = {'now': False}
+    start_time = now()
+    niri_crashed = False
+    niri_exit_code = 0
 
     def _stop(_sig, _frm):
         stop['now'] = True
@@ -373,7 +477,6 @@ def cmd_supervise(args):
         niri = subprocess.Popen([NIRI, '-c', config], env=env,
                                 stdout=niri_log, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL)
-        log_path = os.path.join(d, 'niri.log')
         wayland = wait_for(r'listening on Wayland socket: (\S+)', log_path)
         ipc = wait_for(r'IPC listening on: (\S+)', log_path)
         app_display = wait_for(r'listening on X11 socket: (:\d+)', log_path)
@@ -410,16 +513,24 @@ def cmd_supervise(args):
         while not stop['now']:
             time.sleep(2.0)
             if niri.poll() is not None:
-                print('%s niri 退出（code=%s）' % (stamp(), niri.poll()), flush=True)
+                niri_exit_code = niri.poll()
+                print('%s niri 退出（code=%s）' % (stamp(), niri_exit_code), flush=True)
+                if not stop['now']:
+                    niri_crashed = True
                 break
             if now() - last_check < 30:
                 continue
             last_check = now()
+            try:
+                if os.fstat(niri_log.fileno()).st_size > NIRI_LOG_MAX:
+                    os.ftruncate(niri_log.fileno(), 0)
+            except OSError:
+                pass
             hb = os.path.join(d, 'heartbeat')
             try:
                 idle = now() - os.path.getmtime(hb)
             except OSError:
-                idle = 0.0                 # 钩子还没写过心跳，先别收
+                idle = now() - start_time  # 心跳缺失时退回到创建时间，避免永久不回收
             if idle <= IDLE_TIMEOUT:
                 continue
             windows = 0
@@ -466,6 +577,8 @@ def cmd_supervise(args):
             pass
         niri_log.close()
         print('%s 监督进程结束 key=%s' % (stamp(), key), flush=True)
+    if niri_crashed:
+        return niri_exit_code if niri_exit_code > 0 else 1
     return 0
 
 
@@ -487,6 +600,9 @@ def unit_state(name):
 
 
 def cmd_up(args):
+    if args.size and not SIZE_RE.match(args.size):
+        sys.stderr.write('非法尺寸 %r（期望 WxH，如 1920x1080）\n' % (args.size,))
+        return 2
     key, root = key_for_cwd(args.cwd)
     if args.workspace:
         root = args.workspace
@@ -503,10 +619,19 @@ def cmd_up(args):
     subprocess.run(['systemctl', '--user', 'stop', name],
                    capture_output=True, text=True, timeout=15)
     cmd = ['systemd-run', '--user', '--unit', name, '--collect', '--quiet',
-           '--description=agent desktop (%s)' % key]
-    # systemd-run 不继承调用方环境；想换 niri 二进制得显式递过去。
-    if os.environ.get('AGENT_DESKTOP_NIRI'):
-        cmd.append('--setenv=AGENT_DESKTOP_NIRI=%s' % os.environ['AGENT_DESKTOP_NIRI'])
+           '--description=agent desktop (%s)' % key,
+           '-p', 'MemoryHigh=8G',
+           '-p', 'MemoryMax=12G',
+           '-p', 'CPUQuota=800%',
+           '-p', 'TasksMax=4096',
+           '-p', 'Restart=on-failure',
+           '-p', 'RestartSec=2',
+           '-p', 'StartLimitBurst=5',
+           '-p', 'StartLimitIntervalSec=60']
+    # systemd-run 不继承调用方环境；想换 niri 二进制或空闲阈值时显式递过去。
+    for env_key in ('AGENT_DESKTOP_NIRI', 'AGENT_DESKTOP_IDLE'):
+        if os.environ.get(env_key):
+            cmd.append('--setenv=%s=%s' % (env_key, os.environ[env_key]))
     cmd += [sys.executable, os.path.abspath(__file__), 'supervise', '--key', key,
             '--workspace', root]
     if args.size:
@@ -555,6 +680,8 @@ def cmd_run(args):
     if not doc:
         return 1
     env = dict(os.environ)
+    for im_var in ('GTK_IM_MODULE', 'QT_IM_MODULE', 'XMODIFIERS'):
+        env.pop(im_var, None)
     env.update({'WAYLAND_DISPLAY': doc['wayland'], 'DISPLAY': doc['app_display'],
                 'NIRI_SOCKET': doc['niri_socket'], 'AGENT_DESKTOP': '1',
                 'AGENT_DESKTOP_KEY': key, 'XDG_RUNTIME_DIR': RUNTIME})

@@ -40,15 +40,16 @@ _adesk_bin="$HOME/.dsh/bin/agent-desktop.py"
 [ -f "$_adesk_bin" ] || return 0
 
 _adesk_root() {
-  local d i
+  local d home i
   d="$(pwd -P 2>/dev/null || pwd)"
+  home="$(cd "$HOME" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' "$HOME")"
   i=0
   while [ "$i" -lt 12 ]; do
+    [ "$d" = "$home" ] && break
     if [ -e "$d/.git" ] || [ -e "$d/AGENTS.md" ] || [ -e "$d/.dsh" ]; then
       printf '%s' "$d"; return 0
     fi
     [ "$d" = "/" ] && break
-    [ "$d" = "$HOME" ] && break
     d="$(dirname "$d")"
     i=$((i + 1))
   done
@@ -60,12 +61,13 @@ _adesk_key="ws-$(printf '%s' "$_adesk_ws" | md5sum | cut -c1-8)"
 _adesk_dir="$HOME/.dsh/agent-desktops/$_adesk_key"
 
 _adesk_load_env() {
+  unset AGENT_DESKTOP_NIRI_PID AGENT_DESKTOP_KEY
   [ -r "$_adesk_dir/env.sh" ] && . "$_adesk_dir/env.sh"
 }
 
-# 桌面进程还活着才算数：env.sh 是上次写下的，里面的 socket 可能早就死了。
+# 桌面进程还活着且属于当前工作区才算数：避免继承父 shell 里另一个工作区的 PID。
 _adesk_alive() {
-  [ -n "${AGENT_DESKTOP_NIRI_PID:-}" ] && kill -0 "$AGENT_DESKTOP_NIRI_PID" 2>/dev/null
+  [ "${AGENT_DESKTOP_KEY:-}" = "$_adesk_key" ] && [ -n "${AGENT_DESKTOP_NIRI_PID:-}" ] && kill -0 "$AGENT_DESKTOP_NIRI_PID" 2>/dev/null
 }
 
 _adesk_load_env
@@ -77,19 +79,17 @@ if ! _adesk_alive; then
 fi
 
 if _adesk_alive; then
+  unset AGENT_DESKTOP_FAILED
   export AGENT_DESKTOP=1 AGENT_DESKTOP_KEY="$_adesk_key" \
          AGENT_DESKTOP_WORKSPACE="$_adesk_ws"
   mkdir -p "$_adesk_dir" 2>/dev/null
   date +%s > "$_adesk_dir/heartbeat" 2>/dev/null
 else
-  # 拉不起来就把死 socket 从环境里摘掉——留着它，GUI 会连一个已经不存在的 wayland 显示。
-  # 退回生产桌面并告警：这时窗口会出现在人的屏幕上，宁可吵也不静默失败。
+  # 拉不起来就把死 socket 从环境里摘掉，且绝不回退生产桌面（fail-closed），
+  # 防止 GUI 意外落到人的屏幕上；确实要操作生产桌面请显式用 prod-niri / prod-x 或 AGENT_DESKTOP=0。
   unset WAYLAND_DISPLAY DISPLAY NIRI_SOCKET
-  [ -n "${PROD_DISPLAY:-}" ] && export DISPLAY="$PROD_DISPLAY"
-  [ -n "${PROD_WAYLAND_DISPLAY:-}" ] && export WAYLAND_DISPLAY="$PROD_WAYLAND_DISPLAY"
-  [ -n "${PROD_NIRI_SOCKET:-}" ] && export NIRI_SOCKET="$PROD_NIRI_SOCKET"
-  export AGENT_DESKTOP=0
-  printf 'agent-shell-env: agent 桌面（%s）没起来，已退回生产桌面——GUI 会落在人的屏幕上\n' "$_adesk_key" >&2
+  export AGENT_DESKTOP=0 AGENT_DESKTOP_FAILED=1
+  printf 'agent-shell-env: agent 桌面（%s）未就绪，已清空显示变量（未回退生产桌面，避免污染屏幕）\n' "$_adesk_key" >&2
 fi
 
 return 0
