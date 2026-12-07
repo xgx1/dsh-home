@@ -1,6 +1,6 @@
-# ~/.dsh-dev —— dsh-home 仓 dev 分支的 worktree（开发实例 :3081 的 DSH_HOME）
-# 只跟踪「开发实例配置层」；密钥、会话/存储、与生产共享的软链、插件运行时目录一律不入库。
-# 生产 composition 变更后：cp 过来 → 在此 worktree git commit（dev 分支）。
+# ~/.dsh-desktop —— dsh-home 仓 desktop 分支的 worktree（桌面实例 :3082 的 DSH_HOME）
+# 只跟踪「桌面实例配置层」；密钥、会话/存储、与生产共享的软链、插件运行时目录一律不入库。
+# 生产 composition 变更后：用 ~/.dsh/bin/sync-dsh-homes.sh --apply 同步 → 在此 worktree git commit（desktop 分支）。
 
 # ── 密钥：永不入库 ──────────────────────────────────────────────
 .credentials.yaml
@@ -13,6 +13,9 @@ attachments/
 cache/
 storages/
 session-search.db*
+# Turso 单库会话存储与续跑库（含 -shm / -wal）
+sessions.db*
+resume.db*
 task-manager/
 llm-deepseek/
 
