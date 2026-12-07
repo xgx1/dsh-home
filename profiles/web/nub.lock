@@ -29,6 +29,9 @@ importers:
       billion-context:
         specifier: link:../../../projects/MyAI/dsh-extensions/vendor/billion-context
         version: link:../../../projects/MyAI/dsh-extensions/vendor/billion-context
+      dsh-agy-native:
+        specifier: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
+        version: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
       dsh-auto-continue:
         specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-auto-continue
         version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-auto-continue
@@ -50,9 +53,6 @@ importers:
       dsh-perf-mode:
         specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-perf-mode
         version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-perf-mode
-      dsh-purge-community:
-        specifier: file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz
-        version: file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz
       dsh-resume-sessions:
         specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-resume-sessions
         version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-resume-sessions
@@ -130,18 +130,8 @@ packages:
       '@openviking/dsh-memory-plugin':
         optional: true
 
-  dsh-purge-community@file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz:
-    resolution: {tarball: file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz}
-    peerDependencies:
-      '@deepseek-ai/cordis': ^4.0.1
-
   schemastery@3.18.0:
     resolution: {integrity: sha512-Jw2uxjoyyqc/yeurmChUEc/jbi8GsrdXV/KmqRUDZXJAXAmrJiPsz8vKa17l/VckyzljHZ9oGaul443CQiXxtA==}
-
-  yaml@2.9.1:
-    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
-    engines: {node: '>= 14.6'}
-    hasBin: true
 
 snapshots:
 
@@ -167,13 +157,7 @@ snapshots:
     optionalDependencies:
       '@openviking/dsh-memory-plugin': link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
 
-  dsh-purge-community@file:/home/sx/.dsh-dev/dsh-purge-community/archives/dsh-purge-community-1.7.20.tgz:
-    dependencies:
-      yaml: 2.9.1
-
   schemastery@3.18.0:
     dependencies:
       '@standard-schema/spec': 1.1.0
       cosmokit: 1.8.1
-
-  yaml@2.9.1: {}
