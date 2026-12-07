@@ -69,6 +69,8 @@ bin/*
 !bin/prod-xdo
 !bin/prod-grim
 !bin/agent-niri
+# 2026-12-07：三边 .dsh（main / dev / desktop）配置同步与漂移检测脚本
+!bin/sync-dsh-homes.sh
 evolve/
 
 # ── 依赖与构建产物 ────────────────────────────────────────────────────────

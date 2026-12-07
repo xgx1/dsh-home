@@ -151,6 +151,14 @@ id = "session-query-sqlite"
 [entry.config]
 path = "js:dshHomePath('session-search.db')"
 openAt = "first-search"
+preparedSessionCacheSize = 32
+
+# 增大浏览器侧最近浏览会话缓存上限（默认 10 → 15），配合 Task Slider 预热实现零延迟切换
+[[entry]]
+id = "ui-workspace"
+
+[entry.config]
+recentViewLimit = 15
 
 # 无沙箱替代品：本地文件系统 + 本地执行器（Linux = bash-local，Windows = pwsh-local）
 # 两条都用平台表达式，不写死 disabled：这份文件跨设备同步，pull 后自动翻面（INSTALL §1.4）。
@@ -396,29 +404,6 @@ input = [ "text", "image" ]
 [entry.config.providers.nvidia-nim.models.reasoningEfforts]
 high = "high"
 
-[entry.config.providers.ark]
-displayName = "Ark Agent Plan"
-apiKeyEnv = "ARK_API_KEY"
-api = "openai-completions"
-baseURL = "https://ark.cn-beijing.volces.com/api/plan/v3"
-reasoning = "high"
-
-[entry.config.providers.ark.compat]
-supportsDeveloperRole = false
-maxTokensField = "max_tokens"
-
-[[entry.config.providers.ark.models]]
-id = "deepseek-v4.1-flash-economy"
-name = "DeepSeek V4.1 Flash Economy"
-contextWindow = 1048576
-maxTokens = 393216
-input = [ "text", "image" ]
-
-[entry.config.providers.ark.models.reasoningEfforts]
-low = "low"
-high = "high"
-max = "max"
-
 [entry.config.providers.open-design-go]
 displayName = "OpenDesign Go"
 apiKeyEnv = "OPEN_DESIGN_GO_API_KEY"
@@ -443,7 +428,6 @@ low = "low"
 high = "high"
 max = "max"
 
-# 2026-11-28 第二个订阅：与 open-design-go 并行（键独立，不替换原 provider）
 [entry.config.providers.open-design-go-2]
 displayName = "OpenDesign Go (订阅2)"
 apiKeyEnv = "OPEN_DESIGN_GO_API_KEY_2"
@@ -870,13 +854,17 @@ name = "@dsh-external/dsh-blender-plugin"
 id = "cua"
 name = "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native"
 
-# ── 任务台两层管理器（ADR-0014，2026-11-16 用户要求）────────────────────────
-# 大管理器：全局一个，只判断项目归属，用 task_dispatch_project 派给该项目的项目管理器。
-# 项目管理器：每个项目一个，拆单、起执行会话（task_start_execution）、裁决下一步、
-# 把必须人拍板的问题落到卡片上（task_question）。两个 id 与 dsh-task-manager 的
-# console.ts 常量逐字绑定（GLOBAL_MANAGER_PRESET / PROJECT_MANAGER_PRESET）。
-# 工具面只有 dsh-task-manager/tools（必须走子路径行，整包会在 host 面重复注册）+ 压缩：
-# 这两个会话是常驻的，没有自动压缩活不过半天。管理会话不改代码，所以不给 bash / fs。
+[[entry.insert.config.plugins]]
+id = "task-manager-general-tools"
+name = "dsh-task-manager/tools"
+
+[entry.insert.config.plugins.config]
+role = "general"
+
+# ── 任务台统一两层管理器 + 全功能执行会话（ADR-0017，2026-12-05）────────────
+# 大管理器：全局唯一路由，用 task_dispatch 派给对应项目的项目管理器。
+# 项目管理器：按项目隔离，自主用 task_refactor 重构项目编排图（功能目标圈 + 中途/最终验收圈 + 去重合并与插队重排）、拆成多执行对话并按依赖自动流转，支持按任务自动选模；步骤由官方 @deepseek-ai/dsh-timeline 管理。
+# 执行会话：挂载与 preset-all 完整等价的全部工作工具 + 执行面任务工具（role = exec）。
 [[entry]]
 [[entry.insert]]
 id = "preset-task-console-global"
@@ -892,7 +880,7 @@ id = "persona"
 name = "@deepseek-ai/dsh-persona"
 
 [entry.insert.config.plugins.config]
-prefix = "你是任务台的大管理器：只做路由——判断这件事属于哪个项目（git 仓库根路径），用 task_dispatch_project 派给该项目的项目管理器。不自己改代码、不建会话、不执行任务。项目判断不了就先问用户，不要猜。"
+prefix = "你是任务台的大管理器：只做路由——根据任务描述和已知工作区判断所属项目绝对路径，调用 task_dispatch 派发给对应项目的项目管理器。不自己改代码、不直接执行任务。若路径无法判断，直接简短回复询问用户，不要瞎猜。"
 
 [[entry.insert.config.plugins]]
 id = "compaction"
@@ -914,25 +902,8 @@ auto = true
 id = "task-console-global-tools"
 name = "dsh-task-manager/tools"
 
-[[entry.insert]]
-id = "preset-task-exec"
-name = "@deepseek-ai/dsh-agent-preset"
-
-[entry.insert.config]
-id = "task-exec"
-name = "任务台·执行会话"
-order = 42
-
-[[entry.insert.config.plugins]]
-id = "persona"
-name = "@deepseek-ai/dsh-persona"
-
 [entry.insert.config.plugins.config]
-prefix = "你是任务台的执行会话：照简报把活干完（代码、验收命令、证据），干完必须用 task_report 把结果写回卡片——能自验收就 status=waiting-check，做不下去就 status=problem 并写清卡在哪。允许清单 v0.1：只产 patch，不 push、不开 PR、不碰受保护分支、不跨仓库。"
-
-[[entry.insert.config.plugins]]
-id = "task-exec-tools"
-name = "dsh-task-manager/tools"
+role = "global"
 
 [[entry.insert]]
 id = "preset-task-console-project"
@@ -948,7 +919,7 @@ id = "persona"
 name = "@deepseek-ai/dsh-persona"
 
 [entry.insert.config.plugins.config]
-prefix = "你是这个项目的项目管理器：拆单、用 task_start_execution 起执行会话（起了就结束这一轮，不要用 task_list 反复轮询——执行会话干完会自己把回报写回卡片）、把执行结果收敛成下一步；能按推荐且保险的方式决定的就直接 task_next_step 记下来继续，只有必须由人拍板的选择才用 task_question 落到卡片上。允许清单 v0.1：只产 patch，不 push、不开 PR、不碰受保护分支、不跨仓库。"
+prefix = "你是这个项目的项目管理器：只负责拆单、自主重构编排图与验收收敛，严禁开终端、读写仓库文件、跑脚本或替代执行会话干活（任务台只维护任务清单与目标/验收图，会话内步骤由官方 @deepseek-ai/dsh-timeline 管理）。收到新一批需求或重构请求时：1）先调用 task_list 查看现有任务、编排图（graphs）与可用模型（availableModels/routing）；2）调用 task_refactor 自主识别跨批次重复/重叠并 mergeTasks 合并、调整先后依赖与插队顺序、按功能点建立目标圆圈（goals，含 batch/dependsOn/finalized）和中途软验收圈/最终硬门控验收圈（gates），把一批功能拆成多个关联执行任务而非塞进一个对话，并在 aiAutoSelect 开启时按任务复杂度挑选合适模型（避开不可用的 open-design-go 订阅）；3）重构后引擎会自动按依赖链拉起就绪任务（并发最多 3 路自动隔离 worktree），若首卡未自动拉起则调一次 task_start 后立即结束本轮，不要轮询，执行会话完成后会自动 task_report 回告你；4）任务与目标标题只写事项本身，严禁追加「（已完成）」「（进行中）」等状态后缀（界面已自动渲染实时状态徽章）；5）仅当需求本身有真实歧义或冲突时调用 task_question（阻塞后续时传 blocking=true）询问用户。"
 
 [[entry.insert.config.plugins]]
 id = "compaction"
@@ -969,6 +940,226 @@ auto = true
 [[entry.insert.config.plugins]]
 id = "task-console-project-tools"
 name = "dsh-task-manager/tools"
+
+[entry.insert.config.plugins.config]
+role = "project"
+
+[[entry.insert]]
+id = "preset-task-exec"
+name = "@deepseek-ai/dsh-agent-preset"
+
+[entry.insert.config]
+id = "task-exec"
+name = "任务台·执行会话"
+order = 42
+
+[[entry.insert.config.plugins]]
+id = "persona"
+name = "@deepseek-ai/dsh-persona"
+
+[entry.insert.config.plugins.config]
+prefix = "你是任务台的执行会话：拥有完整的命令执行、文件读写、技能与工具能力。请严格按简报把活干完并自测验证；多步骤计划与进度请使用官方 @deepseek-ai/dsh-timeline（timeline_tree / timeline_tasks）管理，任务台只维护任务清单；遇到必须人拍板或出错导致无法继续的问题时，调用 task_question 挂到卡片上（阻塞当前与后续依赖时传 blocking=true）；若本轮属于验收打回后的升级模型返工交接，请结合完整会话历史彻底修复；完成后必须调用 task_report 把 Markdown 汇报与证据路径写回卡片（status=done 或 failed）；task_report 支持多次/再次汇报，每次处理完用户答复、追问或返工后都必须再次调用 task_report，把最新答复与结论同步展示到任务管理面板。"
+
+[[entry.insert.config.plugins]]
+id = "agent-instructions"
+name = "@deepseek-ai/dsh-agent-instructions"
+
+[entry.insert.config.plugins.config]
+maxBytes = 65536
+
+[[entry.insert.config.plugins]]
+id = "tool-bash"
+name = "@deepseek-ai/dsh-tool-bash"
+disabled = "js:process.platform === 'win32'"
+
+[[entry.insert.config.plugins]]
+id = "tool-pwsh"
+name = "@deepseek-ai/dsh-tool-pwsh"
+disabled = "js:process.platform !== 'win32'"
+
+[[entry.insert.config.plugins]]
+id = "tool-fs"
+name = "@deepseek-ai/dsh-tool-fs"
+
+[[entry.insert.config.plugins]]
+id = "tool-jobs"
+name = "@deepseek-ai/dsh-tool-jobs"
+
+[[entry.insert.config.plugins]]
+id = "skill-filesystem"
+name = "@deepseek-ai/dsh-skill-filesystem"
+
+[entry.insert.config.plugins.config]
+# 2026-12-02：includeDefaultRoots 必须为 true。技能根目录原先是 skill-filter
+# 内部那层 FileSystemSkillProvider（includeDefaultRoots: true）扫的；alpha.3 删掉
+# skill-filter 后，这里写 false + 指向不存在的 profiles/web/skills，等于一个技能
+# 都扫不到（461 个本地技能集体消失，只剩插件自带的 office/blender）。
+includeDefaultRoots = true
+
+[[entry.insert.config.plugins]]
+id = "tool-skill"
+name = "@deepseek-ai/dsh-tool-skill"
+
+[entry.insert.config.plugins.config]
+catalogDescriptionMaxLength = 150
+
+[[entry.insert.config.plugins]]
+id = "command-goal"
+name = "@deepseek-ai/dsh-command-goal"
+
+[[entry.insert.config.plugins]]
+id = "tool-goal"
+name = "@deepseek-ai/dsh-tool-goal"
+
+[[entry.insert.config.plugins]]
+id = "planning"
+name = "cordis:group"
+group = true
+
+[entry.insert.config.plugins.isolate]
+planMode = true
+
+[[entry.insert.config.plugins.config]]
+id = "plan-mode"
+name = "@deepseek-ai/dsh-plan-mode"
+
+[entry.insert.config.plugins.config.config]
+section = "You are in plan mode. Stay in plan mode until exit_plan_mode succeeds or the user switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.\nExplore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.\nThe tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.\nResolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.\nMake the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.\nWhen ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask \"should I proceed?\" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.\n"
+
+[[entry.insert.config.plugins]]
+id = "compaction"
+name = "cordis:group"
+group = true
+
+[entry.insert.config.plugins.isolate]
+compaction = true
+toolResultPruner = true
+
+[[entry.insert.config.plugins.config]]
+id = "compaction-basic"
+name = "@deepseek-ai/dsh-compaction-basic"
+
+[entry.insert.config.plugins.config.config]
+auto = true
+
+[[entry.insert.config.plugins.config]]
+id = "command-compact"
+name = "@deepseek-ai/dsh-command-compact"
+
+[[entry.insert.config.plugins]]
+id = "delegation"
+name = "cordis:group"
+group = true
+
+[entry.insert.config.plugins.isolate]
+workflowEngine = true
+
+[[entry.insert.config.plugins.config]]
+id = "tool-subagent"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.insert.config.plugins.config.config]
+provider = "spawn"
+toolName = "subagent"
+backgroundMode = "continuable"
+
+[[entry.insert.config.plugins.config]]
+id = "tool-subagent-fork"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.insert.config.plugins.config.config]
+provider = "fork"
+toolName = "subagent_fork"
+backgroundMode = "continuable"
+
+[[entry.insert.config.plugins.config]]
+id = "workflow-ptc"
+name = "@deepseek-ai/dsh-workflow-ptc"
+
+[entry.insert.config.plugins.config.config]
+provider = "spawn"
+
+[[entry.insert.config.plugins.config]]
+id = "tool-workflow"
+name = "@deepseek-ai/dsh-tool-workflow"
+
+[[entry.insert.config.plugins.config]]
+id = "tool-ralph"
+name = "@deepseek-ai/dsh-tool-ralph"
+
+[entry.insert.config.plugins.config.config]
+subagentProvider = "spawn"
+maxRounds = 64
+
+[[entry.insert.config.plugins]]
+id = "tool-ask-user"
+name = "@deepseek-ai/dsh-tool-ask-user"
+
+[[entry.insert.config.plugins]]
+id = "tool-todo"
+name = "@deepseek-ai/dsh-tool-todo"
+
+[entry.insert.config.plugins.config]
+allowParallelInProgress = true
+
+[[entry.insert.config.plugins]]
+id = "tool-web"
+name = "@deepseek-ai/dsh-tool-web"
+
+[entry.insert.config.plugins.config]
+fetch = false
+searchTimeoutMs = 60000
+
+[[entry.insert.config.plugins]]
+id = "tool-presentation"
+name = "@deepseek-ai/dsh-agent-tool-presentation"
+
+[entry.insert.config.plugins.config]
+mode = "ptc"
+
+[[entry.insert.config.plugins]]
+id = "mcp-ue"
+name = "@deepseek-ai/dsh-mcp-client"
+
+[entry.insert.config.plugins.config]
+serverName = "ue"
+transport = "streamable-http"
+url = "http://127.0.0.1:8000/mcp"
+failOnStartupError = false
+
+[entry.insert.config.plugins.config.reconnect]
+initialDelayMs = 2000
+maxDelayMs = 30000
+maxAttempts = 200000
+
+[[entry.insert.config.plugins]]
+id = "mcp-unity"
+name = "@deepseek-ai/dsh-mcp-client"
+
+[entry.insert.config.plugins.config]
+serverName = "unity"
+transport = "stdio"
+command = "/home/sx/.local/bin/uvx-no-proxy"
+args = [ "--from", "mcpforunityserver==10.3.0", "mcp-for-unity", "--transport", "stdio" ]
+toolCallTimeoutMs = 180000
+failOnStartupError = false
+
+[entry.insert.config.plugins.config.reconnect]
+initialDelayMs = 5000
+maxDelayMs = 60000
+maxAttempts = 100000
+
+[[entry.insert.config.plugins]]
+id = "blender"
+name = "@dsh-external/dsh-blender-plugin"
+
+# 注：cua-driver-native 注册宿主级单实例 provider，多执行会话并发挂载会报 already registered，故不挂入 task-exec
+[[entry.insert.config.plugins]]
+id = "task-exec-tools"
+name = "dsh-task-manager/tools"
+
+[entry.insert.config.plugins.config]
+role = "exec"
 
 # ── ego-browser（2026-10-22 用户要求：装 dsh-ego-browser，网页访问优先 ego）──────
 # 共享 profile 模式（2026-10-22 用户要求）：ego 不再用副本 profile，而是挂到用户**正在

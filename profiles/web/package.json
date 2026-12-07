@@ -4,12 +4,13 @@
   "dependencies": {
     "@deepseek-ai/dsh-browser-use": "link:../../../projects/MyAI/deepseek-harness/packages/browser-use/browser-use",
     "@deepseek-ai/dsh-computer-use": "link:../../../projects/MyAI/deepseek-harness/packages/computer-use/computer-use",
-    "@deepseek-ai/dsh-session-persistence-turso": "link:../../../projects/MyAI/deepseek-harness/packages/session/session-persistence-turso",
     "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native": "link:../../../projects/MyAI/deepseek-harness/packages/experimental/computer-use-cua-driver-native",
+    "@deepseek-ai/dsh-session-persistence-turso": "link:../../../projects/MyAI/deepseek-harness/packages/session/session-persistence-turso",
     "@dsh-external/dsh-blender-plugin": "link:../../../projects/MyAI/dsh-extensions/vendor/dsh-blender-plugin",
     "@openviking/dsh-memory-plugin": "link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin",
     "billion-context": "link:../../../projects/MyAI/dsh-extensions/vendor/billion-context",
     "dsh-agy-native": "link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native",
+    "dsh-auto-continue": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-auto-continue",
     "dsh-dracula-theme": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-dracula-theme",
     "dsh-ego-browser": "^0.8.6",
     "dsh-llm-retry-schedule": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule",
@@ -26,7 +27,6 @@
       "bundles": [
         "@deepseek-ai/dsh-base",
         "@deepseek-ai/dsh-web-app",
-        "dsh-sidebar-taskbar",
         "dsh-llm-retry-schedule",
         "billion-context",
         "dsh-agy-native",
@@ -36,12 +36,12 @@
         "dsh-ego-browser",
         "dsh-perf-mode",
         "dsh-task-manager",
-        "dsh-resume-sessions",
         "@deepseek-ai/dsh-experimental-tool-worktree",
         "@deepseek-ai/dsh-experimental-terminal-bundle",
         "@deepseek-ai/dsh-timeline",
         "dsh-openviking-enhance",
-        "dsh-openviking-manager"
+        "dsh-openviking-manager",
+        "dsh-auto-continue"
       ]
     }
   },

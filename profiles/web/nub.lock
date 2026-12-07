@@ -32,6 +32,9 @@ importers:
       dsh-agy-native:
         specifier: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
         version: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
+      dsh-auto-continue:
+        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-auto-continue
+        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-auto-continue
       dsh-dracula-theme:
         specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-dracula-theme
         version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-dracula-theme
