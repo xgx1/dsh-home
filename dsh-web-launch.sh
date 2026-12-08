@@ -16,11 +16,6 @@ export CUA_DRIVER_RS_ENABLE_WAYLAND=1
 # XDG_SESSION_TYPE 一并带上，供 libei/portal 通道识别会话类型。
 export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-niri}"
 export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
-# 2026-09-30：billion-context 的代理按 lane 隔离。生产与 dev 若共用 lane "dsh"，
-# 两边的 bili-native 会互相 attach 到同一个代理——而该代理的生命周期绑在拉起它的
-# 那个 dsh 进程上（父进程 watchdog），dev 一重启就把生产的模型链路一起带走。
-# 固定各自的 lane，各起各的代理（端口按 lane sticky 分配）。
-export BILI_NATIVE_DSH_LANE=dsh-prod
 # 2026-10-24：/tmp 是 32G tmpfs（size=50% RAM，Arch tmp.mount 带 usrquota）。当天约 22G 修复样本
 # 落进 /tmp 后用户 tmpfs 配额到顶，而 run_code（PTC）每次 spawn 前必须写
 # /tmp/dsh-subprocess-launch-*/launch-request.json（subprocess-local/src/runner-protocol.ts:104），
