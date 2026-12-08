@@ -313,6 +313,40 @@ transport = "stdio"
 command = "/home/sx/.dsh/bin/zg-autoidx.mjs"
 args = [ "--server", "--stdio", "--mcp-toolset", "full" ]
 
+# ── 2026-12-08：接入 Sculta 纯 Rust 无头 3D 建模（wrong-nebula/sculta）────────
+# 前置：源码 fork 于 xgx1/sculta（submodule：dsh-extensions/skills/sculta），
+# cargo build --locked --release -p sculta-cli -p sculta-mcp 产物装于 ~/.local/bin/{sculta,sculta-mcp}
+# （dsh-web 进程的 PATH 含 ~/.local/bin）。配套技能 ~/.dsh/skills/sculta 由 install-skill.sh 软链。
+# 不写 failOnStartupError：首次接入保持默认(true)，让命令缺失/加载失败立刻可见。
+[[entry]]
+[[entry.insert]]
+id = "mcp-sculta"
+name = "@deepseek-ai/dsh-mcp-client"
+
+[entry.insert.config]
+serverName = "sculta"
+transport = "stdio"
+command = "sculta-mcp"
+args = []
+
+# ── 2026-12-08：接入 RustGIS 纯 Rust GIS 工作台（opengeos/RustGIS）─────────
+# 前置：源码 fork 于 xgx1/RustGIS（submodule：dsh-extensions/skills/RustGIS），
+# cargo build --locked --release -p rustgis -p rustgis-cli 产物装于 ~/.local/bin/{rustgis,rustgis-cli}
+# （dsh-web 进程的 PATH 含 ~/.local/bin）。7 个配套技能由 install-skill.sh 软链。
+# --sample 预载 World Atlas 示例图层；--access full 允许非交互式读写本地栅格/矢量与保存 .rgis。
+# 不写 failOnStartupError：首次接入保持默认(true)，让命令缺失/加载失败立刻可见。
+[[entry]]
+[[entry.insert]]
+id = "mcp-rustgis"
+name = "@deepseek-ai/dsh-mcp-client"
+
+[entry.insert.config]
+serverName = "rustgis"
+transport = "stdio"
+command = "rustgis-cli"
+args = [ "mcp", "--sample", "--access", "full" ]
+toolCallTimeoutMs = 180000
+
 [[entry]]
 id = "ui-settings-general"
 name = "@deepseek-ai/dsh-client-ui-settings-general"
