@@ -26,9 +26,6 @@ importers:
       '@openviking/dsh-memory-plugin':
         specifier: link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
         version: link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
-      billion-context:
-        specifier: link:../../../projects/MyAI/dsh-extensions/vendor/billion-context
-        version: link:../../../projects/MyAI/dsh-extensions/vendor/billion-context
       dsh-agy-native:
         specifier: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
         version: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native

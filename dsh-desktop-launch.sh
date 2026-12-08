@@ -5,8 +5,6 @@
 #   1. DSH_HOME=~/.dsh-desktop —— sessions/storages 与生产、开发都隔离
 #   2. 跑 worktree 检出的 apps/cli/lib/bin.js（deepseek-harness-desktop，分支 desktop-ops）
 #   3. 端口 3082
-#   4. BILI_NATIVE_DSH_LANE=dsh-desktop —— lane 必须唯一，否则会 attach 到别人的
-#      billion-context 代理并随对方重启被带走
 set -e
 source "$HOME/.dsh/dsh-env.sh"          # 只导出 .credentials.yaml 里的 *_API_KEY
 export DSH_HOME="$HOME/.dsh-desktop"
@@ -19,7 +17,6 @@ export DISPLAY="${DISPLAY:-:0}"
 export CUA_DRIVER_RS_ENABLE_WAYLAND=1
 export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-niri}"
 export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
-export BILI_NATIVE_DSH_LANE=dsh-desktop
 # 固定入口 token（packages/host/authentication-token 读 DSH_WEB_TOKEN）：
 # 重启后打印的链接不变，已开着的标签页不会因为换 token 全部 401。
 # 值存在不入库的 .web-token 里（repo 是公开的，别把 token 写进这个脚本）。
