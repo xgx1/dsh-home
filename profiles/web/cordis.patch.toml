@@ -452,10 +452,10 @@ supportsReasoningEffort = true
 
 # 网关 /v1/models 自报 output_budget = 32000，写大只会被上游截断
 [[entry.config.providers.open-design-go.models]]
-id = "minimax-m4"
-name = "MiniMax M4"
-contextWindow = 1000000
-maxTokens = 32000
+id = "deepseek-v4.1-flash-eco"
+name = "DeepSeek V4.1 Flash Eco"
+contextWindow = 1048000
+maxTokens = 128000
 input = [ "text" ]
 
 [entry.config.providers.open-design-go.models.reasoningEfforts]
@@ -476,10 +476,10 @@ maxTokensField = "max_tokens"
 supportsReasoningEffort = true
 
 [[entry.config.providers.open-design-go-2.models]]
-id = "minimax-m4"
-name = "MiniMax M4"
-contextWindow = 1000000
-maxTokens = 32000
+id = "deepseek-v4.1-flash-eco"
+name = "DeepSeek V4.1 Flash Eco"
+contextWindow = 1048000
+maxTokens = 128000
 input = [ "text" ]
 
 [entry.config.providers.open-design-go-2.models.reasoningEfforts]
@@ -565,11 +565,11 @@ enabled = true
 
 [[entry.config.allowedModels]]
 provider = "open-design-go-2"
-model = "minimax-m4"
+model = "deepseek-v4.1-flash-eco"
 
 [entry.config.defaultModel]
 provider = "open-design-go-2"
-model = "minimax-m4"
+model = "deepseek-v4.1-flash-eco"
 
 # 2026-11-13 用户要求：7 个类型预设合并成一个 preset-all（所有项目类型共用，
 # ue / unity / blender / cua 四个类型专属行全部挂上）；生成器与 preset-base.yml、
@@ -1237,8 +1237,8 @@ id = "agent-default-model"
 name = "@deepseek-ai/dsh-agent-default-model"
 
 [entry.config]
-provider = "agy-acp"
-model = "claude-opus-5-5"
+provider = "nvidia-nim"
+model = "moonshotai/kimi-k3.1-pro"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
