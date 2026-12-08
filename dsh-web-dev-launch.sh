@@ -5,8 +5,6 @@
 #   1. DSH_HOME=~/.dsh-dev —— sessions/storages/配置与生产完全隔离
 #   2. 跑 worktree 检出的 apps/cli/lib/bin.js（而不是 ~/.local/bin/dsh → 生产检出）
 #   3. 端口 3081（生产是 3080）
-#   4. BILI_NATIVE_DSH_LANE=dsh-dev —— 与生产各自的 billion-context 代理互不 attach
-#      （否则 dev 重启会顺着父进程 watchdog 带走生产正在用的那个代理）
 set -e
 source "$HOME/.dsh/dsh-env.sh"          # 只导出 .credentials.yaml 里的 *_API_KEY
 export DSH_HOME="$HOME/.dsh-dev"
@@ -19,7 +17,6 @@ export DISPLAY="${DISPLAY:-:0}"
 export CUA_DRIVER_RS_ENABLE_WAYLAND=1
 export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-niri}"
 export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
-export BILI_NATIVE_DSH_LANE=dsh-dev
 # 固定入口 token（packages/host/authentication-token 读 DSH_WEB_TOKEN）：
 # 重启后打印的链接不变，已经开着的标签页不会因为换 token 全部 401。
 # 值存在不入库的 .web-token 里（repo 是公开的，别把 token 写进这个脚本）。
