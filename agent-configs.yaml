@@ -171,7 +171,6 @@ configs:
       - "extension-points"
       - "filter-syntax"
       - "graph-query-first-prompt"
-      - "headroom-provider-onboard"
       - "improve-codebase-architecture"
       - "installing-dsh-extensions"
       - "navigating-code"
