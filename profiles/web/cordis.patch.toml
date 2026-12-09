@@ -422,6 +422,8 @@ displayName = "NVIDIA NIM (free)"
 apiKeyEnv = "NVIDIA_API_KEY"
 api = "openai-completions"
 baseURL = "https://integrate.api.nvidia.com/v1"
+        # kimi-k3.1-pro 只声明了 high，故这里只能到 high（该模型最高档）。
+reasoning = "high"
 defaultContextWindow = 131072
 defaultMaxTokens = 16384
 
@@ -535,7 +537,8 @@ id = "llm-deepseek"
 
 [entry.config]
 thinking = "enabled"
-reasoningEffort = "low"
+        # 2026-12-09 用户要求：所有模型默认思考档取最高（原值 low 来自旧 settings.yaml）。
+reasoningEffort = "max"
 apiKeyEnv = "DEEPSEEK_API_KEY"
 
 [[entry.config.models]]
@@ -566,6 +569,16 @@ enabled = true
 [[entry.config.allowedModels]]
 provider = "open-design-go-2"
 model = "deepseek-v4.1-flash-eco"
+
+# 2026-12-09：交接用的更高档位备选（都已在用、不额外掏正价费用）。
+# open-design-go-2 的 eco 档撞 prefill_cap_refused / 429 时，换这两条接手；defaultModel 仍是 eco。
+[[entry.config.allowedModels]]
+provider = "sensenova"
+model = "deepseek-flash"
+
+[[entry.config.allowedModels]]
+provider = "nvidia-nim"
+model = "moonshotai/kimi-k3.1-pro"
 
 [entry.config.defaultModel]
 provider = "open-design-go-2"
@@ -734,6 +747,8 @@ name = "@deepseek-ai/dsh-tool-skill"
 
 [entry.insert.config.plugins.config]
 catalogDescriptionMaxLength = 150
+# Compact one-line catalog rows instead of the multi-line bullet form.
+compactCatalog = true
 
 [[entry.insert.config.plugins]]
 id = "command-goal"
@@ -773,6 +788,199 @@ name = "@deepseek-ai/dsh-compaction-basic"
 
 [entry.insert.config.plugins.config.config]
 auto = true
+thresholdRatio = 0.4
+retainRatio = 0.05
+
+[[entry.insert.config.plugins.config]]
+id = "command-compact"
+name = "@deepseek-ai/dsh-command-compact"
+
+[[entry.insert.config.plugins]]
+id = "delegation"
+name = "cordis:group"
+group = true
+
+[entry.insert.config.plugins.isolate]
+workflowEngine = true
+
+[[entry.insert.config.plugins.config]]
+id = "tool-subagent"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.insert.config.plugins.config.config]
+provider = "spawn"
+toolName = "subagent"
+backgroundMode = "continuable"
+
+[[entry.insert.config.plugins.config]]
+id = "tool-subagent-fork"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.insert.config.plugins.config.config]
+provider = "fork"
+toolName = "subagent_fork"
+backgroundMode = "continuable"
+
+[[entry.insert.config.plugins.config]]
+id = "workflow-ptc"
+name = "@deepseek-ai/dsh-workflow-ptc"
+
+[entry.insert.config.plugins.config.config]
+provider = "spawn"
+
+[[entry.insert.config.plugins.config]]
+id = "tool-workflow"
+name = "@deepseek-ai/dsh-tool-workflow"
+
+[[entry.insert.config.plugins.config]]
+id = "tool-ralph"
+name = "@deepseek-ai/dsh-tool-ralph"
+
+[entry.insert.config.plugins.config.config]
+subagentProvider = "spawn"
+maxRounds = 64
+
+[[entry.insert.config.plugins]]
+id = "tool-ask-user"
+name = "@deepseek-ai/dsh-tool-ask-user"
+
+[[entry.insert.config.plugins]]
+id = "tool-todo"
+name = "@deepseek-ai/dsh-tool-todo"
+
+[entry.insert.config.plugins.config]
+allowParallelInProgress = true
+
+[[entry.insert.config.plugins]]
+id = "tool-web"
+name = "@deepseek-ai/dsh-tool-web"
+
+[entry.insert.config.plugins.config]
+fetch = false
+searchTimeoutMs = 60000
+
+[[entry.insert.config.plugins]]
+id = "tool-presentation"
+name = "@deepseek-ai/dsh-agent-tool-presentation"
+
+[entry.insert.config.plugins.config]
+mode = "ptc"
+
+[[entry.insert.config.plugins]]
+id = "cua"
+name = "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native"
+
+[[entry.insert.config.plugins]]
+id = "task-manager-general-tools"
+name = "dsh-task-manager/tools"
+
+[entry.insert.config.plugins.config]
+role = "general"
+
+
+# ── dev 性能优化：将 UE/Unity/Blender 重型 MCP 拆到按需 preset-gamedev，避免普通会话启动双起 uvx 与 30s 重连循环 ──
+[[entry]]
+[[entry.insert]]
+id = "preset-gamedev"
+name = "@deepseek-ai/dsh-agent-preset"
+
+[entry.insert.config]
+id = "gamedev"
+name = "游戏开发模式 (UE/Unity/Blender)"
+order = 30
+
+[[entry.insert.config.plugins]]
+id = "persona"
+name = "@deepseek-ai/dsh-persona"
+
+[entry.insert.config.plugins.config]
+prefix = "只使用当前会话工具目录里列出的工具：没列出的（包括任何 MCP 工具）就不要假设它存在。"
+
+[[entry.insert.config.plugins]]
+id = "agent-instructions"
+name = "@deepseek-ai/dsh-agent-instructions"
+
+[entry.insert.config.plugins.config]
+maxBytes = 65536
+
+[[entry.insert.config.plugins]]
+id = "tool-bash"
+name = "@deepseek-ai/dsh-tool-bash"
+disabled = "js:process.platform === 'win32'"
+
+[[entry.insert.config.plugins]]
+id = "tool-pwsh"
+name = "@deepseek-ai/dsh-tool-pwsh"
+disabled = "js:process.platform !== 'win32'"
+
+[[entry.insert.config.plugins]]
+id = "tool-fs"
+name = "@deepseek-ai/dsh-tool-fs"
+
+[[entry.insert.config.plugins]]
+id = "tool-jobs"
+name = "@deepseek-ai/dsh-tool-jobs"
+
+[[entry.insert.config.plugins]]
+id = "skill-filesystem"
+name = "@deepseek-ai/dsh-skill-filesystem"
+
+[entry.insert.config.plugins.config]
+# 2026-12-02：includeDefaultRoots 必须为 true。技能根目录原先是 skill-filter
+# 内部那层 FileSystemSkillProvider（includeDefaultRoots: true）扫的；alpha.3 删掉
+# skill-filter 后，这里写 false + 指向不存在的 profiles/web/skills，等于一个技能
+# 都扫不到（461 个本地技能集体消失，只剩插件自带的 office/blender）。
+includeDefaultRoots = true
+
+[[entry.insert.config.plugins]]
+id = "tool-skill"
+name = "@deepseek-ai/dsh-tool-skill"
+
+[entry.insert.config.plugins.config]
+catalogDescriptionMaxLength = 150
+# Compact one-line catalog rows instead of the multi-line bullet form.
+compactCatalog = true
+
+[[entry.insert.config.plugins]]
+id = "command-goal"
+name = "@deepseek-ai/dsh-command-goal"
+
+[[entry.insert.config.plugins]]
+id = "tool-goal"
+name = "@deepseek-ai/dsh-tool-goal"
+
+[[entry.insert.config.plugins]]
+id = "planning"
+name = "cordis:group"
+group = true
+
+[entry.insert.config.plugins.isolate]
+planMode = true
+
+[[entry.insert.config.plugins.config]]
+id = "plan-mode"
+name = "@deepseek-ai/dsh-plan-mode"
+
+[entry.insert.config.plugins.config.config]
+section = "You are in plan mode. Stay in plan mode until exit_plan_mode succeeds or the user switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.\nExplore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.\nThe tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.\nResolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.\nMake the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.\nWhen ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask \"should I proceed?\" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.\n"
+
+[[entry.insert.config.plugins]]
+id = "compaction"
+name = "cordis:group"
+group = true
+
+[entry.insert.config.plugins.isolate]
+compaction = true
+toolResultPruner = true
+
+[[entry.insert.config.plugins.config]]
+id = "compaction-basic"
+name = "@deepseek-ai/dsh-compaction-basic"
+
+[entry.insert.config.plugins.config.config]
+auto = true
+thresholdRatio = 0.4
+retainRatio = 0.05
 
 [[entry.insert.config.plugins.config]]
 id = "command-compact"
@@ -932,6 +1140,8 @@ name = "@deepseek-ai/dsh-compaction-basic"
 
 [entry.insert.config.plugins.config.config]
 auto = true
+thresholdRatio = 0.4
+retainRatio = 0.05
 
 [[entry.insert.config.plugins]]
 id = "task-console-global-tools"
@@ -971,6 +1181,8 @@ name = "@deepseek-ai/dsh-compaction-basic"
 
 [entry.insert.config.plugins.config.config]
 auto = true
+thresholdRatio = 0.4
+retainRatio = 0.05
 
 [[entry.insert.config.plugins]]
 id = "task-console-project-tools"
@@ -1037,6 +1249,8 @@ name = "@deepseek-ai/dsh-tool-skill"
 
 [entry.insert.config.plugins.config]
 catalogDescriptionMaxLength = 150
+# Compact one-line catalog rows instead of the multi-line bullet form.
+compactCatalog = true
 
 [[entry.insert.config.plugins]]
 id = "command-goal"
@@ -1076,6 +1290,8 @@ name = "@deepseek-ai/dsh-compaction-basic"
 
 [entry.insert.config.plugins.config.config]
 auto = true
+thresholdRatio = 0.4
+retainRatio = 0.05
 
 [[entry.insert.config.plugins.config]]
 id = "command-compact"
@@ -1152,42 +1368,6 @@ name = "@deepseek-ai/dsh-agent-tool-presentation"
 [entry.insert.config.plugins.config]
 mode = "ptc"
 
-[[entry.insert.config.plugins]]
-id = "mcp-ue"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config.plugins.config]
-serverName = "ue"
-transport = "streamable-http"
-url = "http://127.0.0.1:8000/mcp"
-failOnStartupError = false
-
-[entry.insert.config.plugins.config.reconnect]
-initialDelayMs = 2000
-maxDelayMs = 30000
-maxAttempts = 200000
-
-[[entry.insert.config.plugins]]
-id = "mcp-unity"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config.plugins.config]
-serverName = "unity"
-transport = "stdio"
-command = "/home/sx/.local/bin/uvx-no-proxy"
-args = [ "--from", "mcpforunityserver==10.3.0", "mcp-for-unity", "--transport", "stdio" ]
-toolCallTimeoutMs = 180000
-failOnStartupError = false
-
-[entry.insert.config.plugins.config.reconnect]
-initialDelayMs = 5000
-maxDelayMs = 60000
-maxAttempts = 100000
-
-[[entry.insert.config.plugins]]
-id = "blender"
-name = "@dsh-external/dsh-blender-plugin"
-
 # 注：cua-driver-native 注册宿主级单实例 provider，多执行会话并发挂载会报 already registered，故不挂入 task-exec
 [[entry.insert.config.plugins]]
 id = "task-exec-tools"
@@ -1245,17 +1425,25 @@ model = "moonshotai/kimi-k3.1-pro"
 # provider `ark`（Agent Plan）5 小时配额耗尽 → 429 AccountQuotaExceeded（code RATE_LIMIT）。
 # dsh-llm-retry-schedule 默认 maxRetries=1000 + 60s 兜底，把一轮对话在后台拖了 70 分钟，
 # Web 上看起来就是「发出去没反应、会话像死了」；402 更是余额不会自己回来，重试等不到恢复。
-# 收敛策略：重试预算 30 次（5s×4 + 10s×15 + 60s×11 ≈ 14 分钟）后把真实错误抛给用户；
+# 收敛策略：2026-12-09 把预算压到 6 次（5s×4 + 10s×2 ≈ 40 秒）——原 30 次要 14 分钟才把真实
+# 错误抛出来，模型侧 429/prefill_cap_refused 被这层静默盖住，没法按「模型报错与交接」规则换档接手；
 # retryableCodes 去掉 QUOTA（402 余额不足是永久故障）。
-# 要恢复长预算：删掉这一节，bundle 层默认就是 1000 次 / 60s 兜底。
+# 2026-12-09 用户拍板「只留自己这套」：10 次、每次固定等 10s（≈100 秒后才抛出真实错误），
+# 并把官方 llm-retry 关掉——它原本会在本层用完预算后接力 5 次，屏幕上就是两组重试提示。
 [[entry]]
 id = "llm-retry-schedule"
 
 [entry.config]
-maxRetries = 30
+maxRetries = 10
+schedule = [{ fromRetry = 1, delayMs = 10000 }]
 retryableCodes = [
   "EMPTY_RESPONSE", "RATE_LIMIT", "SERVER", "TIMEOUT", "TRANSPORT",
 ]
+
+# 关掉官方重试层（它在 bundle 层定义，patch 按 id 覆盖 disabled）。回滚：删掉这一节。
+[[entry]]
+id = "llm-retry"
+disabled = true
 
 # ── 2026-11-29 会话存储切到 Turso 单库（生产）─────────────────────────────
 # 关闭 base 的 JSONL 后端（patch 没有 remove 操作，后层按 id 单键覆盖 disabled 即可），
@@ -1274,6 +1462,20 @@ name = "@deepseek-ai/dsh-session-persistence-turso"
 
 [entry.insert.config]
 path = "js:dshHomePath('sessions.db')"
+# 64 MiB page cache and 256 MiB mmap keep the paged working set resident; large
+# event rows (>= 4 KiB) become transparent zstd payloads (backward compatible).
+cacheSizeKiB = 65536
+mmapSizeBytes = 268435456
+compressThresholdBytes = 4096
+
+# Trust version-matched projection checkpoint rows instead of re-parsing every
+# row through Zod on each restore; a row that fails to fold falls back to full
+# validation.
+[[entry]]
+id = "session-projection"
+
+[entry.config]
+trustCachedVersion = true
 
 [[entry]]
 id = "action-cards"
@@ -1281,3 +1483,20 @@ name = "@deepseek-ai/dsh-action-cards"
 
 [entry.config]
 enabled = false
+
+# spill-policy：内联上限 12500 提到 30000；read 结果的豁免已在代码侧取消（dev 检出）。
+[[entry]]
+id = "spill-policy"
+
+[entry.config]
+maxInlineTokens = 30000
+
+
+# tool-result-pruner：尾部不得少于头部——4:1 的头重轻尾最早丢掉堆栈与报错行。
+[[entry]]
+id = "tool-result-pruner"
+
+[entry.config]
+thresholdChars = 6144
+headChars = 2048
+tailChars = 3072
