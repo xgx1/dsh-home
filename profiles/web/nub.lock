@@ -62,6 +62,9 @@ importers:
       dsh-task-manager:
         specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-task-manager
         version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-task-manager
+      dsh-tool-rust-ptc:
+        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-tool-rust-ptc
+        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-tool-rust-ptc
 
 packages:
 

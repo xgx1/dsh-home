@@ -1280,3 +1280,23 @@ name = "@deepseek-ai/dsh-action-cards"
 
 [entry.config]
 enabled = false
+
+# ── 2026-12-09 用户要求：空白预设 ────────────────────────────────────────────
+# 从零起步：v1 只挂一枚 run_rust（Rust PTC），没有技能、MCP 和提示词。
+# 加能力就改这一个 plugins 列表，别动 preset-all。
+[[entry]]
+[[entry.insert]]
+id = "preset-blank"
+name = "@deepseek-ai/dsh-agent-preset"
+
+[entry.insert.config]
+id = "blank"
+name = "空白模式"
+description = "不挂任何工具、技能、能力与提示词"
+order = 50
+
+# 唯一工具：编译并运行模型自己写的 Rust 程序（文件批量操作 + 跑程序都在同一段里）。
+# 其它工具、技能、MCP、提示词一律不挂。
+[[entry.insert.config.plugins]]
+id = "tool-rust-ptc"
+name = "dsh-tool-rust-ptc"
