@@ -12,6 +12,12 @@
   3. **装依赖 + 重启验证**：在 `~/.dsh-dev/profiles/web` 里 `nub install --prefer-offline`，`systemctl --user restart dsh-web-dev.service`，刷新 3081 确认能起、能建会话。**仓库改用 nub（hoisted 布局）后，`~/.dsh/profiles/node_modules` 共享层里指向 `deepseek-harness/apps/cli/node_modules/...` 的软链会全部失效**（启动时表现为 `X did not activate` / `ERR_MODULE_NOT_FOUND`）——用 `find ~/.dsh/profiles/node_modules -xtype l` 列出，改指到 `deepseek-harness/node_modules/@deepseek-ai/<name>`（第三方包指到 `deepseek-harness/node_modules/<name>`）即可。**`~/.dsh-desktop` 没有自己的 `profiles/node_modules` 共享层**，缺哪个包就在 `~/.dsh-desktop/profiles/node_modules/@deepseek-ai/` 下手补一条软链（hooks 就是这么补的）。
   4. **提交 dev**：`~/.dsh-dev` 里再 `git commit` + push。判断是否落后：orphan 分支没有共同祖先，`rev-list` 计数无意义——直接比内容：`git -C ~/.dsh diff --stat main dev -- profiles/ cordis.patch.toml`，剩下的差异应只有 `link:` 里的 `-dev/` 那几行与 dev 独有的 `dsh-web-dev-launch.sh`。
 
+## 模型报错与交接
+
+- **模型侧报错不要自己扛**（2026-12-09 用户指出）：`prefill_cap_refused`、429 限流、402 额度用尽，或同一席位按退避阶梯重试约 1 分钟仍无输出，就停止在当前模型上继续——立刻把活交接给更高档位模型。不要原地指数退避、不要降档硬做、不要把「等它自己好」当策略：这类错是上游容量/额度问题，本地改参数改不好。
+- 交接顺序：① `workflow` 的 `agent(prompt, { provider, model })` 指到更高档位模型，prompt 里写清当前进度、剩余待办、证据文件绝对路径；② 指不动模型时（`subagent-model-selection-settings` 的 `allowedModels` 只放了 `open-design-go-2 / deepseek-v4.1-flash-eco`，扩它要改 `profiles/web/cordis.patch.toml` 并重启 `dsh-web`）写一份交接文档（`handoff` 技能）交给用户在 GUI 新开会话、自己选高档位模型；③ 交接前一句话说明换谁、为什么。
+- 交接完别重复劳动：接手方按交接文档干活，原会话只补它没覆盖的部分或等确认。
+
 ## 每个工作区能看到什么（按项目治理已停用，2026-11-24）
 
 **停用原因与现状**：新会话区那个「配置: N」chip 与设置页的「技能 / MCP / 工具配置」总览已去掉——`agent-configs` 与 `ui-agent-config` 两行在 `profiles/web/cordis.patch.toml` 里 `disabled = true`（宿主侧先停，客户端 inject 的 `remote.agentConfigs` 随之消失，必须一起停）。个人层 `skill-filter.yaml`（`allow: []` 全禁）也已移走——**它和设备停治理是配套的**：技能只靠 agent-configs 放行，留着全禁层等于一个技能都不给。现状是所有工作区一律看到全部技能、全部 MCP、全部工具，没有白名单，也没有「未列入就不给」。
