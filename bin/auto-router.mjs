@@ -271,6 +271,8 @@ tick(); setInterval(tick, 3000)
 </script></body></html>`
 
 const server = createServer(async (req, res) => {
+  // 面板跑在 Web GUI 的端口上，跨源取 /status，所以一律放开只读 CORS。
+  res.setHeader('access-control-allow-origin', '*')
   const url = new URL(req.url, 'http://' + (req.headers.host ?? 'localhost'))
   try {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
