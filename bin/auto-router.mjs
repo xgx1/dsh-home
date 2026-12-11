@@ -6,7 +6,7 @@
  * 只做转发与准入，不改请求体语义：body 原样转发，仅替换 model 与鉴权头。
  */
 import { createServer } from 'node:http'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -102,22 +102,27 @@ function shouldSwitch(status, text) {
   return false
 }
 
-async function attempt(member, body, signal) {
+async function attempt(member, body, signal, inbound) {
   const url = member.baseURL.replace(/\/+$/, '') + '/chat/completions'
+  // 透明代理：除下面这几个必须由本机决定的头，其余请求头原样带给上游——
+  // 上游的思考开关有一部分是按自己的私有头判定的，漏一个就静默不思考。
+  const headers = { ...(inbound ?? {}) }
+  for (const drop of ['host', 'content-length', 'connection', 'accept-encoding', 'authorization', 'transfer-encoding']) {
+    delete headers[drop]
+  }
+  headers['content-type'] = 'application/json'
+  headers.authorization = 'Bearer ' + member.key
+  Object.assign(headers, member.headers ?? {})
   const res = await fetch(url, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: 'Bearer ' + member.key,
-      ...(member.headers ?? {}),
-    },
+    headers,
     body: JSON.stringify({ ...body, model: member.model }),
     signal,
   })
   return res
 }
 
-async function forward(body, signal) {
+async function forward(body, signal, inbound) {
   const modelId = body?.model
   for (let i = 0; i < allMembers.length; i++) {
     const hit = pickAny(modelId)
@@ -126,7 +131,7 @@ async function forward(body, signal) {
     member.inflight++
     pool.inflight++
     try {
-      const res = await attempt(member, body, signal)
+      const res = await attempt(member, body, signal, inbound)
       if (res.status >= 200 && res.status < 300) {
         member.lastOkAt = Date.now()
         member.lastError = null
@@ -298,9 +303,24 @@ const server = createServer(async (req, res) => {
       let body
       try { body = JSON.parse(raw) } catch { return sendError(res, 400, 'invalid json') }
 
+      if (process.env.AUTO_ROUTER_DEBUG_BODY === '1') {
+        const r = body ?? {}
+        log('req model=' + r.model + ' stream=' + r.stream + ' reasoning_effort=' + (r.reasoning_effort ?? r.reasoning?.effort ?? '-')
+          + ' thinking=' + (r.thinking ?? '-') + ' max_tokens=' + (r.max_tokens ?? '-') + ' msgs=' + (r.messages?.length ?? 0))
+      }
       const ctl = new AbortController()
       res.on('close', () => ctl.abort())
-      const out = await forward(body, ctl.signal)
+      const inboundHeaders = {}
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (typeof v === 'string') inboundHeaders[k] = v
+      }
+      if (process.env.AUTO_ROUTER_DEBUG_BODY === '1') {
+        try {
+          writeFileSync('/tmp/ar-last-body.json', JSON.stringify({ body, headers: inboundHeaders }, null, 1))
+          log('dumped request body+headers to /tmp/ar-last-body.json')
+        } catch (e) { log('dump failed: ' + e) }
+      }
+      const out = await forward(body, ctl.signal, inboundHeaders)
       if (out.error) {
         const msg = out.error === 'exhausted' || out.error === 'all-busy' || out.error === 'pool-full'
           ? '现在 API Key 吃紧：池内并发或额度已满，稍后重试'
