@@ -1,0 +1,378 @@
+#!/usr/bin/env node
+/**
+ * auto-router：把 DSH 的一个 provider 扇到多个上游账号。
+ * 每 key 并发闸门 + 每池并发闸门 + 429/402 冷却换号 + 每小时探活 + /status 页面。
+ *
+ * 只做转发与准入，不改请求体语义：body 原样转发，仅替换 model 与鉴权头。
+ */
+import { createServer } from 'node:http'
+import { readFileSync, existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HOME = homedir()
+const HERE = dirname(fileURLToPath(import.meta.url))
+const CONFIG_PATH = process.env.AUTO_ROUTER_CONFIG || join(HERE, 'auto-router.json')
+
+const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
+const HOST = config.host ?? '127.0.0.1'
+const PORT = config.port ?? 5099
+const COOLDOWN_MS = config.cooldownMs ?? 60_000
+const PROBE_MS = config.probeIntervalMs ?? 3_600_000
+const PROBE_ENABLED = config.probe !== false
+
+/** 只读 .credentials.yaml 的 refs: 节——records 节里是别的服务的东西。 */
+function loadCredentials(path) {
+  const out = {}
+  if (!existsSync(path)) return out
+  let inRefs = false
+  for (const raw of readFileSync(path, 'utf8').split('\n')) {
+    if (/^[A-Za-z]/.test(raw)) { inRefs = raw.trim() === 'refs:'; continue }
+    if (!inRefs) continue
+    const m = raw.match(/^\s+([A-Z0-9_]+):\s*(.+?)\s*$/)
+    if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, '')
+  }
+  return out
+}
+
+const credentials = loadCredentials(config.credentials || join(HOME, '.dsh/.credentials.yaml'))
+
+/** 运行时状态与配置分开：inflight/冷却只活在内存里。 */
+const pools = Object.entries(config.pools).map(([id, pool]) => {
+  const members = pool.members.map(m => ({
+    ...m,
+    poolId: id,
+    inflight: 0,
+    cooldownUntil: 0,
+    lastError: null,
+    lastOkAt: 0,
+    lastProbeAt: 0,
+    key: credentials[m.keyRef],
+  }))
+  return { id, label: pool.label ?? id, maxConcurrent: pool.maxConcurrent ?? Infinity, members, inflight: 0 }
+})
+const byModel = new Map((config.models ?? []).map(m => [m.id, m]))
+const allMembers = pools.flatMap(p => p.members)
+
+function poolFor(modelId) {
+  const def = byModel.get(modelId)
+  if (!def) return null
+  return pools.filter(p => def.pools.includes(p.id))
+}
+
+/** 挑一个「池没满、成员没冷却、成员没满」的成员，取在飞最少的那个。 */
+function pickMember(pool) {
+  if (pool.inflight >= pool.maxConcurrent) return { reason: 'pool-full' }
+  const now = Date.now()
+  let best = null
+  for (const m of pool.members) {
+    if (!m.key) continue
+    if (m.cooldownUntil > now) continue
+    if (m.inflight >= (m.maxConcurrent ?? 5)) continue
+    if (!best || m.inflight < best.inflight) best = m
+  }
+  return best ? { member: best } : { reason: 'all-busy' }
+}
+
+function pickAny(modelId) {
+  const candidates = poolFor(modelId)
+  if (!candidates) return { reason: 'unknown-model' }
+  for (const pool of candidates) {
+    const hit = pickMember(pool)
+    if (hit.member) return { member: hit.member, pool }
+  }
+  return { reason: 'exhausted' }
+}
+
+function retryAfterMs(res) {
+  const h = res.headers.get('retry-after')
+  if (!h) return null
+  const secs = Number(h)
+  if (Number.isFinite(secs) && secs > 0) return Math.min(secs * 1000, 600_000)
+  const at = Date.parse(h)
+  return Number.isFinite(at) ? Math.min(Math.max(at - Date.now(), 1000), 600_000) : null
+}
+
+/** 非 2xx 里哪些值得换号重试。4xx/5xx 里只有限流和额度值得换。 */
+function shouldSwitch(status, text) {
+  if (status === 429 || status === 402 || status === 408) return true
+  if (status === 403 && /quota|limit|exhaust/i.test(text)) return true
+  if (status === 401) return true
+  return false
+}
+
+async function attempt(member, body, signal) {
+  const url = member.baseURL.replace(/\/+$/, '') + '/chat/completions'
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer ' + member.key,
+      ...(member.headers ?? {}),
+    },
+    body: JSON.stringify({ ...body, model: member.model }),
+    signal,
+  })
+  return res
+}
+
+async function forward(body, signal) {
+  const modelId = body?.model
+  for (let i = 0; i < allMembers.length; i++) {
+    const hit = pickAny(modelId)
+    if (!hit.member) return { error: hit.reason }
+    const { member, pool } = hit
+    member.inflight++
+    pool.inflight++
+    try {
+      const res = await attempt(member, body, signal)
+      if (res.status >= 200 && res.status < 300) {
+        member.lastOkAt = Date.now()
+        member.lastError = null
+        return { res, member, pool, release: () => { member.inflight--; pool.inflight-- } }
+      }
+      const text = await res.text()
+      member.lastError = res.status + ' ' + text.slice(0, 240)
+      if (!shouldSwitch(res.status, text)) {
+        return { res: jsonResponse(res.status, text), member, pool, release: () => { member.inflight--; pool.inflight-- } }
+      }
+      member.cooldownUntil = Date.now() + (retryAfterMs(res) ?? COOLDOWN_MS)
+      member.inflight--; pool.inflight--
+    } catch (err) {
+      if (err?.name === 'AbortError') { member.inflight--; pool.inflight--; throw err }
+      member.lastError = String(err?.message ?? err).slice(0, 240)
+      member.cooldownUntil = Date.now() + COOLDOWN_MS
+      member.inflight--; pool.inflight--
+    }
+  }
+  return { error: 'exhausted' }
+}
+
+function jsonResponse(status, text) {
+  return { status, headers: new Map([['content-type', 'application/json']]), textBody: text }
+}
+
+function snapshot() {
+  const now = Date.now()
+  return {
+    at: new Date(now).toISOString(),
+    probeInMs: nextProbeAt > now ? nextProbeAt - now : 0,
+    pools: pools.map(p => ({
+      id: p.id,
+      label: p.label,
+      inflight: p.inflight,
+      maxConcurrent: p.maxConcurrent === Infinity ? null : p.maxConcurrent,
+      members: p.members.map(m => ({
+        id: m.id,
+        label: m.label ?? m.id,
+        model: m.model,
+        reasoning: m.reasoning ?? null,
+        inflight: m.inflight,
+        maxConcurrent: m.maxConcurrent ?? 5,
+        cooldownMs: Math.max(0, m.cooldownUntil - now),
+        keyLoaded: Boolean(m.key),
+        lastOkAt: m.lastOkAt ? new Date(m.lastOkAt).toISOString() : null,
+        lastProbeAt: m.lastProbeAt ? new Date(m.lastProbeAt).toISOString() : null,
+        lastError: m.lastError,
+        usage: m.usage ?? null,
+      })),
+    })),
+    models: (config.models ?? []).map(m => ({ id: m.id, name: m.name ?? m.id, reasoning: m.reasoning ?? null, pools: m.pools })),
+  }
+}
+
+// ── 每小时探活：1 token 打一次，通了就解除冷却（失败则记冷却）─────────────
+let nextProbeAt = Date.now() + PROBE_MS
+async function probeAll() {
+  const jobs = []
+  for (const m of allMembers) {
+    if (!m.key) continue
+    jobs.push((async () => {
+      const ctl = new AbortController()
+      const timer = setTimeout(() => ctl.abort(), 30_000)
+      try {
+        const res = await attempt(m, { messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }, ctl.signal)
+        m.lastProbeAt = Date.now()
+        if (res.status >= 200 && res.status < 300) {
+          m.cooldownUntil = 0
+          m.lastError = null
+          // 探活响应就带额度读数（OpenCode Go 的 opencode.allowance / cost），每小时顺手刷新一次。
+          const data = await res.json().catch(() => null)
+          if (data) m.usage = { usage: data.usage ?? null, billing: data.opencode ?? null }
+        }
+        else {
+          const text = await res.text()
+          m.lastError = res.status + ' ' + text.slice(0, 240)
+          if (shouldSwitch(res.status, text)) m.cooldownUntil = Date.now() + (retryAfterMs(res) ?? COOLDOWN_MS)
+        }
+      } catch (err) {
+        m.lastError = String(err?.message ?? err).slice(0, 240)
+      } finally { clearTimeout(timer) }
+    })())
+  }
+  const t0 = Date.now()
+  await Promise.allSettled(jobs)
+  nextProbeAt = Date.now() + PROBE_MS
+  log('probe done in ' + (Date.now() - t0) + 'ms; ' + allMembers.filter(m => m.cooldownUntil > Date.now()).length + ' cooling')
+}
+
+function log(msg) { process.stdout.write('[auto-router] ' + msg + '\n') }
+
+// ── HTTP ─────────────────────────────────────────────────────────────────
+const PAGE = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<title>Auto Router</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#1e1f29;--panel:#282a36;--fg:#f8f8f2;--dim:#6272a4;--cyan:#8be9fd;--green:#50fa7b;--yellow:#f1fa8c;--red:#ff5555;--purple:#bd93f9}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Noto Sans CJK SC",sans-serif}
+header{padding:16px 24px;border-bottom:1px solid #44475a;display:flex;gap:16px;align-items:baseline}
+h1{font-size:16px;margin:0;font-weight:600}small{color:var(--dim)}
+main{padding:16px 24px;display:grid;gap:16px}
+.pool{background:var(--panel);border:1px solid #44475a;border-radius:10px;overflow:hidden}
+.pool h2{margin:0;padding:10px 16px;font-size:13px;font-weight:600;background:#21222c;display:flex;justify-content:space-between}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 16px;border-top:1px solid #44475a;font-size:13px}
+th{color:var(--dim);font-weight:500}
+.bar{height:6px;background:#44475a;border-radius:3px;width:80px;display:inline-block;vertical-align:middle;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--cyan)}
+.ok{color:var(--green)}.warn{color:var(--yellow)}.bad{color:var(--red)}.mute{color:var(--dim)}
+code{color:var(--purple)}
+</style></head><body>
+<header><h1>Auto Router</h1><small id="meta">…</small></header>
+<main id="app"></main>
+<script>
+const fmt = ms => { if (!ms) return '—'; const s=Math.round(ms/1000); return s<60? s+'s' : Math.round(s/60)+'m' }
+async function tick(){
+  const r = await fetch('/status'); const d = await r.json()
+  document.getElementById('meta').textContent = '更新 ' + new Date().toLocaleTimeString('zh-CN')
+    + ' · 下次探活 ' + fmt(d.probeInMs)
+  document.getElementById('app').innerHTML = d.pools.map(p => {
+    const rows = p.members.map(m => {
+      const cooling = m.cooldownMs > 0
+      const pct = Math.min(100, Math.round(m.inflight / m.maxConcurrent * 100))
+      const state = !m.keyLoaded ? '<span class="bad">未读到 key</span>'
+        : cooling ? '<span class="warn">冷却 ' + fmt(m.cooldownMs) + '</span>'
+        : '<span class="ok">可用</span>'
+      return '<tr><td><code>' + m.id + '</code><br><small class="mute">' + (m.label||'') + '</small></td>'
+        + '<td><span class="bar"><i style="width:' + pct + '%"></i></span> ' + m.inflight + '/' + m.maxConcurrent + '</td>'
+        + '<td>' + state + '</td>'
+        + '<td>' + (m.reasoning || '—') + '</td>'
+        + '<td class="mute">' + (m.lastOkAt ? new Date(m.lastOkAt).toLocaleTimeString('zh-CN') : '—') + '</td>'
+        + '<td class="mute">' + (m.usage?.billing ? '成本 ' + m.usage.billing.list_cost + ' / 额度 ' + m.usage.billing.allowance + ' · ' + (m.usage.billing.billing_source || '') : '—') + '</td>'
+        + '<td class="mute" style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + (m.lastError||'') + '">' + (m.lastError || '') + '</td></tr>'
+    }).join('')
+    return '<section class="pool"><h2><span>' + p.label + '</span><span class="mute">'
+      + p.inflight + ' / ' + (p.maxConcurrent ?? '∞') + ' 并发</span></h2>'
+      + '<table><thead><tr><th>账号</th><th>并发</th><th>状态</th><th>思考档</th><th>最近成功</th><th>上游额度读数</th><th>最近错误</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table></section>'
+  }).join('')
+}
+tick(); setInterval(tick, 3000)
+</script></body></html>`
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://' + (req.headers.host ?? 'localhost'))
+  try {
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      return res.end(PAGE)
+    }
+    if (req.method === 'GET' && (url.pathname === '/status' || url.pathname === '/healthz')) {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      return res.end(JSON.stringify(snapshot()))
+    }
+    if (req.method === 'GET' && url.pathname.replace(/\/+$/, '') === '/v1/models') {
+      const data = (config.models ?? []).map(m => ({ id: m.id, object: 'model', owned_by: 'auto-router' }))
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      return res.end(JSON.stringify({ object: 'list', data }))
+    }
+    if (req.method === 'POST' && /(^|\/)chat\/completions$/.test(url.pathname)) {
+      const raw = await new Promise((resolve, reject) => {
+        const chunks = []
+        req.on('data', c => chunks.push(c))
+        req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+        req.on('error', reject)
+      })
+      let body
+      try { body = JSON.parse(raw) } catch { return sendError(res, 400, 'invalid json') }
+
+      const ctl = new AbortController()
+      res.on('close', () => ctl.abort())
+      const out = await forward(body, ctl.signal)
+      if (out.error) {
+        const msg = out.error === 'exhausted' || out.error === 'all-busy' || out.error === 'pool-full'
+          ? '现在 API Key 吃紧：池内并发或额度已满，稍后重试'
+          : 'no route for model ' + body?.model
+        return sendError(res, 429, msg)
+      }
+      const { res: up, release, member } = out
+      try {
+        if (up.textBody !== undefined) {
+          res.writeHead(up.status, { 'content-type': 'application/json; charset=utf-8' })
+          return res.end(up.textBody)
+        }
+        const headers = { 'content-type': up.headers.get('content-type') ?? 'application/json' }
+        if (up.headers.get('x-request-id')) headers['x-request-id'] = up.headers.get('x-request-id')
+        res.writeHead(up.status, headers)
+        for await (const chunk of up.body) {
+          if (ctl.signal.aborted) break
+          res.write(chunk)
+        }
+        res.end()
+      } finally {
+        release()
+      }
+      return
+    }
+    sendError(res, 404, 'not found')
+  } catch (err) {
+    if (!res.headersSent) sendError(res, 500, String(err?.message ?? err))
+    else res.end()
+  }
+})
+
+function sendError(res, status, message) {
+  if (res.headersSent) return res.end()
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify({ error: { message, type: 'auto_router_error', code: status } }))
+}
+
+// ── 自检：不起服务，只验路由决策 ─────────────────────────────────────────
+function selftest() {
+  const assert = (cond, msg) => { if (!cond) { console.error('FAIL ' + msg); process.exitCode = 1 } else console.log('ok ' + msg) }
+  const oc = pools.find(p => p.id === 'ocgo')
+  assert(oc && oc.members.length >= 2, 'ocgo 池有成员')
+  const m0 = oc.members[0]
+  // 每 key 上限
+  m0.inflight = m0.maxConcurrent
+  const hit1 = pickMember(oc)
+  assert(!hit1.member || hit1.member.id !== m0.id, '满并发的成员被跳过')
+  m0.inflight = 0
+  // 冷却
+  m0.cooldownUntil = Date.now() + 60_000
+  const hit2 = pickMember(oc)
+  assert(!hit2.member || hit2.member.id !== m0.id, '冷却中的成员被跳过')
+  m0.cooldownUntil = 0
+  // 池满
+  const saved = oc.inflight
+  oc.inflight = oc.maxConcurrent
+  assert(pickMember(oc).reason === 'pool-full', '池并发闸门生效')
+  oc.inflight = saved
+  // 全忙
+  for (const m of oc.members) m.inflight = m.maxConcurrent
+  assert(pickMember(oc).reason !== undefined && pickMember(oc).member === undefined, '全忙时不给成员')
+  for (const m of oc.members) m.inflight = 0
+  // 负载最少优先
+  oc.members[0].inflight = 2; oc.members[1].inflight = 0
+  assert(pickMember(oc).member.id === oc.members[1].id, '优先挑在飞最少的')
+  oc.members[0].inflight = 0
+  assert(allMembers.some(m => m.key), '至少读到一个 key')
+  console.log('selftest done')
+}
+
+if (process.argv.includes('--selftest')) {
+  selftest()
+} else {
+  server.listen(PORT, HOST, () => log('listening on http://' + HOST + ':' + PORT + ' | pools=' + pools.map(p => p.id + '(' + p.members.length + ')').join(',') + ' | keys=' + allMembers.filter(m => m.key).length + '/' + allMembers.length))
+  if (PROBE_ENABLED) setInterval(() => { probeAll().catch(e => log('probe failed: ' + e)) }, PROBE_MS)
+}

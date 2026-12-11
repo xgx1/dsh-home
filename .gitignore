@@ -71,6 +71,9 @@ bin/*
 !bin/agent-niri
 # 2026-12-07：三边 .dsh（main / dev / desktop）配置同步与漂移检测脚本
 !bin/sync-dsh-homes.sh
+# 2026-12-11：本地模型自动路由（多账号池 + 并发闸门 + 冷却换号），profile 的 provider 指向它
+!bin/auto-router.mjs
+!bin/auto-router.json
 evolve/
 
 # ── 依赖与构建产物 ────────────────────────────────────────────────────────

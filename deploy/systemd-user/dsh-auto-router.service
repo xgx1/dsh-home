@@ -1,0 +1,15 @@
+[Unit]
+Description=dsh-auto-router: 本地模型路由（多账号池 + 并发闸门 + 冷却换号），DSH 的一个 provider 指向它 (127.0.0.1:5099)
+Documentation=file:///home/sx/.dsh/AGENTS.md
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /home/sx/.dsh/bin/auto-router.mjs
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

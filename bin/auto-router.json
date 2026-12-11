@@ -1,0 +1,89 @@
+{
+  "host": "127.0.0.1",
+  "port": 5099,
+  "credentials": "/home/sx/.dsh/.credentials.yaml",
+  "cooldownMs": 60000,
+  "probeIntervalMs": 3600000,
+  "probe": true,
+  "pools": {
+    "ocgo": {
+      "label": "OpenCode Go（3 个 org）",
+      "maxConcurrent": 15,
+      "members": [
+        {
+          "id": "ocgo-1",
+          "label": "opencode-go",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_GO_API_KEY",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 5,
+          "reasoning": "max",
+          "headers": {
+            "x-opencode-session": "ses_dsh_opencode_go_1"
+          }
+        },
+        {
+          "id": "ocgo-2",
+          "label": "opencode-go-2",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_GO_API_KEY_2",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 5,
+          "reasoning": "max",
+          "headers": {
+            "x-opencode-session": "ses_dsh_opencode_go_2"
+          }
+        },
+        {
+          "id": "ocgo-3",
+          "label": "opencode-go-3",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_GO_API_KEY_3",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 5,
+          "reasoning": "max",
+          "headers": {
+            "x-opencode-session": "ses_dsh_opencode_go_3"
+          }
+        }
+      ]
+    },
+    "odgo": {
+      "label": "OpenDesign Go（2 个订阅）",
+      "maxConcurrent": 10,
+      "members": [
+        {
+          "id": "odgo-1",
+          "label": "open-design-go",
+          "baseURL": "https://amr-link.open-design.ai/v1",
+          "keyRef": "OPEN_DESIGN_GO_API_KEY",
+          "model": "deepseek-v4.1-flash-eco",
+          "maxConcurrent": 5,
+          "reasoning": "max"
+        },
+        {
+          "id": "odgo-2",
+          "label": "open-design-go-2",
+          "baseURL": "https://amr-link.open-design.ai/v1",
+          "keyRef": "OPEN_DESIGN_GO_API_KEY_2",
+          "model": "deepseek-v4.1-flash-eco",
+          "maxConcurrent": 5,
+          "reasoning": "max"
+        }
+      ]
+    }
+  },
+  "models": [
+    {
+      "id": "auto",
+      "name": "Auto（池内自动选号）",
+      "pools": [
+        "ocgo",
+        "odgo"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 384000,
+      "reasoning": "max"
+    }
+  ]
+}
