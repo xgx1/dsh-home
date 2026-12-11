@@ -502,6 +502,64 @@ low = "low"
 high = "high"
 max = "max"
 
+# 同上的第 2 个账号（独立 org、独立额度池）。与 opencode-go 只有 id / 显示名 /
+# apiKeyEnv / session 头不同，模型列表必须一致，否则选择器里长得像两种模型。
+[entry.config.providers.opencode-go-2]
+displayName = "OpenCode Go #2"
+apiKeyEnv = "OPENCODE_GO_API_KEY_2"
+api = "openai-completions"
+baseURL = "https://opencode.ai/inference/go/openai/v1"
+reasoning = "max"
+
+[entry.config.providers.opencode-go-2.headers]
+x-opencode-session = "ses_dsh_opencode_go_2"
+
+[entry.config.providers.opencode-go-2.compat]
+supportsDeveloperRole = false
+maxTokensField = "max_tokens"
+supportsReasoningEffort = true
+
+[[entry.config.providers.opencode-go-2.models]]
+id = "deepseek-v4.1-flash"
+name = "DeepSeek V4.1 Flash (OC Go #2)"
+contextWindow = 1000000
+maxTokens = 384000
+input = [ "text", "image" ]
+
+[entry.config.providers.opencode-go-2.models.reasoningEfforts]
+low = "low"
+high = "high"
+max = "max"
+
+# 同上的第 3 个账号（独立 org、独立额度池）。与 opencode-go 只有 id / 显示名 /
+# apiKeyEnv / session 头不同，模型列表必须一致，否则选择器里长得像两种模型。
+[entry.config.providers.opencode-go-3]
+displayName = "OpenCode Go #3"
+apiKeyEnv = "OPENCODE_GO_API_KEY_3"
+api = "openai-completions"
+baseURL = "https://opencode.ai/inference/go/openai/v1"
+reasoning = "max"
+
+[entry.config.providers.opencode-go-3.headers]
+x-opencode-session = "ses_dsh_opencode_go_3"
+
+[entry.config.providers.opencode-go-3.compat]
+supportsDeveloperRole = false
+maxTokensField = "max_tokens"
+supportsReasoningEffort = true
+
+[[entry.config.providers.opencode-go-3.models]]
+id = "deepseek-v4.1-flash"
+name = "DeepSeek V4.1 Flash (OC Go #3)"
+contextWindow = 1000000
+maxTokens = 384000
+input = [ "text", "image" ]
+
+[entry.config.providers.opencode-go-3.models.reasoningEfforts]
+low = "low"
+high = "high"
+max = "max"
+
 [[entry]]
 id = "ui-theme"
 name = "@deepseek-ai/dsh-client-ui-theme"
@@ -1261,8 +1319,8 @@ id = "agent-default-model"
 name = "@deepseek-ai/dsh-agent-default-model"
 
 [entry.config]
-provider = "open-design-go-2"
-model = "deepseek-v4.1-flash-eco"
+provider = "opencode-go"
+model = "deepseek-v4.1-flash"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
