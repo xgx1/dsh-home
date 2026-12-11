@@ -5,7 +5,8 @@
 #
 # 配置：~/.openviking/ov.conf（storage / embedding / vlm），改动要重启本服务。
 #   embedding = 内置本地 GGUF（bge-small-zh-v1.5-f16，512 维，无需 key）
-#   vlm       = OpenDesign Go 的 deepseek-v4.1-flash-eco（多模态，2026-12-08 实测可读图；网关 /v1/models 的 input_modalities 写 text-only 是错的）
+#   vlm       = DeepSeek 官方 deepseek-flash（V4.1-Flash，支持读图）。2026-12-11 从 OpenDesign 网关切回：
+#               网关前置 Cloudflare，长抽取请求 >120s 必返 524 / 断连，归档抽取连续失败。
 # 密钥：~/.openviking/env（600），由 EnvironmentFile 注入；ov.conf 里用 ${OPEN_DESIGN_GO_API_KEY_2}。
 #
 # 排查：openviking-server doctor（在 ~/.openviking 下带 env 跑）；curl 127.0.0.1:1933/health
