@@ -77,3 +77,24 @@
 - 需要物理 GPU 会话（VR/OpenXR 预览、独占全屏、GPU 基准）才回生产桌面：`AGENT_DESKTOP=0 <命令>`，`^UnrealEditor$` 窗口会被投到 `ue`（`Mod+U`）；其他 GPU 程序自己搬：`prod-niri msg action move-window-to-workspace --window-id N --focus false ue`。
 - 兜底与禁忌：钩子拉不起桌面时退回生产桌面并在 stderr 告警；不要用 `NIRI_SOCKET=$PROD_NIRI_SOCKET ...` 把程序塞进生产桌面；已开错桌面的窗口不会自动搬。
 - 看 `ue` 里的窗口只抓单窗（`scoped-shot <window-id> <路径>`），不要整屏 grim（会切走人的视图）；`open-focused false` 已能压掉客户端的 activation 请求，但没命中规则的窗口仍会抢焦点。
+
+## 重启与会话库运维（2026-12-11）
+
+- **重启 web 实例不再询问用户**（2026-12-11 用户指示：以后自动重启即可）。改完配置/插件就直接
+  `~/.dsh/bin/dsh-all-restart.sh [unit]` 重启并验证生效，不再停车等授权；仍然要先问的只有 `niri.service`
+  （等于重启整个桌面会话）和 `dsh-db-maintain.sh` 真跑（会停三个实例并删旧会话）。
+- **重启三个 web 实例用 `~/.dsh/bin/dsh-all-restart.sh`**（`dsh-web` + `dsh-web-dev` + `dsh-web-desktop`，可传 unit 名只重启其一）。
+  它会把自己再入到 `systemd-run --user` 的独立 unit 里再动手，跑完写 `~/.dsh/logs/dsh-all-restart.log`（端口就绪、`is-active`、`did not activate` / `timed out waiting for` 计数、zvec 是否 ready）。
+  **不要再用「写 `/tmp/dsh-all-restart.sh` + `setsid nohup`」那套**：`setsid` 只换进程组、换不掉 cgroup，脚本仍在会话的 transient scope 里，自己的 `systemctl --user restart` 会把它一起回收 —— 2026-12-11 13:55 就是这么演的：日志只剩 `rsync paused`/`rsync resumed`，用户端表现为「dsh 全崩」。
+- **会话库体检/回收：`~/.dsh/bin/dsh-db-maintain.sh --dry-run`** 先出统计（只读、不停服务），确认后直接跑（真跑会停三个实例 → 按 `--keep-days`（默认 30）删旧会话 → `VACUUM` → 把 `session-search.db` 轮换成 `.bak-<ts>` 让 FTS 按现存会话重建 → 重新拉起）。
+  2026-12-11 体检：`~/.dsh/sessions.db` 5.4G / 1927 会话 / 172 万 events，`freelist_count=0`（纯 VACUUM 一点不回收，必须先删）；保留 30 天可回收约 1.5G。
+- **zvec-grep 冷启动**：三个启动脚本都会 `source ~/.dsh/bin/zvec-warm.sh && dsh_warm_zvec`，在 MCP 客户端起来前用 `zg --server on`（幂等）串行预热共享 daemon（`flock` 排队、失败不阻塞启动）。
+  原因：2026-12-11 会话冷启动时三实例同时抢 daemon，机器刚起来时超过 zg 自带的约 20s 预算，连打 5 次 `Error: timed out waiting for zvec-grep server to start`，语义检索/托管 rg 约 80s 不可用。手动体检：`zg --server status --check-ready`。
+
+## 磁盘回收（附件孤儿 / tmp / 残留模型，2026-12-11）
+
+- 工具：`~/.dsh/bin/dsh-disk-gc.mjs`（默认 dry-run；`--apply` 才删；`--tmp-days N` 默认 7，`--min-age-hours N` 默认 2）。
+  定时：`dsh-disk-gc.timer` 每周日 04:30（`Persistent=true`，错过开机补跑），unit 源在 `~/.dsh/deploy/systemd-user/`，用 `deploy/install-systemd-units.sh` 部署。
+- **附件是内容寻址且上游没有 GC**：`attachments/v1/{objects,file-objects,files,request-images}/<前2位>/<sha256>`（`packages/attachment/attachment-local` 只有写入路径）。所以只按「剩余会话的 events 里还提不提得到这个 sha256」判孤儿，且要求 mtime 早于 2h；任一 home 的 `sessions.db` 读不出来就整体 fail closed。扫 114 万条 events 约 25s。
+- 2026-12-11 首次回收：附件孤儿 4928 个 1496MB、tmp 超 3 天 2271MB、`speech-to-text/sensevoice` 模型 230MB，合计 4.0G（`/` 可用从 174G → 178G，加上会话库 VACUUM 的 1.9G）。
+- `~/.dsh/tmp` 里的构建产物按 mtime 过期即可（2026-12-11 剩 3.1G 是两天内的 MoonVR/park 产物，故意留着；`dsh-web-launch.sh` 另有一条只清 `dsh-workspace-changes-*` 的老人工规则）。
