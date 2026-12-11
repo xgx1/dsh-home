@@ -432,17 +432,46 @@ def wait_for(pattern, path, timeout=20.0):
     return None
 
 
+USER_KDL = os.path.join(HOME, '.config', 'niri', 'config.kdl')
+
+
+def inherited_kdl():
+    """把用户桌面配置抄给嵌套桌面：去掉 binds（热键只走 scoped 注入）与 spawn-*-at-startup
+    （waybar/clash-verge/gtklock、systemctl restart … 在嵌套桌面里会重复拉起）。"""
+    try:
+        with open(USER_KDL, 'r', encoding='utf-8') as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return []
+    out, depth, skip = [], 0, False
+    for line in lines:
+        text = line.strip()
+        if skip:
+            depth += text.count('{') - text.count('}')
+            skip = depth > 0
+            continue
+        if re.match(r'^binds\b.*\{', text):
+            depth = text.count('{') - text.count('}')
+            skip = depth > 0
+            continue
+        if text.startswith(('spawn-at-startup', 'spawn-sh-at-startup')):
+            continue
+        if text.startswith('workspace '):
+            continue  # 不建 "ue"：否则 open-on-workspace "ue" 命中它，窗口跑到嵌套桌面里看不见的工作区
+        out.append(line)
+    return out
+
+
 def write_kdl(path, size=DEFAULT_SIZE):
     mode = size if (size and SIZE_RE.match(size)) else DEFAULT_SIZE
+    body = inherited_kdl()
     with open(path, 'w', encoding='utf-8') as fh:
-        fh.write('// agent 桌面：工具会话自己的嵌套 niri；故意不配热键、不 spawn 任何东西\n'
-                 'prefer-no-csd\n'
-                 'hotkey-overlay {\n'
-                 '    skip-at-startup\n'
-                 '}\n'
-                 'output "winit" {\n'
-                 '    mode "%s"\n' % mode +
-                 '}\n')
+        fh.write('// agent 桌面：嵌套 niri，配置继承 ~/.config/niri/config.kdl（无 binds、无 spawn-*-at-startup）\n')
+        if body:
+            fh.write('\n'.join(body) + '\n')
+        if not any(l.strip().startswith('prefer-no-csd') for l in body):
+            fh.write('prefer-no-csd\n')
+        fh.write('output "winit" {\n    mode "%s"\n}\n' % mode)
 
 
 def cmd_supervise(args):
