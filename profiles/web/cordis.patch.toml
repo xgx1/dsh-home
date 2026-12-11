@@ -373,6 +373,34 @@ preference = "zh"
 id = "llm-pi-ai"
 name = "@deepseek-ai/dsh-llm-pi-ai"
 
+# 本地自动路由（2026-12-11）：~/.dsh/bin/auto-router.mjs，systemd --user 托管在 127.0.0.1:5099。
+# 池里有 5 个账号（OpenCode Go ×3、OpenDesign Go ×2），每 key 5 并发、每池 15/10 并发，
+# 429/402 自动冷却换号，每小时 1-token 探活。面板：http://127.0.0.1:5099/
+# 回滚：把 agent-default-model 改回 opencode-go/deepseek-v4.1-flash 即可，这段可以留着不碍事。
+[entry.config.providers.auto-router]
+displayName = "Auto（本地自动路由）"
+apiKeyEnv = "AUTO_ROUTER_KEY"
+api = "openai-completions"
+baseURL = "http://127.0.0.1:5099/v1"
+reasoning = "max"
+
+[entry.config.providers.auto-router.compat]
+supportsDeveloperRole = false
+maxTokensField = "max_tokens"
+supportsReasoningEffort = true
+
+[[entry.config.providers.auto-router.models]]
+id = "auto"
+name = "Auto（池内自动选号）"
+contextWindow = 1000000
+maxTokens = 384000
+input = [ "text", "image" ]
+
+[entry.config.providers.auto-router.models.reasoningEfforts]
+low = "low"
+high = "high"
+max = "max"
+
 [entry.config.providers.sensenova]
 displayName = "SenseNova (token plan)"
 apiKeyEnv = "SENSENOVA_API_KEY"
