@@ -61,25 +61,39 @@ function poolFor(modelId) {
   return pools.filter(p => def.pools.includes(p.id))
 }
 
-/** 挑一个「池没满、成员没冷却、成员没满」的成员，取在飞最少的那个。 */
-function pickMember(pool) {
+/** 会话指纹：首条 user 消息在同一会话里恒定。上游 prompt cache 按账号隔离，换号就吃不到缓存，所以拿它钉住同一个 key。 */
+function sessionKey(body) {
+  const msgs = body?.messages
+  if (!Array.isArray(msgs) || !msgs.length) return null
+  const anchor = msgs.find(m => m?.role === 'user') ?? msgs[0]
+  const s = typeof anchor.content === 'string' ? anchor.content : JSON.stringify(anchor.content ?? '')
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
+  return Math.abs(h)
+}
+
+/** 挑「池没满、成员没冷却、成员没满」的成员：会话偏好位可用就用它，否则取在飞最少的。 */
+function pickMember(pool, prefer) {
   if (pool.inflight >= pool.maxConcurrent) return { reason: 'pool-full' }
   const now = Date.now()
+  const ok = m => m.key && m.cooldownUntil <= now && m.inflight < (m.maxConcurrent ?? 5)
+  if (prefer != null) {
+    const pinned = pool.members[prefer % pool.members.length]
+    if (ok(pinned)) return { member: pinned }
+  }
   let best = null
   for (const m of pool.members) {
-    if (!m.key) continue
-    if (m.cooldownUntil > now) continue
-    if (m.inflight >= (m.maxConcurrent ?? 5)) continue
+    if (!ok(m)) continue
     if (!best || m.inflight < best.inflight) best = m
   }
   return best ? { member: best } : { reason: 'all-busy' }
 }
 
-function pickAny(modelId) {
+function pickAny(modelId, prefer) {
   const candidates = poolFor(modelId)
   if (!candidates) return { reason: 'unknown-model' }
   for (const pool of candidates) {
-    const hit = pickMember(pool)
+    const hit = pickMember(pool, prefer)
     if (hit.member) return { member: hit.member, pool }
   }
   return { reason: 'exhausted' }
@@ -135,8 +149,9 @@ async function attempt(member, body, signal, inbound) {
 
 async function forward(body, signal, inbound) {
   const modelId = body?.model
+  const prefer = sessionKey(body)
   for (let i = 0; i < allMembers.length; i++) {
-    const hit = pickAny(modelId)
+    const hit = pickAny(modelId, prefer)
     if (!hit.member) return { error: hit.reason }
     const { member, pool } = hit
     member.inflight++
@@ -406,6 +421,17 @@ function selftest() {
   assert(cooldownFor(fakeRes([]), 524) === 300_000, '524 退避 5 分钟')
   assert(cooldownFor(fakeRes([]), 429) === COOLDOWN_MS, '429 用默认冷却')
   assert(cooldownFor(fakeRes([['retry-after', '7']]), 429) === 7000, '按 Retry-After 走')
+  // 会话粘性：同一指纹落同一成员，成员满了才回落
+  for (const m of oc.members) m.inflight = 0
+  const pinIdx = Math.min(1, oc.members.length - 1)
+  assert(pickMember(oc, pinIdx).member.id === oc.members[pinIdx].id, '会话偏好位命中')
+  oc.members[pinIdx].inflight = oc.members[pinIdx].maxConcurrent
+  assert(pickMember(oc, pinIdx).member.id !== oc.members[pinIdx].id, '偏好位满了就回落')
+  oc.members[pinIdx].inflight = 0
+  const k1 = sessionKey({ messages: [{ role: 'system', content: 'a' }, { role: 'user', content: 'hello' }] })
+  const k2 = sessionKey({ messages: [{ role: 'system', content: 'DIFFERENT' }, { role: 'user', content: 'hello' }] })
+  assert(k1 === k2 && k1 !== null, '指纹只看首条 user 消息')
+  assert(sessionKey({ messages: [] }) === null, '空消息不粘')
   assert(allMembers.some(m => m.key), '至少读到一个 key')
   console.log('selftest done')
 }
