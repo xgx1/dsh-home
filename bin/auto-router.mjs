@@ -104,7 +104,9 @@ function cooldownFor(res, status) {
 /** 非 2xx 里哪些值得换号重试。4xx/5xx 里只有限流和额度值得换。 */
 function shouldSwitch(status, text) {
   if (status === 429 || status === 402 || status === 408) return true
-  if (status === 403 && /quota|limit|exhaust/i.test(text)) return true
+  // Cloudflare 的 "Access denied" 是 HTML 页，不含 quota/limit 字样；不认它就会把一个被拦的
+  // key 的 403 原样透传给调用方（2026-12-12 实测 ocgo-3 被拦后并发请求全 403）。
+  if (status === 403 && /quota|limit|exhaust|cloudflare|access denied|<!doctype html/i.test(text)) return true
   if (status === 401) return true
   // 524（Cloudflare 源站超时）与其它 5xx 是上游过载，换号比原样透传给调用方更有用
   if (status === 524 || status >= 500) return true
