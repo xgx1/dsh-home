@@ -83,6 +83,7 @@
 - **重启 web 实例不再询问用户**（2026-12-11 用户指示：以后自动重启即可）。改完配置/插件就直接
   `~/.dsh/bin/dsh-all-restart.sh [unit]` 重启并验证生效，不再停车等授权；仍然要先问的只有 `niri.service`
   （等于重启整个桌面会话）和 `dsh-db-maintain.sh` 真跑（会停三个实例并删旧会话）。
+- **改完插件/配置就自己重启并自测，别问**（2026-12-12 用户指示）：重启完在 GUI 里开一个**空白模式**会话跑一次实测（`run_rust` 一条 ops 建/改/删/跑），拿 `~/.dsh/sessions.db` 的 `request/header` 与 `system/message` 核对模型实际看到的东西，再回报。重启会断当前会话，用 `systemd-run --user --on-active=25s` 延时触发，回复先发出去。
 - **重启三个 web 实例用 `~/.dsh/bin/dsh-all-restart.sh`**（`dsh-web` + `dsh-web-dev` + `dsh-web-desktop`，可传 unit 名只重启其一）。
   它会把自己再入到 `systemd-run --user` 的独立 unit 里再动手，跑完写 `~/.dsh/logs/dsh-all-restart.log`（端口就绪、`is-active`、`did not activate` / `timed out waiting for` 计数、zvec 是否 ready）。
   **不要再用「写 `/tmp/dsh-all-restart.sh` + `setsid nohup`」那套**：`setsid` 只换进程组、换不掉 cgroup，脚本仍在会话的 transient scope 里，自己的 `systemctl --user restart` 会把它一起回收 —— 2026-12-11 13:55 就是这么演的：日志只剩 `rsync paused`/`rsync resumed`，用户端表现为「dsh 全崩」。
