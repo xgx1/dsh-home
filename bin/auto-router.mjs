@@ -94,6 +94,13 @@ function retryAfterMs(res) {
   return Number.isFinite(at) ? Math.min(Math.max(at - Date.now(), 1000), 600_000) : null
 }
 
+/** 网关级故障（Cloudflare 524 / 5xx）退避更久，免得每次溢出都让调用方白等上游超时。 */
+function cooldownFor(res, status) {
+  const ra = retryAfterMs(res)
+  if (ra) return ra
+  return status === 524 || status >= 500 ? 300_000 : COOLDOWN_MS
+}
+
 /** 非 2xx 里哪些值得换号重试。4xx/5xx 里只有限流和额度值得换。 */
 function shouldSwitch(status, text) {
   if (status === 429 || status === 402 || status === 408) return true
@@ -144,13 +151,16 @@ async function forward(body, signal, inbound) {
       if (!shouldSwitch(res.status, text)) {
         return { res: jsonResponse(res.status, text), member, pool, release: () => { member.inflight--; pool.inflight-- } }
       }
-      member.cooldownUntil = Date.now() + (retryAfterMs(res) ?? COOLDOWN_MS)
+      const cd = cooldownFor(res, res.status)
+      member.cooldownUntil = Date.now() + cd
       member.inflight--; pool.inflight--
+      log('switch ' + member.id + ' -> ' + res.status + ' cool ' + Math.round(cd / 1000) + 's')
     } catch (err) {
       if (err?.name === 'AbortError') { member.inflight--; pool.inflight--; throw err }
       member.lastError = String(err?.message ?? err).slice(0, 240)
       member.cooldownUntil = Date.now() + COOLDOWN_MS
       member.inflight--; pool.inflight--
+      log('switch ' + member.id + ' -> net-error cool ' + Math.round(COOLDOWN_MS / 1000) + 's: ' + member.lastError)
     }
   }
   return { error: 'exhausted' }
@@ -305,7 +315,7 @@ const server = createServer(async (req, res) => {
       let body
       try { body = JSON.parse(raw) } catch { return sendError(res, 400, 'invalid json') }
 
-      if (process.env.AUTO_ROUTER_DEBUG_BODY === '1') {
+      {
         const r = body ?? {}
         log('req model=' + r.model + ' stream=' + r.stream + ' reasoning_effort=' + (r.reasoning_effort ?? r.reasoning?.effort ?? '-')
           + ' thinking=' + (r.thinking ?? '-') + ' max_tokens=' + (r.max_tokens ?? '-') + ' msgs=' + (r.messages?.length ?? 0))
@@ -390,6 +400,10 @@ function selftest() {
   oc.members[0].inflight = 2; oc.members[1].inflight = 0
   assert(pickMember(oc).member.id === oc.members[1].id, '优先挑在飞最少的')
   oc.members[0].inflight = 0
+  const fakeRes = (h) => ({ headers: new Map(h) })
+  assert(cooldownFor(fakeRes([]), 524) === 300_000, '524 退避 5 分钟')
+  assert(cooldownFor(fakeRes([]), 429) === COOLDOWN_MS, '429 用默认冷却')
+  assert(cooldownFor(fakeRes([['retry-after', '7']]), 429) === 7000, '按 Retry-After 走')
   assert(allMembers.some(m => m.key), '至少读到一个 key')
   console.log('selftest done')
 }
