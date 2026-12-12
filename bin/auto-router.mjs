@@ -54,6 +54,11 @@ const pools = Object.entries(config.pools).map(([id, pool]) => {
     key: credentials[m.keyRef],
     /** 会话占用的并发槽位：sid → 最后一次使用时刻，超过 HOLD_MS 释放。 */
     holders: new Map(),
+    /** 网络错误不算 key 坏了：60s 内连续 3 次才短暂冷却。 */
+    netFails: null,
+    /** 本 key 累计花费（上游 usage.opencode.list_cost 求和）与最近一次读数。 */
+    spent: 0,
+    billing: null,
   }))
   return { id, label: pool.label ?? id, maxConcurrent: pool.maxConcurrent ?? Infinity, members, inflight: 0 }
 })
@@ -164,6 +169,36 @@ function shouldSwitch(status, text) {
   return false
 }
 
+// 网络错误（fetch failed / ECONNRESET）与并发、额度无关：单次只换号，同一 key 60s 内连续 3 次才短暂冷却
+const NET_WINDOW_MS = 60_000
+const NET_FAIL_LIMIT = 3
+const NET_COOL_MS = 30_000
+function noteNetError(member, err) {
+  const code = String(err?.cause?.code ?? err?.cause?.message ?? err?.message ?? err).slice(0, 240)
+  member.lastError = code
+  const now = Date.now()
+  if (!member.netFails || now - member.netFails.since > NET_WINDOW_MS) member.netFails = { count: 0, since: now }
+  member.netFails.count++
+  if (member.netFails.count < NET_FAIL_LIMIT) return { cooled: false, code }
+  member.netFails.count = 0
+  member.cooldownUntil = now + NET_COOL_MS
+  return { cooled: true, code }
+}
+
+// 流式响应的最后一帧带 usage.opencode（billing_source / list_cost / allowance），顺手累计实际花费。
+// shortcut: 按正则从 chunk 里抠字段，跨分片切开的极少见，抠不到就当这次没读数。
+const COST_RE = /"list_cost":([0-9.eE+-]+)/
+const ALLOW_RE = /"allowance":([0-9.eE+-]+)/
+const SOURCE_RE = /"billing_source":"([^"]+)"/
+function noteUsage(member, chunk) {
+  const text = Buffer.from(chunk).toString('utf8')
+  if (!text.includes('"opencode"')) return
+  const cost = Number(COST_RE.exec(text)?.[1])
+  if (!Number.isFinite(cost)) return
+  member.spent += cost
+  member.billing = { source: SOURCE_RE.exec(text)?.[1] ?? null, cost, allowance: Number(ALLOW_RE.exec(text)?.[1]) || null, at: Date.now() }
+}
+
 async function attempt(member, body, signal, inbound) {
   const url = member.baseURL.replace(/\/+$/, '') + '/chat/completions'
   // 透明代理：除下面这几个必须由本机决定的头，其余请求头原样带给上游——
@@ -223,10 +258,9 @@ async function forward(body, signal, inbound) {
       log('switch ' + member.id + ' -> ' + res.status + ' cool ' + Math.round(cd / 1000) + 's')
     } catch (err) {
       if (err?.name === 'AbortError') { release(); throw err }
-      member.lastError = String(err?.message ?? err).slice(0, 240)
-      member.cooldownUntil = Date.now() + COOLDOWN_MS
       release()
-      log('switch ' + member.id + ' -> net-error cool ' + Math.round(COOLDOWN_MS / 1000) + 's: ' + member.lastError)
+      const { cooled, code } = noteNetError(member, err)
+      log('switch ' + member.id + ' -> net-error ' + (cooled ? 'cool ' + Math.round(NET_COOL_MS / 1000) + 's' : 'retry-elsewhere') + ': ' + code)
     }
   }
   return { error: 'exhausted' }
@@ -258,7 +292,8 @@ function snapshot() {
         lastOkAt: m.lastOkAt ? new Date(m.lastOkAt).toISOString() : null,
         lastProbeAt: m.lastProbeAt ? new Date(m.lastProbeAt).toISOString() : null,
         lastError: m.lastError,
-        usage: m.usage ?? null,
+        spent: m.spent,
+        billing: m.billing,
       })),
     })),
     models: (config.models ?? []).map(m => ({ id: m.id, name: m.name ?? m.id, pools: m.pools })),
@@ -281,9 +316,13 @@ async function probeAll() {
         if (res.status >= 200 && res.status < 300) {
           m.cooldownUntil = 0
           m.lastError = null
-          // 探活响应就带额度读数（OpenCode Go 的 opencode.allowance / cost），每小时顺手刷新一次。
+          // 非流式响应把计费读数放在 usage.opencode 里（billing_source / list_cost / allowance）
           const data = await res.json().catch(() => null)
-          if (data) m.usage = { usage: data.usage ?? null, billing: data.opencode ?? null }
+          const bill = data?.usage?.opencode
+          if (bill) {
+            m.billing = { source: bill.billing_source ?? null, cost: bill.list_cost ?? null, allowance: bill.allowance ?? null, at: Date.now() }
+            if (Number.isFinite(bill.list_cost)) m.spent += bill.list_cost
+          }
         }
         else {
           const text = await res.text()
@@ -342,7 +381,7 @@ async function tick(){
         + '<td>' + state + '</td>'
         + '<td>' + m.served + '</td>'
         + '<td class="mute">' + (m.lastOkAt ? new Date(m.lastOkAt).toLocaleTimeString('zh-CN') : '—') + '</td>'
-        + '<td class="mute">' + (m.usage?.billing ? '成本 ' + m.usage.billing.list_cost + ' / 额度 ' + m.usage.billing.allowance + ' · ' + (m.usage.billing.billing_source || '') : '—') + '</td>'
+        + '<td class="mute">' + (m.billing ? '累计 $' + (m.spent || 0).toFixed(6) + ' · 本次 $' + (m.billing.cost ?? '?') + ' · ' + (m.billing.source || '') : '—') + '</td>'
         + '<td class="mute" style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + (m.lastError||'') + '">' + (m.lastError || '') + '</td></tr>'
     }).join('')
     return '<section class="pool"><h2><span>' + p.label + '</span><span class="mute">'
@@ -405,6 +444,7 @@ const server = createServer(async (req, res) => {
       if (out.error) {
         // 模型名写错不是限流：回 404，免得调用方当 429 一直重试
         if (out.error === 'unknown-model') return sendError(res, 404, 'no route for model ' + body?.model)
+        log('429 ' + out.error + ' ' + pools.map(p => p.id + ' ' + (p.inflight + poolHeld(p, Date.now(), null)) + '/' + p.maxConcurrent).join(' '))
         return sendError(res, 429, '现在 API Key 吃紧：池内并发或额度已满，稍后重试')
       }
       const { res: up, release, member } = out
@@ -418,6 +458,7 @@ const server = createServer(async (req, res) => {
         res.writeHead(up.status, headers)
         for await (const chunk of up.body) {
           if (ctl.signal.aborted) break
+          noteUsage(member, chunk)
           res.write(chunk)
         }
         res.end()
@@ -445,7 +486,7 @@ function selftest() {
   const oc = pools.find(p => p.id === 'ocgo')
   assert(oc && oc.members.length >= 2, 'ocgo 池有成员')
   const reset = () => {
-    for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0; m.holders.clear() }
+    for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0; m.holders.clear(); m.netFails = null; m.spent = 0; m.billing = null }
     for (const p of pools) p.inflight = 0
     pins.clear()
   }
@@ -485,6 +526,19 @@ function selftest() {
   assert(pickAny('auto', 77).member !== slot, '槽位被别的会话占满后不再分给它')
   slot.holders.set(5, Date.now() - HOLD_MS - 1)
   assert(heldBy(slot, Date.now(), null) === cap(slot), '占位超 1h 后释放')
+  // 网络错误不该封 key：单次只换号，60s 内连续 3 次才冷却
+  reset()
+  const net = oc.members[0]
+  assert(noteNetError(net, { cause: { code: 'ECONNRESET' } }).cooled === false, '单次网络错误不冷却')
+  assert(net.cooldownUntil === 0, '单次网络错误不封 key')
+  noteNetError(net, { cause: { code: 'ECONNRESET' } })
+  assert(noteNetError(net, { cause: { code: 'ECONNRESET' } }).cooled === true && net.cooldownUntil > Date.now(), '60s 内连续 3 次才冷却')
+  reset()
+  const billM = allMembers[0]
+  noteUsage(billM, Buffer.from('data: {"usage":{"opencode":{"billing_source":"go","list_cost":0.000123,"allowance":0.0001}}}'))
+  assert(Math.abs(billM.spent - 0.000123) < 1e-9 && billM.billing?.source === 'go', '流式最后一帧的 usage 计入花费')
+  noteUsage(billM, new TextEncoder().encode('data: {"usage":{"opencode":{"billing_source":"go","list_cost":0.000001}}}'))
+  assert(billM.billing?.cost === 0.000001, 'Uint8Array 分片也能抠出读数')
   reset()
   const fakeRes = (h) => ({ headers: new Map(h) })
   assert(cooldownFor(fakeRes([]), 524) === 300_000, '524 退避 5 分钟')
