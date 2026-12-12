@@ -92,7 +92,15 @@ function pickMember(pool, prefer) {
 function pickAny(modelId, prefer) {
   const candidates = poolFor(modelId)
   if (!candidates) return { reason: 'unknown-model' }
-  for (const pool of candidates) {
+  // 同一会话先试固定的池，保住跨请求的 key 粘性
+  if (prefer != null && candidates.length > 1) {
+    const first = candidates[prefer % candidates.length]
+    const hit = pickMember(first, prefer)
+    if (hit.member) return { member: hit.member, pool: first }
+  }
+  // 池满了才退到负载率最低的池，避免主池快满而备份池空转
+  const ordered = [...candidates].sort((a, b) => a.inflight / a.maxConcurrent - b.inflight / b.maxConcurrent)
+  for (const pool of ordered) {
     const hit = pickMember(pool, prefer)
     if (hit.member) return { member: hit.member, pool }
   }
@@ -150,6 +158,8 @@ async function attempt(member, body, signal, inbound) {
 async function forward(body, signal, inbound) {
   const modelId = body?.model
   const prefer = sessionKey(body)
+  // opencode 的 WAF 按 session 拦并发：每会话一个 session，别让一个固定 session 背所有并发
+  if (inbound) inbound['x-opencode-session'] = 'ses_ar_' + (prefer ?? 0).toString(36)
   // 池满时先自己等一小会儿：DSH 遇到 429 要硬等 10 秒才重试，这里几百毫秒往往就有位置了。
   const deadline = Date.now() + 3000
   for (let i = 0; i < allMembers.length; i++) {
@@ -438,6 +448,17 @@ function selftest() {
   const k2 = sessionKey({ messages: [{ role: 'system', content: 'DIFFERENT' }, { role: 'user', content: 'hello' }] })
   assert(k1 === k2 && k1 !== null, '指纹只看首条 user 消息')
   assert(sessionKey({ messages: [] }) === null, '空消息不粘')
+  // 池选择：会话哈希决定先试哪个池，池满退到最空的池
+  for (const m of allMembers) m.inflight = 0
+  for (const p of pools) p.inflight = 0
+  assert(pickAny('auto', 0).pool.id === 'ocgo', 'prefer 偶数先试 ocgo')
+  assert(pickAny('auto', 1).pool.id === 'odgo', 'prefer 奇数先试 odgo')
+  const ocPool = pools.find(p => p.id === 'ocgo')
+  for (const m of ocPool.members) m.inflight = m.maxConcurrent
+  ocPool.inflight = ocPool.maxConcurrent
+  assert(pickAny('auto', 0).pool.id === 'odgo', '主池满了溢出到备份池')
+  for (const m of ocPool.members) m.inflight = 0
+  ocPool.inflight = 0
   assert(allMembers.some(m => m.key), '至少读到一个 key')
   console.log('selftest done')
 }

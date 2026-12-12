@@ -8,7 +8,7 @@
   "pools": {
     "ocgo": {
       "label": "OpenCode Go（3 个 org）",
-      "maxConcurrent": 15,
+      "maxConcurrent": 24,
       "members": [
         {
           "id": "ocgo-1",
@@ -16,11 +16,8 @@
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY",
           "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 5,
-          "reasoning": "max",
-          "headers": {
-            "x-opencode-session": "ses_dsh_opencode_go_1"
-          }
+          "maxConcurrent": 8,
+          "reasoning": "max"
         },
         {
           "id": "ocgo-2",
@@ -28,11 +25,8 @@
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY_2",
           "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 5,
-          "reasoning": "max",
-          "headers": {
-            "x-opencode-session": "ses_dsh_opencode_go_2"
-          }
+          "maxConcurrent": 8,
+          "reasoning": "max"
         },
         {
           "id": "ocgo-3",
@@ -40,17 +34,14 @@
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY_3",
           "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 5,
-          "reasoning": "max",
-          "headers": {
-            "x-opencode-session": "ses_dsh_opencode_go_3"
-          }
+          "maxConcurrent": 8,
+          "reasoning": "max"
         }
       ]
     },
     "odgo": {
       "label": "OpenDesign Go（2 个订阅）",
-      "maxConcurrent": 10,
+      "maxConcurrent": 16,
       "members": [
         {
           "id": "odgo-1",
@@ -58,7 +49,7 @@
           "baseURL": "https://amr-link.open-design.ai/v1",
           "keyRef": "OPEN_DESIGN_GO_API_KEY",
           "model": "deepseek-v4.1-flash-eco",
-          "maxConcurrent": 5,
+          "maxConcurrent": 8,
           "reasoning": "max"
         },
         {
@@ -67,7 +58,7 @@
           "baseURL": "https://amr-link.open-design.ai/v1",
           "keyRef": "OPEN_DESIGN_GO_API_KEY_2",
           "model": "deepseek-v4.1-flash-eco",
-          "maxConcurrent": 5,
+          "maxConcurrent": 8,
           "reasoning": "max"
         }
       ]
