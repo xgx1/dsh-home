@@ -1,0 +1,12 @@
+[Unit]
+Description=pstool doc — 文档预览服务（把 markdown 现渲染成网页，点链接即渲染）
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/home/sx/.local/bin/pstool doc
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,11 @@
+# dsh-disk-gc.timer —— 每周日 04:30 跑一次磁盘回收，错过（机器关着）则开机后补跑
+[Unit]
+Description=Run dsh disk GC weekly
+
+[Timer]
+OnCalendar=Sun 04:30
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

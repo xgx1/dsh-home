@@ -656,22 +656,12 @@ id = "subagent-model-selection-settings"
 enabled = true
 
 [[entry.config.allowedModels]]
-provider = "open-design-go-2"
-model = "deepseek-v4.1-flash-eco"
-
-# 2026-12-09：交接用的更高档位备选（都已在用、不额外掏正价费用）。
-# open-design-go-2 的 eco 档撞 prefill_cap_refused / 429 时，换这两条接手；defaultModel 仍是 eco。
-[[entry.config.allowedModels]]
-provider = "sensenova"
-model = "deepseek-flash"
-
-[[entry.config.allowedModels]]
-provider = "nvidia-nim"
-model = "moonshotai/kimi-k3.1-pro"
+provider = "auto-router"
+model = "auto"
 
 [entry.config.defaultModel]
-provider = "open-design-go-2"
-model = "deepseek-v4.1-flash-eco"
+provider = "auto-router"
+model = "auto"
 
 # 2026-11-13 用户要求：7 个类型预设合并成一个 preset-all（所有项目类型共用，
 # ue / unity / blender / cua 四个类型专属行全部挂上）；生成器与 preset-base.yml、
@@ -1349,10 +1339,10 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 2026-12-11：默认模型切到本地自动路由（池内 5 个账号自动选号、每 key 5 并发、429 冷却换号）。
 # reasoningEffort = max 显式写死，不依赖各 provider 自己的默认档。
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
+
 [entry.config]
 provider = "auto-router"
 model = "auto"
-reasoningEffort = "max"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；

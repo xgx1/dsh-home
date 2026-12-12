@@ -1,0 +1,14 @@
+# dsh-disk-gc.service —— 会话附件孤儿 / tmp 过期产物 / 残留模型回收
+# （2026-12-11 体检：tmp 4.8G、attachments 3.2G、speech-to-text 231M 没人收）
+# 逻辑在 ~/.dsh/bin/dsh-disk-gc.mjs 顶部注释里：内容寻址附件按「会话事件里还有没有
+# 提到这个 sha256」判孤儿，tmp 按 mtime 过期，都带安全边界（fail closed / 最小年龄）。
+[Unit]
+Description=dsh disk GC (orphan attachments, stale tmp artifacts, leftover models)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.dsh/bin/dsh-disk-gc.mjs --apply
+# 扫 100 万条 events 约 30s，给足余量；低优先级，别和会话抢 IO/CPU
+TimeoutStartSec=20min
+Nice=10
+IOSchedulingClass=idle

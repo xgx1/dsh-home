@@ -19,6 +19,7 @@
     "dsh-resume-sessions": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-resume-sessions",
     "dsh-sidebar-taskbar": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-sidebar-taskbar",
     "dsh-super-agent": "link:../../../projects/MyAI/deepseek-harness/extensions/dsh-super-agent",
+    "dsh-key-pool": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-key-pool",
     "dsh-task-manager": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-task-manager",
     "dsh-tool-rust-ptc": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-tool-rust-ptc"
   },
@@ -34,7 +35,8 @@
         "@dsh-external/dsh-blender-plugin",
         "dsh-ego-browser",
         "dsh-perf-mode",
-        "dsh-task-manager",
+        "dsh-key-pool",
+      "dsh-task-manager",
         "@deepseek-ai/dsh-experimental-tool-worktree",
         "@deepseek-ai/dsh-experimental-terminal-bundle",
         "@deepseek-ai/dsh-timeline",

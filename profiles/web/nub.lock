@@ -38,6 +38,9 @@ importers:
       dsh-ego-browser:
         specifier: ^0.8.6
         version: 0.8.6
+      dsh-key-pool:
+        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-key-pool
+        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-key-pool
       dsh-llm-retry-schedule:
         specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
         version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule

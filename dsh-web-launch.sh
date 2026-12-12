@@ -30,4 +30,8 @@ if [ -d /mnt/Storage/tmp ] && [ -w /mnt/Storage/tmp ]; then
   find /mnt/Storage/tmp -maxdepth 1 -mindepth 1 -name 'dsh-workspace-changes-*' -mtime +7 -exec rm -rf {} + 2>/dev/null
   find /mnt/Storage/tmp -maxdepth 1 -mindepth 1 -type d -empty -mtime +1 -delete 2>/dev/null
 fi
+# 2026-12-11：起 MCP 客户端前先串行预热 zvec-grep 共享 daemon（见 zvec-warm.sh 顶部的
+# 冷启动超时复盘）。预热失败不阻塞启动；三个实例靠 flock 排队，不会互相抢。
+# shellcheck source=/dev/null
+[ -r "$HOME/.dsh/bin/zvec-warm.sh" ] && source "$HOME/.dsh/bin/zvec-warm.sh" && dsh_warm_zvec
 exec dsh web --no-open
