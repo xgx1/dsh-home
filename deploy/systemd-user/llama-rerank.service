@@ -1,14 +1,19 @@
-# llama-rerank.service —— OpenViking 重排服务（bge-reranker-v2-m3 Q8_0，:8199）
+# llama-rerank.service —— OpenViking 重排服务（Qwen3-Reranker-4B bf16，:8199，ROCm GPU）
 # ov.conf 的 rerank.api_base = http://127.0.0.1:8199/v1/rerank；没有它时检索降级为纯向量分。
-# 本机 llama.cpp 为 CPU 构建（--list-devices 为 none），故不传 -ngl。
+# 2026-12-12 换 ROCm 构建 + -ngl 99 全卸载：/usr/bin/llama-server 是 CPU 构建，同一模型一次
+# rerank 实测 48-60 秒，超过 ov.conf 的 rerank.timeout=30 → OpenViking search 每步卡满 30 秒，
+# 把 DSH 每轮 auto-recall 拖到 35 秒；ROCm 版实测 0.23 秒。
+# 显存：权重 7.5 GiB + 运行时约 9.1 GiB ≈ 16 GB 卡的一半。
+# -fa 不开：ROCm 后端不支持 FA over K/V rows，会自动禁用并告警。
 [Unit]
-Description=llama.cpp reranker for OpenViking (Qwen3-Reranker-4B, :8199)
-After=network-online.target
-Wants=network-online.target
+Description=llama.cpp reranker for OpenViking (Qwen3-Reranker-4B, ROCm :8199)
+After=network-online.target dev-kfd.device
+Wants=network-online.target dev-kfd.device
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/llama-server -m /home/sx/.openviking/models/Qwen3-Reranker-4B-bf16-fixed.gguf --host 127.0.0.1 --port 8199 --rerank -t 6 --ctx-size 512
+Environment=LD_LIBRARY_PATH=%h/.model/llama-rerank/bin-rocm:/opt/rocm/lib
+ExecStart=%h/.model/llama-rerank/bin-rocm/llama-server -m %h/.model/llama-rerank/Qwen3-Reranker-4B-bf16-fixed.gguf --host 127.0.0.1 --port 8199 --rerank -ngl 99 -c 3072 -np 4 -t 4
 Restart=on-failure
 RestartSec=5
 Nice=5
