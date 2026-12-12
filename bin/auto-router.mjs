@@ -150,8 +150,14 @@ async function attempt(member, body, signal, inbound) {
 async function forward(body, signal, inbound) {
   const modelId = body?.model
   const prefer = sessionKey(body)
+  // 池满时先自己等一小会儿：DSH 遇到 429 要硬等 10 秒才重试，这里几百毫秒往往就有位置了。
+  const deadline = Date.now() + 3000
   for (let i = 0; i < allMembers.length; i++) {
-    const hit = pickAny(modelId, prefer)
+    let hit = pickAny(modelId, prefer)
+    while ((hit.reason === 'pool-full' || hit.reason === 'all-busy') && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 250))
+      hit = pickAny(modelId, prefer)
+    }
     if (!hit.member) return { error: hit.reason }
     const { member, pool } = hit
     member.inflight++
