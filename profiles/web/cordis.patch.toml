@@ -1332,6 +1332,14 @@ disabled = true
 id = "ui-agent-config"
 disabled = true
 
+# 2026-12-12 用户要求：Antigravity 只留 Opus 最高档（high）与 Neon 最高档（xhigh）。
+# allowedModels 是 dsh-agy-native 的 raw modelId 白名单；清空即恢复全部模型。
+[[entry]]
+id = "agy-acp"
+
+[entry.config]
+allowedModels = [ "claude-opus-5-5-high", "gemini-4-neon-xhigh" ]
+
 [[entry]]
 id = "agent-default-model"
 name = "@deepseek-ai/dsh-agent-default-model"
