@@ -249,7 +249,8 @@ async function probeAll() {
       const ctl = new AbortController()
       const timer = setTimeout(() => ctl.abort(), 30_000)
       try {
-        const res = await attempt(m, { messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }, ctl.signal)
+        // opencode 不带 session 头直接回 400 MissingSessionID
+        const res = await attempt(m, { messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }, ctl.signal, { 'x-opencode-session': 'ses_ar_probe_' + m.id })
         m.lastProbeAt = Date.now()
         if (res.status >= 200 && res.status < 300) {
           m.cooldownUntil = 0
