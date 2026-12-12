@@ -6,7 +6,7 @@
  * 只做转发与准入，不改请求体语义：body 原样转发，仅替换 model 与鉴权头。
  */
 import { createServer } from 'node:http'
-import { readFileSync, existsSync, writeFileSync } from 'node:fs'
+import { readFileSync, existsSync, writeFileSync, chmodSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,6 +48,7 @@ const pools = Object.entries(config.pools).map(([id, pool]) => {
     lastError: null,
     lastOkAt: 0,
     lastProbeAt: 0,
+    served: 0,
     key: credentials[m.keyRef],
   }))
   return { id, label: pool.label ?? id, maxConcurrent: pool.maxConcurrent ?? Infinity, members, inflight: 0 }
@@ -72,46 +73,41 @@ function sessionKey(body) {
   return Math.abs(h)
 }
 
-/** 挑「池没满、成员没冷却、成员没满」的成员：会话偏好位可用就用它，否则取在飞最少的。 */
-function pickMember(pool, prefer) {
-  if (pool.inflight >= pool.maxConcurrent) return { reason: 'pool-full' }
-  const now = Date.now()
-  const ok = m => m.key && m.cooldownUntil <= now && m.inflight < (m.maxConcurrent ?? 5)
-  if (prefer != null) {
-    const pinned = pool.members[prefer % pool.members.length]
-    if (ok(pinned)) return { member: pinned }
-  }
-  let best = null
-  for (const m of pool.members) {
-    if (!ok(m)) continue
-    if (!best || m.inflight < best.inflight) best = m
-  }
-  return best ? { member: best } : { reason: 'all-busy' }
-}
+/** 会话 → 成员的粘性表。shortcut: 只在内存、按插入序淘汰最旧的，重启后每个会话重新分配一次（丢一次 prompt cache）。 */
+const pins = new Map()
+const PIN_MAX = 5000
+const cap = m => m.maxConcurrent ?? 5
 
-function pickAny(modelId, prefer) {
+/**
+ * 会话已钉住的成员可用就用它；没钉过、或钉住的成员冷却/没 key 了，就按「已转发请求数 ÷ 并发上限」挑最闲的成员并钉住——
+ * 所有池的成员按容量比例均匀分摊，粘性只在成员失效时才迁移。钉住的成员只是暂时满了，就本次借别人、不改钉。
+ */
+function pickAny(modelId, sid) {
   const candidates = poolFor(modelId)
   if (!candidates) return { reason: 'unknown-model' }
-  // 同一会话先试固定的池，保住跨请求的 key 粘性；按池容量加权，小池少分，免得大量会话先撞满再溢出
-  if (prefer != null && candidates.length > 1) {
-    const total = candidates.reduce((sum, p) => sum + p.maxConcurrent, 0)
-    const slot = prefer % total
-    let acc = 0
-    for (const pool of candidates) {
-      acc += pool.maxConcurrent
-      if (slot >= acc) continue
-      const hit = pickMember(pool, prefer)
-      if (hit.member) return { member: hit.member, pool }
-      break
+  const now = Date.now()
+  const alive = m => m.key && m.cooldownUntil <= now
+  const free = (pool, m) => alive(m) && m.inflight < cap(m) && pool.inflight < pool.maxConcurrent
+  const pinned = sid != null ? pins.get(sid) : null
+  const pinnedPool = pinned && candidates.find(p => p.id === pinned.poolId)
+  if (pinnedPool && free(pinnedPool, pinned)) {
+    pins.delete(sid); pins.set(sid, pinned)
+    return { member: pinned, pool: pinnedPool }
+  }
+  let best = null
+  for (const pool of candidates) {
+    for (const m of pool.members) {
+      if (!free(pool, m)) continue
+      const score = m.served / cap(m)
+      if (!best || score < best.score || (score === best.score && m.inflight / cap(m) < best.member.inflight / cap(best.member))) best = { member: m, pool, score }
     }
   }
-  // 池满了才退到负载率最低的池，避免主池快满而备份池空转
-  const ordered = [...candidates].sort((a, b) => a.inflight / a.maxConcurrent - b.inflight / b.maxConcurrent)
-  for (const pool of ordered) {
-    const hit = pickMember(pool, prefer)
-    if (hit.member) return { member: hit.member, pool }
+  if (!best) return { reason: 'all-busy' }
+  if (sid != null && !(pinnedPool && alive(pinned))) {
+    pins.delete(sid); pins.set(sid, best.member)
+    if (pins.size > PIN_MAX) pins.delete(pins.keys().next().value)
   }
-  return { reason: 'exhausted' }
+  return { member: best.member, pool: best.pool }
 }
 
 function retryAfterMs(res) {
@@ -126,6 +122,8 @@ function retryAfterMs(res) {
 /** 网关级故障（Cloudflare 524 / 5xx）退避更久，免得每次溢出都让调用方白等上游超时。 */
 function cooldownFor(res, status) {
   const ra = retryAfterMs(res)
+  // key 失效/被吊销：一小时内别再拿用户请求去试，交给探活确认恢复
+  if (status === 401) return Math.max(ra ?? 0, 3_600_000)
   // 524/5xx 至少退避 5 分钟：Cloudflare 的建议值（常见 120s）太短，回回撞上同一个超时源站
   if (status === 524 || status >= 500) return Math.max(ra ?? 0, 300_000)
   return ra ?? COOLDOWN_MS
@@ -179,6 +177,7 @@ async function forward(body, signal, inbound) {
     if (!hit.member) return { error: hit.reason }
     const { member, pool } = hit
     member.inflight++
+    member.served++
     pool.inflight++
     try {
       const res = await attempt(member, body, signal, inbound)
@@ -225,7 +224,7 @@ function snapshot() {
         id: m.id,
         label: m.label ?? m.id,
         model: m.model,
-        reasoning: m.reasoning ?? null,
+        served: m.served,
         inflight: m.inflight,
         maxConcurrent: m.maxConcurrent ?? 5,
         cooldownMs: Math.max(0, m.cooldownUntil - now),
@@ -236,12 +235,12 @@ function snapshot() {
         usage: m.usage ?? null,
       })),
     })),
-    models: (config.models ?? []).map(m => ({ id: m.id, name: m.name ?? m.id, reasoning: m.reasoning ?? null, pools: m.pools })),
+    models: (config.models ?? []).map(m => ({ id: m.id, name: m.name ?? m.id, pools: m.pools })),
   }
 }
 
 // ── 每小时探活：1 token 打一次，通了就解除冷却（失败则记冷却）─────────────
-let nextProbeAt = Date.now() + PROBE_MS
+let nextProbeAt = Date.now() + 30_000
 async function probeAll() {
   const jobs = []
   for (const m of allMembers) {
@@ -262,7 +261,7 @@ async function probeAll() {
         else {
           const text = await res.text()
           m.lastError = res.status + ' ' + text.slice(0, 240)
-          if (shouldSwitch(res.status, text)) m.cooldownUntil = Date.now() + (retryAfterMs(res) ?? COOLDOWN_MS)
+          if (shouldSwitch(res.status, text)) m.cooldownUntil = Date.now() + cooldownFor(res, res.status)
         }
       } catch (err) {
         m.lastError = String(err?.message ?? err).slice(0, 240)
@@ -314,14 +313,14 @@ async function tick(){
       return '<tr><td><code>' + m.id + '</code><br><small class="mute">' + (m.label||'') + '</small></td>'
         + '<td><span class="bar"><i style="width:' + pct + '%"></i></span> ' + m.inflight + '/' + m.maxConcurrent + '</td>'
         + '<td>' + state + '</td>'
-        + '<td>' + (m.reasoning || '—') + '</td>'
+        + '<td>' + m.served + '</td>'
         + '<td class="mute">' + (m.lastOkAt ? new Date(m.lastOkAt).toLocaleTimeString('zh-CN') : '—') + '</td>'
         + '<td class="mute">' + (m.usage?.billing ? '成本 ' + m.usage.billing.list_cost + ' / 额度 ' + m.usage.billing.allowance + ' · ' + (m.usage.billing.billing_source || '') : '—') + '</td>'
         + '<td class="mute" style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + (m.lastError||'') + '">' + (m.lastError || '') + '</td></tr>'
     }).join('')
     return '<section class="pool"><h2><span>' + p.label + '</span><span class="mute">'
       + p.inflight + ' / ' + (p.maxConcurrent ?? '∞') + ' 并发</span></h2>'
-      + '<table><thead><tr><th>账号</th><th>并发</th><th>状态</th><th>思考档</th><th>最近成功</th><th>上游额度读数</th><th>最近错误</th></tr></thead>'
+      + '<table><thead><tr><th>账号</th><th>并发</th><th>状态</th><th>请求数</th><th>最近成功</th><th>上游额度读数</th><th>最近错误</th></tr></thead>'
       + '<tbody>' + rows + '</tbody></table></section>'
   }).join('')
 }
@@ -369,16 +368,17 @@ const server = createServer(async (req, res) => {
       }
       if (process.env.AUTO_ROUTER_DEBUG_BODY === '1') {
         try {
-          writeFileSync('/tmp/ar-last-body.json', JSON.stringify({ body, headers: inboundHeaders }, null, 1))
+          // 整段对话，只给本人读；mode 只在新建时生效，已存在的旧文件再 chmod 一次
+          writeFileSync('/tmp/ar-last-body.json', JSON.stringify({ body, headers: inboundHeaders }, null, 1), { mode: 0o600 })
+          chmodSync('/tmp/ar-last-body.json', 0o600)
           log('dumped request body+headers to /tmp/ar-last-body.json')
         } catch (e) { log('dump failed: ' + e) }
       }
       const out = await forward(body, ctl.signal, inboundHeaders)
       if (out.error) {
-        const msg = out.error === 'exhausted' || out.error === 'all-busy' || out.error === 'pool-full'
-          ? '现在 API Key 吃紧：池内并发或额度已满，稍后重试'
-          : 'no route for model ' + body?.model
-        return sendError(res, 429, msg)
+        // 模型名写错不是限流：回 404，免得调用方当 429 一直重试
+        if (out.error === 'unknown-model') return sendError(res, 404, 'no route for model ' + body?.model)
+        return sendError(res, 429, '现在 API Key 吃紧：池内并发或额度已满，稍后重试')
       }
       const { res: up, release, member } = out
       try {
@@ -417,58 +417,49 @@ function selftest() {
   const assert = (cond, msg) => { if (!cond) { console.error('FAIL ' + msg); process.exitCode = 1 } else console.log('ok ' + msg) }
   const oc = pools.find(p => p.id === 'ocgo')
   assert(oc && oc.members.length >= 2, 'ocgo 池有成员')
+  const reset = () => {
+    for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0 }
+    for (const p of pools) p.inflight = 0
+    pins.clear()
+  }
   const m0 = oc.members[0]
-  // 每 key 上限
-  m0.inflight = m0.maxConcurrent
-  const hit1 = pickMember(oc)
-  assert(!hit1.member || hit1.member.id !== m0.id, '满并发的成员被跳过')
-  m0.inflight = 0
-  // 冷却
-  m0.cooldownUntil = Date.now() + 60_000
-  const hit2 = pickMember(oc)
-  assert(!hit2.member || hit2.member.id !== m0.id, '冷却中的成员被跳过')
-  m0.cooldownUntil = 0
-  // 池满
-  const saved = oc.inflight
-  oc.inflight = oc.maxConcurrent
-  assert(pickMember(oc).reason === 'pool-full', '池并发闸门生效')
-  oc.inflight = saved
-  // 全忙
-  for (const m of oc.members) m.inflight = m.maxConcurrent
-  assert(pickMember(oc).reason !== undefined && pickMember(oc).member === undefined, '全忙时不给成员')
-  for (const m of oc.members) m.inflight = 0
-  // 负载最少优先
-  oc.members[0].inflight = 2; oc.members[1].inflight = 0
-  assert(pickMember(oc).member.id === oc.members[1].id, '优先挑在飞最少的')
-  oc.members[0].inflight = 0
+  reset(); m0.inflight = cap(m0)
+  assert(pickAny('auto', null).member !== m0, '满并发的成员被跳过')
+  reset(); m0.cooldownUntil = Date.now() + 60_000
+  assert(pickAny('auto', null).member !== m0, '冷却中的成员被跳过')
+  reset(); oc.inflight = oc.maxConcurrent
+  assert(pickAny('auto', null).pool !== oc, '池并发闸门生效')
+  reset(); for (const m of allMembers) m.inflight = cap(m)
+  assert(pickAny('auto', null).reason === 'all-busy', '全忙时不给成员')
+  assert(pickAny('nope', 1).reason === 'unknown-model', '未知模型单独报')
+  // 均衡：一批新会话按并发上限比例摊到所有池的所有成员
+  reset()
+  const keyed = allMembers.filter(m => m.key)
+  const totalCap = keyed.reduce((s, m) => s + cap(m), 0)
+  for (let i = 0; i < totalCap * 10; i++) pickAny('auto', 1000 + i).member.served++
+  assert(keyed.every(m => Math.abs(m.served / cap(m) - 10) <= 1), '新会话按容量比例均分：' + keyed.map(m => m.id + '=' + m.served).join(','))
+  // 粘性：钉住后即使别人更闲也不换；暂满只借不改钉；冷却才改钉
+  reset()
+  const a = pickAny('auto', 42).member
+  a.served += 1000
+  assert(pickAny('auto', 42).member === a, '会话粘住同一成员')
+  a.inflight = cap(a)
+  assert(pickAny('auto', 42).member !== a && pins.get(42) === a, '钉住的成员暂满：本次借别人，钉不变')
+  a.inflight = 0; a.cooldownUntil = Date.now() + 60_000
+  const b = pickAny('auto', 42).member
+  assert(b !== a && pins.get(42) === b, '钉住的成员冷却：改钉到别人')
+  reset()
   const fakeRes = (h) => ({ headers: new Map(h) })
   assert(cooldownFor(fakeRes([]), 524) === 300_000, '524 退避 5 分钟')
   assert(cooldownFor(fakeRes([['retry-after', '120']]), 524) === 300_000, '524 的 retry-after 不缩短退避')
   assert(cooldownFor(fakeRes([['retry-after', '600']]), 524) === 600_000, '更大的 retry-after 仍然尊重')
   assert(cooldownFor(fakeRes([]), 429) === COOLDOWN_MS, '429 用默认冷却')
   assert(cooldownFor(fakeRes([['retry-after', '7']]), 429) === 7000, '按 Retry-After 走')
-  // 会话粘性：同一指纹落同一成员，成员满了才回落
-  for (const m of oc.members) m.inflight = 0
-  const pinIdx = Math.min(1, oc.members.length - 1)
-  assert(pickMember(oc, pinIdx).member.id === oc.members[pinIdx].id, '会话偏好位命中')
-  oc.members[pinIdx].inflight = oc.members[pinIdx].maxConcurrent
-  assert(pickMember(oc, pinIdx).member.id !== oc.members[pinIdx].id, '偏好位满了就回落')
-  oc.members[pinIdx].inflight = 0
+  assert(cooldownFor(fakeRes([]), 401) === 3_600_000, '401 冷却 1 小时')
   const k1 = sessionKey({ messages: [{ role: 'system', content: 'a' }, { role: 'user', content: 'hello' }] })
   const k2 = sessionKey({ messages: [{ role: 'system', content: 'DIFFERENT' }, { role: 'user', content: 'hello' }] })
   assert(k1 === k2 && k1 !== null, '指纹只看首条 user 消息')
   assert(sessionKey({ messages: [] }) === null, '空消息不粘')
-  // 池选择：会话哈希决定先试哪个池，池满退到最空的池
-  for (const m of allMembers) m.inflight = 0
-  for (const p of pools) p.inflight = 0
-  assert(pickAny('auto', 0).pool.id === 'ocgo', 'slot 0 落主池')
-  const ocPool = pools.find(p => p.id === 'ocgo')
-  assert(pickAny('auto', ocPool.maxConcurrent).pool.id === 'odgo', '越过主池容量的 slot 落备份池')
-  for (const m of ocPool.members) m.inflight = m.maxConcurrent
-  ocPool.inflight = ocPool.maxConcurrent
-  assert(pickAny('auto', 0).pool.id === 'odgo', '主池满了溢出到备份池')
-  for (const m of ocPool.members) m.inflight = 0
-  ocPool.inflight = 0
   assert(allMembers.some(m => m.key), '至少读到一个 key')
   console.log('selftest done')
 }
@@ -477,5 +468,10 @@ if (process.argv.includes('--selftest')) {
   selftest()
 } else {
   server.listen(PORT, HOST, () => log('listening on http://' + HOST + ':' + PORT + ' | pools=' + pools.map(p => p.id + '(' + p.members.length + ')').join(',') + ' | keys=' + allMembers.filter(m => m.key).length + '/' + allMembers.length))
-  if (PROBE_ENABLED) setInterval(() => { probeAll().catch(e => log('probe failed: ' + e)) }, PROBE_MS)
+  if (PROBE_ENABLED) {
+    // 启动 30 秒后先探一次：服务常重启，只等整点探活的话额度读数一直是空的
+    const probe = () => { probeAll().catch(e => log('probe failed: ' + e)) }
+    setTimeout(probe, 30_000)
+    setInterval(probe, PROBE_MS)
+  }
 }
