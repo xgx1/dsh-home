@@ -5,9 +5,9 @@
 #
 # 配置：~/.openviking/ov.conf（storage / embedding / vlm），改动要重启本服务。
 #   embedding = 内置本地 GGUF（bge-small-zh-v1.5-f16，512 维，无需 key）
-#   vlm       = OpenCode Go #3 的 deepseek-v4.1-flash（low 思考）。网关强制 x-opencode-session，
-#               密钥 OPENCODE_GO_API_KEY_3（在两个 home 的 .credentials.yaml，另抄进 ~/.openviking/env）。
-#               OpenDesign / OpenCode 两家网关都前置 Cloudflare，非流式长请求约 100s 被切；实测 42KB 归档 90s 抽出。
+#   vlm       = DSH 的本地自动路由（127.0.0.1:5099/v1, model=auto, low 思考）——池内 OpenCode Go ×3 +
+#               OpenDesign Go ×2 自动选号、429/402 冷却换号。上游两家网关都前置 Cloudflare，
+#               非流式长请求约 100s 被切（实测 42KB 归档 90s 抽出）。路由本体无鉴权，api_key 随便填。
 # 密钥：~/.openviking/env（600），由 EnvironmentFile 注入；ov.conf 里用 ${OPEN_DESIGN_GO_API_KEY_2}。
 #
 # 排查：openviking-server doctor（在 ~/.openviking 下带 env 跑）；curl 127.0.0.1:1933/health
