@@ -7,12 +7,13 @@
     "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native": "link:../../../projects/MyAI/deepseek-harness-dev/packages/experimental/computer-use-cua-driver-native",
     "@deepseek-ai/dsh-session-persistence-turso": "link:../../../projects/MyAI/deepseek-harness-dev/packages/session/session-persistence-turso",
     "@dsh-external/dsh-blender-plugin": "link:../../../projects/MyAI/dsh-extensions/vendor/dsh-blender-plugin",
-    "@openviking/dsh-memory-plugin": "link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin",
-    "dsh-agy-native": "link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native",
+    "@openviking/dsh-memory-plugin": "link:../../../projects/MyAI/.scratch/perf-dev/OpenViking/examples/dsh-memory-plugin",
+    "dsh-agy-native": "link:../../../projects/MyAI/.scratch/perf-dev/dsh-agy-native",
     "dsh-auto-continue": "link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-auto-continue",
     "dsh-dracula-theme": "link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-dracula-theme",
     "dsh-ego-browser": "^0.8.6",
     "dsh-llm-retry-schedule": "link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-llm-retry-schedule",
+    "dsh-mcp-btwy": "^1.2.4",
     "dsh-openviking-enhance": "^0.3.0",
     "dsh-openviking-manager": "^0.6.1",
     "dsh-perf-mode": "link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-perf-mode",
@@ -39,7 +40,8 @@
         "@deepseek-ai/dsh-timeline",
         "dsh-openviking-enhance",
         "dsh-openviking-manager",
-        "dsh-auto-continue"
+        "dsh-auto-continue",
+        "dsh-mcp-btwy"
       ]
     }
   },

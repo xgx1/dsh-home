@@ -8,6 +8,7 @@
 set -e
 source "$HOME/.dsh/dsh-env.sh"          # 只导出 .credentials.yaml 里的 *_API_KEY
 export DSH_HOME="$HOME/.dsh-dev"
+export NODE_COMPILE_CACHE="$HOME/.cache/dsh-node-dev"
 # 仅开发实例覆盖 Helix.desktop，显式分配终端；保留原 XDG 数据路径与默认关联。
 export XDG_DATA_DIRS="$DSH_HOME/native-open:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
@@ -27,4 +28,8 @@ if [ ! -s "$WEB_TOKEN_FILE" ]; then
   chmod 600 "$WEB_TOKEN_FILE"
 fi
 export DSH_WEB_TOKEN="$(cat "$WEB_TOKEN_FILE")"
+# 2026-12-11：与生产实例同构，起 MCP 前先预热 zvec-grep 共享 daemon（共用 ~/.dsh 的
+# 预热脚本与 flock 锁，冷启动时三个实例排队而非互相踩）。失败不阻塞启动。
+# shellcheck source=/dev/null
+[ -r "$HOME/.dsh/bin/zvec-warm.sh" ] && source "$HOME/.dsh/bin/zvec-warm.sh" && dsh_warm_zvec
 exec node "$HOME/projects/MyAI/deepseek-harness-dev/apps/cli/lib/bin.js" web --port 3081 --no-open

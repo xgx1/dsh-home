@@ -24,11 +24,11 @@ importers:
         specifier: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-blender-plugin
         version: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-blender-plugin
       '@openviking/dsh-memory-plugin':
-        specifier: link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
-        version: link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
+        specifier: link:../../../projects/MyAI/.scratch/perf-dev/OpenViking/examples/dsh-memory-plugin
+        version: link:../../../projects/MyAI/.scratch/perf-dev/OpenViking/examples/dsh-memory-plugin
       dsh-agy-native:
-        specifier: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
-        version: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
+        specifier: link:../../../projects/MyAI/.scratch/perf-dev/dsh-agy-native
+        version: link:../../../projects/MyAI/.scratch/perf-dev/dsh-agy-native
       dsh-auto-continue:
         specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-auto-continue
         version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-auto-continue
@@ -41,12 +41,15 @@ importers:
       dsh-llm-retry-schedule:
         specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-llm-retry-schedule
         version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-llm-retry-schedule
+      dsh-mcp-btwy:
+        specifier: ^1.2.4
+        version: 1.2.4
       dsh-openviking-enhance:
         specifier: ^0.3.0
         version: 0.3.0
       dsh-openviking-manager:
         specifier: ^0.6.1
-        version: 0.6.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin)
+        version: 0.6.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+.scratch+perf-dev+OpenViking+examples+dsh-memory-plugin)
       dsh-perf-mode:
         specifier: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-perf-mode
         version: link:../../../projects/MyAI/dsh-extensions-dev/plugins/dsh-perf-mode
@@ -104,6 +107,11 @@ packages:
       react:
         optional: true
 
+  dsh-mcp-btwy@1.2.4:
+    resolution: {integrity: sha512-AK2zKJOWrCpt5t+VZyXsyjS/r3UI6DS+OZgl8RCwri+GM6py782Ynnq4wX2Q2yYiAI7YLMOqty52xOS5C0zt8w==}
+    engines: {node: '>=22.19.0'}
+    hasBin: true
+
   dsh-openviking-enhance@0.3.0:
     resolution: {integrity: sha512-qrKVyejDkH/7y3xatP+PRC7HIAZ+EsyYFTYGz93uzJsuSURRBZZ7XXHDdpxhtDGS+K+U/Knrx6IJqfbAS3Fk8A==}
     engines: {dsh: '>=0.2.0-rc.2 || >=0.2.1-rc.2 || >=0.2.2-rc.1', node: ^22.19.0 || >=24}
@@ -148,11 +156,13 @@ snapshots:
       '@deepseek-ai/schemastery': 3.18.5
       schemastery: 3.18.0
 
+  dsh-mcp-btwy@1.2.4: {}
+
   dsh-openviking-enhance@0.3.0: {}
 
-  dsh-openviking-manager@0.6.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin):
+  dsh-openviking-manager@0.6.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+.scratch+perf-dev+OpenViking+examples+dsh-memory-plugin):
     optionalDependencies:
-      '@openviking/dsh-memory-plugin': link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
+      '@openviking/dsh-memory-plugin': link:../../../projects/MyAI/.scratch/perf-dev/OpenViking/examples/dsh-memory-plugin
 
   schemastery@3.18.0:
     dependencies:
