@@ -21,6 +21,8 @@ const PORT = config.port ?? 5099
 const COOLDOWN_MS = config.cooldownMs ?? 60_000
 const PROBE_MS = config.probeIntervalMs ?? 3_600_000
 const PROBE_ENABLED = config.probe !== false
+/** 会话占到的并发槽位在 1 小时内为它保留：同一 key 不会同时挤进一堆会话，会话回来还优先用原槽位。 */
+const HOLD_MS = config.holdMs ?? 3_600_000
 
 /** 只读 .credentials.yaml 的 refs: 节——records 节里是别的服务的东西。 */
 function loadCredentials(path) {
@@ -50,6 +52,8 @@ const pools = Object.entries(config.pools).map(([id, pool]) => {
     lastProbeAt: 0,
     served: 0,
     key: credentials[m.keyRef],
+    /** 会话占用的并发槽位：sid → 最后一次使用时刻，超过 HOLD_MS 释放。 */
+    holders: new Map(),
   }))
   return { id, label: pool.label ?? id, maxConcurrent: pool.maxConcurrent ?? Infinity, members, inflight: 0 }
 })
@@ -78,6 +82,25 @@ const pins = new Map()
 const PIN_MAX = 5000
 const cap = m => m.maxConcurrent ?? 5
 
+/** 该成员上仍在保留期、且不是 except 自己占的槽位数（顺手清掉过期占位）。 */
+function heldBy(m, now, except) {
+  let n = 0
+  for (const [sid, at] of m.holders) {
+    if (now - at > HOLD_MS) { m.holders.delete(sid); continue }
+    if (sid !== except) n++
+  }
+  return n
+}
+function poolHeld(pool, now, except) {
+  let n = 0
+  for (const m of pool.members) n += heldBy(m, now, except)
+  return n
+}
+/** 会话占过的槽位算它自己的，判定时排除自己，否则自己的占位会把自己挡在外面。 */
+const usable = (pool, m, sid, now) => Boolean(m.key) && m.cooldownUntil <= now
+  && m.inflight + heldBy(m, now, sid) < cap(m)
+  && pool.inflight + poolHeld(pool, now, sid) < pool.maxConcurrent
+
 /**
  * 会话已钉住的成员可用就用它；没钉过、或钉住的成员冷却/没 key 了，就按「已转发请求数 ÷ 并发上限」挑最闲的成员并钉住——
  * 所有池的成员按容量比例均匀分摊，粘性只在成员失效时才迁移。钉住的成员只是暂时满了，就本次借别人、不改钉。
@@ -87,7 +110,7 @@ function pickAny(modelId, sid) {
   if (!candidates) return { reason: 'unknown-model' }
   const now = Date.now()
   const alive = m => m.key && m.cooldownUntil <= now
-  const free = (pool, m) => alive(m) && m.inflight < cap(m) && pool.inflight < pool.maxConcurrent
+  const free = (pool, m) => usable(pool, m, sid, now)
   const pinned = sid != null ? pins.get(sid) : null
   const pinnedPool = pinned && candidates.find(p => p.id === pinned.poolId)
   if (pinnedPool && free(pinnedPool, pinned)) {
@@ -176,30 +199,33 @@ async function forward(body, signal, inbound) {
     }
     if (!hit.member) return { error: hit.reason }
     const { member, pool } = hit
-    member.inflight++
+    // 带会话指纹的请求占的是会话槽位（1h 保留），无指纹的（探活、单发）才计临时并发
+    const held = prefer != null
+    const release = () => { if (!held) { member.inflight--; pool.inflight-- } }
+    if (held) member.holders.set(prefer, Date.now())
+    else { member.inflight++; pool.inflight++ }
     member.served++
-    pool.inflight++
     try {
       const res = await attempt(member, body, signal, inbound)
       if (res.status >= 200 && res.status < 300) {
         member.lastOkAt = Date.now()
         member.lastError = null
-        return { res, member, pool, release: () => { member.inflight--; pool.inflight-- } }
+        return { res, member, pool, release }
       }
       const text = await res.text()
       member.lastError = res.status + ' ' + text.slice(0, 240)
       if (!shouldSwitch(res.status, text)) {
-        return { res: jsonResponse(res.status, text), member, pool, release: () => { member.inflight--; pool.inflight-- } }
+        return { res: jsonResponse(res.status, text), member, pool, release }
       }
       const cd = cooldownFor(res, res.status)
       member.cooldownUntil = Date.now() + cd
-      member.inflight--; pool.inflight--
+      release()
       log('switch ' + member.id + ' -> ' + res.status + ' cool ' + Math.round(cd / 1000) + 's')
     } catch (err) {
-      if (err?.name === 'AbortError') { member.inflight--; pool.inflight--; throw err }
+      if (err?.name === 'AbortError') { release(); throw err }
       member.lastError = String(err?.message ?? err).slice(0, 240)
       member.cooldownUntil = Date.now() + COOLDOWN_MS
-      member.inflight--; pool.inflight--
+      release()
       log('switch ' + member.id + ' -> net-error cool ' + Math.round(COOLDOWN_MS / 1000) + 's: ' + member.lastError)
     }
   }
@@ -218,14 +244,14 @@ function snapshot() {
     pools: pools.map(p => ({
       id: p.id,
       label: p.label,
-      inflight: p.inflight,
+      inflight: p.inflight + poolHeld(p, now, null),
       maxConcurrent: p.maxConcurrent === Infinity ? null : p.maxConcurrent,
       members: p.members.map(m => ({
         id: m.id,
         label: m.label ?? m.id,
         model: m.model,
         served: m.served,
-        inflight: m.inflight,
+        inflight: m.inflight + heldBy(m, now, null),
         maxConcurrent: m.maxConcurrent ?? 5,
         cooldownMs: Math.max(0, m.cooldownUntil - now),
         keyLoaded: Boolean(m.key),
@@ -419,7 +445,7 @@ function selftest() {
   const oc = pools.find(p => p.id === 'ocgo')
   assert(oc && oc.members.length >= 2, 'ocgo 池有成员')
   const reset = () => {
-    for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0 }
+    for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0; m.holders.clear() }
     for (const p of pools) p.inflight = 0
     pins.clear()
   }
@@ -449,6 +475,16 @@ function selftest() {
   a.inflight = 0; a.cooldownUntil = Date.now() + 60_000
   const b = pickAny('auto', 42).member
   assert(b !== a && pins.get(42) === b, '钉住的成员冷却：改钉到别人')
+  // 会话槽位：占过的 key 1h 内为它保留、别人先绕开；自己回来不算被自己挡住；过期释放
+  reset()
+  const slot = pickAny('auto', 5).member
+  slot.holders.set(5, Date.now())
+  pins.set(5, slot)
+  assert(pickAny('auto', 5).member === slot, '会话回来优先用自己占的槽位')
+  for (let i = 0; i < cap(slot); i++) slot.holders.set(900 + i, Date.now())
+  assert(pickAny('auto', 77).member !== slot, '槽位被别的会话占满后不再分给它')
+  slot.holders.set(5, Date.now() - HOLD_MS - 1)
+  assert(heldBy(slot, Date.now(), null) === cap(slot), '占位超 1h 后释放')
   reset()
   const fakeRes = (h) => ({ headers: new Map(h) })
   assert(cooldownFor(fakeRes([]), 524) === 300_000, '524 退避 5 分钟')
