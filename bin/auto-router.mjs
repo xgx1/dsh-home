@@ -92,11 +92,18 @@ function pickMember(pool, prefer) {
 function pickAny(modelId, prefer) {
   const candidates = poolFor(modelId)
   if (!candidates) return { reason: 'unknown-model' }
-  // 同一会话先试固定的池，保住跨请求的 key 粘性
+  // 同一会话先试固定的池，保住跨请求的 key 粘性；按池容量加权，小池少分，免得大量会话先撞满再溢出
   if (prefer != null && candidates.length > 1) {
-    const first = candidates[prefer % candidates.length]
-    const hit = pickMember(first, prefer)
-    if (hit.member) return { member: hit.member, pool: first }
+    const total = candidates.reduce((sum, p) => sum + p.maxConcurrent, 0)
+    const slot = prefer % total
+    let acc = 0
+    for (const pool of candidates) {
+      acc += pool.maxConcurrent
+      if (slot >= acc) continue
+      const hit = pickMember(pool, prefer)
+      if (hit.member) return { member: hit.member, pool }
+      break
+    }
   }
   // 池满了才退到负载率最低的池，避免主池快满而备份池空转
   const ordered = [...candidates].sort((a, b) => a.inflight / a.maxConcurrent - b.inflight / b.maxConcurrent)
@@ -454,9 +461,9 @@ function selftest() {
   // 池选择：会话哈希决定先试哪个池，池满退到最空的池
   for (const m of allMembers) m.inflight = 0
   for (const p of pools) p.inflight = 0
-  assert(pickAny('auto', 0).pool.id === 'ocgo', 'prefer 偶数先试 ocgo')
-  assert(pickAny('auto', 1).pool.id === 'odgo', 'prefer 奇数先试 odgo')
+  assert(pickAny('auto', 0).pool.id === 'ocgo', 'slot 0 落主池')
   const ocPool = pools.find(p => p.id === 'ocgo')
+  assert(pickAny('auto', ocPool.maxConcurrent).pool.id === 'odgo', '越过主池容量的 slot 落备份池')
   for (const m of ocPool.members) m.inflight = m.maxConcurrent
   ocPool.inflight = ocPool.maxConcurrent
   assert(pickAny('auto', 0).pool.id === 'odgo', '主池满了溢出到备份池')
