@@ -99,6 +99,8 @@ function shouldSwitch(status, text) {
   if (status === 429 || status === 402 || status === 408) return true
   if (status === 403 && /quota|limit|exhaust/i.test(text)) return true
   if (status === 401) return true
+  // 524（Cloudflare 源站超时）与其它 5xx 是上游过载，换号比原样透传给调用方更有用
+  if (status === 524 || status >= 500) return true
   return false
 }
 
