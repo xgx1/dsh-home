@@ -119,8 +119,9 @@ function retryAfterMs(res) {
 /** 网关级故障（Cloudflare 524 / 5xx）退避更久，免得每次溢出都让调用方白等上游超时。 */
 function cooldownFor(res, status) {
   const ra = retryAfterMs(res)
-  if (ra) return ra
-  return status === 524 || status >= 500 ? 300_000 : COOLDOWN_MS
+  // 524/5xx 至少退避 5 分钟：Cloudflare 的建议值（常见 120s）太短，回回撞上同一个超时源站
+  if (status === 524 || status >= 500) return Math.max(ra ?? 0, 300_000)
+  return ra ?? COOLDOWN_MS
 }
 
 /** 非 2xx 里哪些值得换号重试。4xx/5xx 里只有限流和额度值得换。 */
@@ -435,6 +436,8 @@ function selftest() {
   oc.members[0].inflight = 0
   const fakeRes = (h) => ({ headers: new Map(h) })
   assert(cooldownFor(fakeRes([]), 524) === 300_000, '524 退避 5 分钟')
+  assert(cooldownFor(fakeRes([['retry-after', '120']]), 524) === 300_000, '524 的 retry-after 不缩短退避')
+  assert(cooldownFor(fakeRes([['retry-after', '600']]), 524) === 600_000, '更大的 retry-after 仍然尊重')
   assert(cooldownFor(fakeRes([]), 429) === COOLDOWN_MS, '429 用默认冷却')
   assert(cooldownFor(fakeRes([['retry-after', '7']]), 429) === 7000, '按 Retry-After 走')
   // 会话粘性：同一指纹落同一成员，成员满了才回落
