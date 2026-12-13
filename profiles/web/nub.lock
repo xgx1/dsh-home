@@ -51,8 +51,8 @@ importers:
         specifier: ^0.3.0
         version: 0.3.0
       dsh-openviking-manager:
-        specifier: ^0.6.1
-        version: 0.6.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin)
+        specifier: ^0.9.1
+        version: 0.9.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin)
       dsh-perf-mode:
         specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode
         version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode
@@ -82,6 +82,11 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
+  acorn@8.19.0:
+    resolution: {integrity: sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw==}
+    engines: {node: '>=0.4.0'}
+    hasBin: true
 
   cosmokit@1.8.1:
     resolution: {integrity: sha512-PDBv4l90xZKrUsZ0vtoycgZpO/j4iFsqJXrAxsyBDsnQRI7ZMJXIjgDJsKNjd5L8jnVnnlrDCdhkFbTncgCVjQ==}
@@ -120,18 +125,18 @@ packages:
       '@deepseek-ai/dsh': '>=0.2.0-rc.2 || >=0.2.1-rc.2 || >=0.2.2-rc.1'
       react: ^18.2.0
 
-  dsh-openviking-manager@0.6.1:
-    resolution: {integrity: sha512-/JAm+QYQYE7Dg4ilaj5BW/0lub7plB6DWh1//Z6L2N6ueoGXUfs8hXbUmSyQKzOUDDaCgFGtE4+zFQlaJRHXvg==}
-    engines: {dsh: '>=0.1.6-alpha.2 <0.3.0-0', node: '>=22'}
+  dsh-openviking-manager@0.9.1:
+    resolution: {integrity: sha512-6wXndaJRkh59Z0t3m/9mzcj+MGZgin1ns6Z7hzXekL58iPjJ/lPqnrGOVhvIREhnqPG3rIhw6EWSLVYpPBNehQ==}
+    engines: {dsh: '>=0.2.2-rc.1', node: '>=22'}
     peerDependencies:
       '@deepseek-ai/cordis': '>=4.0.2'
-      '@deepseek-ai/dsh-client-locale': '>=0.1.6-alpha.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-plugin-manager': '>=0.1.6-alpha.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.1.6-alpha.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.1.6-alpha.2 <0.3.0-0'
-      '@deepseek-ai/dsh-host-webserver': '>=0.1.6-alpha.2 <0.3.0-0'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.2-rc.1'
+      '@deepseek-ai/dsh-client-ui-plugin-manager': '>=0.2.2-rc.1'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.2-rc.1'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.2-rc.1'
+      '@deepseek-ai/dsh-host-webserver': '>=0.2.2-rc.1'
       '@openviking/dsh-memory-plugin': '>=0.5.29'
-      react: 18.3.1
+      react: ^18.3.1 || ^19.3.1
     peerDependenciesMeta:
       '@openviking/dsh-memory-plugin':
         optional: true
@@ -150,6 +155,8 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
+  acorn@8.19.0: {}
+
   cosmokit@1.8.1: {}
 
   dsh-ego-browser@0.8.6:
@@ -159,7 +166,9 @@ snapshots:
 
   dsh-openviking-enhance@0.3.0: {}
 
-  dsh-openviking-manager@0.6.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin):
+  dsh-openviking-manager@0.9.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin):
+    dependencies:
+      acorn: 8.19.0
     optionalDependencies:
       '@openviking/dsh-memory-plugin': link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
 
