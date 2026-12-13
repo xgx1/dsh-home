@@ -11,6 +11,11 @@ if (Test-Path $tokenFile) {
   $env:DSH_WEB_TOKEN = (Get-Content $tokenFile -Raw).Trim()
 }
 
+# Windows 专用覆盖层：共用 cordis.patch.toml 的默认模型是 Linux 本地的 auto-router(127.0.0.1:5099)，
+# 本机没有那个进程，用 profileswebcordis.patch.windows.toml 把 provider 换成本机可用的 ark。
+$patchFile = Join-Path $DshHome 'profiles\web\cordis.patch.windows.toml'
+$patchArgs = if (Test-Path $patchFile) { @('--patch', $patchFile) } else { @() }
+
 # 2026-12-01：Web 连挂 2 小时（看门狗每 5 分钟起一轮、每轮 1 秒就死），根因是
 # profiles\web\package.json 被写进了 UTF-8 BOM，app-boot 的 readProfileManifest 直接
 # JSON.parse 失败（"Unexpected token '\uFEFF'"）。BOM+CRLF 是 PowerShell 5.1
@@ -62,7 +67,7 @@ Set-Location (Join-Path $env:USERPROFILE 'Project\MyAI')
 if ($Service) {
   "=== {0} start dsh web ===" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') |
     Out-File -FilePath (Join-Path $DshHome 'dsh-web.log') -Append -Encoding utf8
-  & dsh web --no-open 2>&1 | Out-File -FilePath (Join-Path $DshHome 'dsh-web.log') -Append -Encoding utf8
+  & dsh web --no-open @patchArgs 2>&1 | Out-File -FilePath (Join-Path $DshHome 'dsh-web.log') -Append -Encoding utf8
 } else {
-  & dsh web --no-open
+  & dsh web --no-open @patchArgs
 }

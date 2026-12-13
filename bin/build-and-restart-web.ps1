@@ -127,8 +127,12 @@ if (-not $VerifyOnly) {
     W 'WARN 找不到 node 或 apps\cli\lib\bin.js，跳过 profile 预检'
     $warn++
   } else {
-    W ("preflight: dsh --profile {0} --dump-config" -f $Profile)
-    $dumpText = (& $node $cli --profile $Profile --dump-config 2>&1 | Out-String)
+    # Windows 专用覆盖层要一起带上，否则预检看的是 Linux 那条 auto-router 路由
+    $patchFile = Join-Path $dshHome 'profiles\web\cordis.patch.windows.toml'
+    $patchArgs = @()
+    if (Test-Path $patchFile) { $patchArgs = @('--patch', $patchFile) }
+    W ("preflight: dsh --profile {0} --patch {1} --dump-config" -f $Profile, $(if ($patchArgs.Count) { $patchFile } else { '(none)' }))
+    $dumpText = (& $node $cli --profile $Profile @patchArgs --dump-config 2>&1 | Out-String)
     $dumpCode = $LASTEXITCODE
 
     # 2a 解析不到的 bundle（整包会被静默跳过）
