@@ -8,8 +8,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const roots = [process.env.DSH_TURSO_ROOT, '/home/sx/projects/MyAI/deepseek-harness',
-  '/home/sx/projects/MyAI/deepseek-harness-dev'].filter(Boolean)
+const roots = [process.env.DSH_TURSO_ROOT, '/home/sx/projects/MyAI/deepseek-harness'].filter(Boolean)
 let mod
 for (const root of roots) {
   try {

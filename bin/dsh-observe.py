@@ -231,7 +231,7 @@ def active_sessions(max_age=300):
     """
     now = now_ts()
     found = []
-    for label, home_dir in (('prod', DSH), ('dev', os.path.join(os.path.expanduser('~'), '.dsh-dev'))):
+    for label, home_dir in (('prod', DSH),):
         db = os.path.join(home_dir, 'sessions.db')
         if not os.path.exists(db):
             continue

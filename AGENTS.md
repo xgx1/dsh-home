@@ -6,11 +6,7 @@
 
 - **改动默认提交并推送**：`~/.dsh`、`dsh-extensions` 与其 submodule 提交后直接推 origin（submodule 先推，再推上级），不必每次再问。（2026-10-17 用户指示）submodule 改动在各自目录里提交，上层只保存指针。
 - **`~/.dsh` 本身是 git 仓库**（`main` → `xgx1/dsh-home`，公开），只跟踪配置层：`AGENTS.md`、`settings.yaml`、`.agent-presets/`、`profiles/*/` 的 composition 与 lock、启动脚本。**密钥（`.credentials.yaml`/`.env`）与运行时数据（`sessions/`、`storages/`、根 `skills/` 软链）永不入库**——新增跟踪内容前先读 `~/.dsh/README.md` 的排除清单与「只锚根目录」陷阱。
-- **`~/.dsh`（main）与 `~/.dsh-dev`（dev，同一仓库的另一个 worktree / orphan 分支）是两个要一起维护的配置层，git 无法 merge 无关历史——同步靠搬文件，不靠 git merge**。（2026-11-15 用户指示：这两个也要提交、合并同步，更新 MyAI 时要一起做）改任一边的配置层都要走完这四步：
-  1. **提交**：两边各自 `git commit`（`~/.dsh` → main，`~/.dsh-dev` → dev），各自 push origin。
-  2. **搬到 dev**：把生产的 `profiles/web/{cordis.toml,cordis.patch.toml,package.json,nub.lock,.npmrc}` 与 home 级 `cordis.patch.toml` 拷到 `~/.dsh-dev` 同名路径（**两边现在都是 TOML**；`profiles/headless/` 已于 2026-12-04 删除，别再拷它）。然后用 `sed -i 's#MyAI/deepseek-harness/#MyAI/deepseek-harness-dev/#g'` 把 `link:` 全部改成 `deepseek-harness-dev/`。（历史：2026-11-16 之前生产是 YAML、dev 用 TOML 需要 `scripts/convert-compositions-to-toml.ts` 转换；生产已迁到 TOML 后这个转换步骤不再需要。）
-  3. **装依赖 + 重启验证**：在 `~/.dsh-dev/profiles/web` 里 `nub install --prefer-offline`，`systemctl --user restart dsh-web-dev.service`，刷新 3081 确认能起、能建会话。**仓库改用 nub（hoisted 布局）后，`~/.dsh/profiles/node_modules` 共享层里指向 `deepseek-harness/apps/cli/node_modules/...` 的软链会全部失效**（启动时表现为 `X did not activate` / `ERR_MODULE_NOT_FOUND`）——用 `find ~/.dsh/profiles/node_modules -xtype l` 列出，改指到 `deepseek-harness/node_modules/@deepseek-ai/<name>`（第三方包指到 `deepseek-harness/node_modules/<name>`）即可。**`~/.dsh-desktop` 没有自己的 `profiles/node_modules` 共享层**，缺哪个包就在 `~/.dsh-desktop/profiles/node_modules/@deepseek-ai/` 下手补一条软链（hooks 就是这么补的）。
-  4. **提交 dev**：`~/.dsh-dev` 里再 `git commit` + push。判断是否落后：orphan 分支没有共同祖先，`rev-list` 计数无意义——直接比内容：`git -C ~/.dsh diff --stat main dev -- profiles/ cordis.patch.toml`，剩下的差异应只有 `link:` 里的 `-dev/` 那几行与 dev 独有的 `dsh-web-dev-launch.sh`。
+- **只有一个 DSH home：`~/.dsh`（`main` → `xgx1/dsh-home`）**。（2026-12-13 用户指示：分支太杂，收敛成一条线）曾并存的 `~/.dsh-dev`（dev 分支）、`~/.dsh-desktop`（desktop 分支）连同 `dsh-web-dev` / `dsh-web-desktop` 两个实例、`deepseek-harness-dev` / `dsh-extensions-dev` 检出与它们的分支（含全部 `bak/*`）已删除，远端只剩 `main`（`windows` 分支仍留给 Windows 机器）。要隔离开发就临时 `git worktree add` 一个、用完删掉，别再建常驻的第二个 home。**`~/.dsh/profiles/node_modules` 共享层里指向 `deepseek-harness/apps/cli/node_modules/...` 的软链在改用 nub（hoisted 布局）后会失效**（表现为 `X did not activate` / `ERR_MODULE_NOT_FOUND`），用 `find ~/.dsh/profiles/node_modules -xtype l` 列出，改指到 `deepseek-harness/node_modules/@deepseek-ai/<name>`（第三方包指到 `deepseek-harness/node_modules/<name>`）。
 
 ## 模型报错与交接
 
@@ -51,7 +47,7 @@
 
 ## 会话监察（dsh-guard）
 
-本机同时跑多个会话（GUI 里开着的、后台 teammate）。`~/.dsh/bin/dsh-guard.py` 每分钟由 `dsh-guard.timer` 扫 `~/.dsh/sessions/*`、`~/.dsh-dev/sessions/*` 的新 tool call 与主机状态，命中就追加 `~/.dsh/guard/findings.jsonl` 并给桌面发 critical 通知；**只读**：不写会话、不杀进程、不改别人的东西。
+本机同时跑多个会话（GUI 里开着的、后台 teammate）。`~/.dsh/bin/dsh-guard.py` 每分钟由 `dsh-guard.timer` 扫 `~/.dsh/sessions/*` 的新 tool call 与主机状态，命中就追加 `~/.dsh/guard/findings.jsonl` 并给桌面发 critical 通知；**只读**：不写会话、不杀进程、不改别人的东西。
 
 - 规则表就是脚本里的 `RULES` 与 `prod_repo_actions()`（改规则改那里，别在别处拷贝）：生产检出里的 git 写与构建/测试（**编辑文件与 `nub install` 自 2026-12-04 起放行，不再报**）、重启/停 `dsh-web`/`niri`/`waybar`、`pkill -f`、`kill -9 -1`、`pacman` 动 niri、`hyprctl`、往 `~/.dsh/skills` 写实体文件、碰 `.credentials.yaml`；主机侧盯 `dsh-web`/`niri` 的 MainPID、waybar 实例数、niri socket 数、niri 包与 `/usr/bin/niri` 是否回来。
 - 读法：`dsh-guard.py status | report -m <分钟> | since -m <分钟>`，或 `journalctl --user -u dsh-guard -f`。命中 ≠ 违规，按 severity 人判；用户批准的动作也会被记录（带 session id），别当成别人的错。
@@ -71,7 +67,7 @@
 每个工具会话一个嵌套 niri 桌面（生产合成器的 Wayland 客户端，走真 GPU）；钩子把每条 bash 命令的 `WAYLAND_DISPLAY`/`DISPLAY`/`NIRI_SOCKET` 指过去，**GUI 默认就在这里起**（含 UE/Unity），桌面窗口停在生产 `ue` 工作区、不抢人的焦点。
 
 - **例外，优先级最高：用户说「打开程序」「我来验收」「我自己看/自己点」时，一律开在生产桌面并聚焦**（2026-12-06 用户明确指示：他要的是打开到他的桌面上，不是 agent 桌面）。做法：`env -u AGENT_DESKTOP WAYLAND_DISPLAY=$PROD_WAYLAND_DISPLAY DISPLAY=$PROD_DISPLAY NIRI_SOCKET=$PROD_NIRI_SOCKET setsid nohup <命令> >日志 2>&1 &`，起来后 `prod-niri msg action move-window-to-workspace --window-id N --focus false ue` → `fullscreen-window --id N` → `focus-window --id N`，把窗口摆到用户眼前。agent 桌面只留给不需要人看的跑图/自动化/批处理。
-- 机制：`~/.config/systemd/user/dsh-web{,-dev}.service.d/agent-desktop.conf` 设 `BASH_ENV=~/.dsh/bin/agent-shell-env.sh`；按工作区 key（根目录 md5 前 8 位，`ws-xxxxxxxx`）找或拉起桌面，连续 30 分钟无命令也无窗口就自动收。
+- 机制：`~/.config/systemd/user/dsh-web.service.d/agent-desktop.conf` 设 `BASH_ENV=~/.dsh/bin/agent-shell-env.sh`；按工作区 key（根目录 md5 前 8 位，`ws-xxxxxxxx`）找或拉起桌面，连续 30 分钟无命令也无窗口就自动收。
 - 管理：`agent-desktop.py list | up [--key K] | down [--key K|--all] | env | run -- <命令> | prune`。人的桌面用 `prod-niri` / `prod-xdo` / `prod-grim` 或 `PROD_*` 变量；`niri msg` 不带前缀 = 自己的桌面。systemd 单元与 niri `spawn-at-startup` 拉的程序仍在生产桌面。
 - **接管输入只走 agent 座位**：`scoped-target <生产窗口 id>` 钉住，再 `agent-seat-probe agent-0 click|text|keys ...`（坐标是钉住表面的千分数；中文自动 `wl-copy` + `ctrl+v`）。**别用 `wtype`**：它按注册表顺序绑最后一个 seat，哪天绑到 `seat0` 就打进人的窗口。
 - 需要物理 GPU 会话（VR/OpenXR 预览、独占全屏、GPU 基准）才回生产桌面：`AGENT_DESKTOP=0 <命令>`，`^UnrealEditor$` 窗口会被投到 `ue`（`Mod+U`）；其他 GPU 程序自己搬：`prod-niri msg action move-window-to-workspace --window-id N --focus false ue`。
@@ -82,14 +78,14 @@
 
 - **重启 web 实例不再询问用户**（2026-12-11 用户指示：以后自动重启即可）。改完配置/插件就直接
   `~/.dsh/bin/dsh-all-restart.sh [unit]` 重启并验证生效，不再停车等授权；仍然要先问的只有 `niri.service`
-  （等于重启整个桌面会话）和 `dsh-db-maintain.sh` 真跑（会停三个实例并删旧会话）。
+  （等于重启整个桌面会话）和 `dsh-db-maintain.sh` 真跑（会停实例并删旧会话）。
 - **改完插件/配置就自己重启并自测，别问**（2026-12-12 用户指示）：重启完在 GUI 里开一个**空白模式**会话跑一次实测（`run_rust` 一条 ops 建/改/删/跑），拿 `~/.dsh/sessions.db` 的 `request/header` 与 `system/message` 核对模型实际看到的东西，再回报。重启会断当前会话，用 `systemd-run --user --on-active=25s` 延时触发，回复先发出去。
-- **重启三个 web 实例用 `~/.dsh/bin/dsh-all-restart.sh`**（`dsh-web` + `dsh-web-dev` + `dsh-web-desktop`，可传 unit 名只重启其一）。
+- **重启 web 实例用 `~/.dsh/bin/dsh-all-restart.sh`**（默认 `dsh-web`，可传 unit 名）。
   它会把自己再入到 `systemd-run --user` 的独立 unit 里再动手，跑完写 `~/.dsh/logs/dsh-all-restart.log`（端口就绪、`is-active`、`did not activate` / `timed out waiting for` 计数、zvec 是否 ready）。
   **不要再用「写 `/tmp/dsh-all-restart.sh` + `setsid nohup`」那套**：`setsid` 只换进程组、换不掉 cgroup，脚本仍在会话的 transient scope 里，自己的 `systemctl --user restart` 会把它一起回收 —— 2026-12-11 13:55 就是这么演的：日志只剩 `rsync paused`/`rsync resumed`，用户端表现为「dsh 全崩」。
-- **会话库体检/回收：`~/.dsh/bin/dsh-db-maintain.sh --dry-run`** 先出统计（只读、不停服务），确认后直接跑（真跑会停三个实例 → 按 `--keep-days`（默认 30）删旧会话 → `VACUUM` → 把 `session-search.db` 轮换成 `.bak-<ts>` 让 FTS 按现存会话重建 → 重新拉起）。
+- **会话库体检/回收：`~/.dsh/bin/dsh-db-maintain.sh --dry-run`** 先出统计（只读、不停服务），确认后直接跑（真跑会停实例 → 按 `--keep-days`（默认 30）删旧会话 → `VACUUM` → 把 `session-search.db` 轮换成 `.bak-<ts>` 让 FTS 按现存会话重建 → 重新拉起）。
   2026-12-11 体检：`~/.dsh/sessions.db` 5.4G / 1927 会话 / 172 万 events，`freelist_count=0`（纯 VACUUM 一点不回收，必须先删）；保留 30 天可回收约 1.5G。
-- **zvec-grep 冷启动**：三个启动脚本都会 `source ~/.dsh/bin/zvec-warm.sh && dsh_warm_zvec`，在 MCP 客户端起来前用 `zg --server on`（幂等）串行预热共享 daemon（`flock` 排队、失败不阻塞启动）。
+- **zvec-grep 冷启动**：启动脚本会 `source ~/.dsh/bin/zvec-warm.sh && dsh_warm_zvec`，在 MCP 客户端起来前用 `zg --server on`（幂等）预热共享 daemon（`flock` 排队、失败不阻塞启动）。
   原因：2026-12-11 会话冷启动时三实例同时抢 daemon，机器刚起来时超过 zg 自带的约 20s 预算，连打 5 次 `Error: timed out waiting for zvec-grep server to start`，语义检索/托管 rg 约 80s 不可用。手动体检：`zg --server status --check-ready`。
 
 ## 磁盘回收（附件孤儿 / tmp / 残留模型，2026-12-11）

@@ -27,7 +27,7 @@ HOME = os.path.expanduser('~')
 ROOT = os.path.join(HOME, '.dsh', 'guard')
 STATE = os.path.join(ROOT, 'state.json')
 FINDINGS = os.path.join(ROOT, 'findings.jsonl')
-HOMES = [os.path.join(HOME, '.dsh'), os.path.join(HOME, '.dsh-dev')]
+HOMES = [os.path.join(HOME, '.dsh')]
 SESSIONS_DB = os.path.join(HOME, '.dsh', 'bin', 'dsh-sessions-db.mjs')
 PROD_DSH = os.path.join(HOME, 'projects', 'MyAI', 'deepseek-harness')
 BT = chr(96)
@@ -87,7 +87,7 @@ def extract(call_name, args_raw):
 
 def store_homes():
     """(short label, DSH home) pairs that may hold a Session store."""
-    return [('prod', os.path.join(HOME, '.dsh')), ('dev', os.path.join(HOME, '.dsh-dev'))]
+    return [('prod', os.path.join(HOME, '.dsh'))]
 
 
 def db_rows(args):
@@ -209,7 +209,7 @@ def save_state(state):
 
 def host_snapshot():
     snap = {}
-    for unit in ('dsh-web.service', 'dsh-web-dev.service', 'niri.service', 'waybar.service'):
+    for unit in ('dsh-web.service', 'niri.service', 'waybar.service'):
         try:
             out = subprocess.run(['systemctl', '--user', 'show', unit, '-p', 'ActiveState',
                                   '-p', 'MainPID', '-p', 'ActiveEnterTimestamp'],

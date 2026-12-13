@@ -1,6 +1,6 @@
 # ~/.dsh/bin/agent-shell-env.sh —— 让 agent 会话里的 GUI 默认落到它自己的嵌套桌面。
 #
-# 怎么生效：给 dsh-web.service / dsh-web-dev.service 加一行
+# 怎么生效：给 dsh-web.service 加一行
 #   Environment=BASH_ENV=%h/.dsh/bin/agent-shell-env.sh
 # 于是每条 bash 工具命令（非交互 bash）启动时都会 source 这里。
 #
