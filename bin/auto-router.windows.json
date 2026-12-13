@@ -1,5 +1,5 @@
 {
-  "_comment": "Windows 侧 auto-router 配置：由 bin/auto-router-launch.ps1 以 AUTO_ROUTER_CONFIG 指向。与 bin/auto-router.json（Linux 侧）分开，因为 path 与可用上游不同：本机 .credentials.yaml 里 opencode-go* 的 key 不存在、OPEN_DESIGN_GO_API_KEY 额度耗尽（2026-12-13 实测 402 coding_plan_exhausted，reset 2026-12-15），能打的只有 ark（Agent Plan，实测 200）。",
+  "_comment": "Windows 侧 auto-router 配置（bin/auto-router-launch.ps1 以 AUTO_ROUTER_CONFIG 指向）。池子与 bin/auto-router.json（Linux）一致：ocgo（OpenCode Go）+ odgo（OpenDesign Go）。差别只在凭据名与账号数：本机 refs 里是 OPENCODE_API_KEY（=ocgo，2026-12-13 实测 200）与 OPEN_DESIGN_GO_API_KEY（2026-12-13 实测 402 coding_plan_exhausted，2026-12-15 重置），没有 OPENCODE_GO_API_KEY_2/_3 与 OPEN_DESIGN_GO_API_KEY_2，所以各放 1 个成员。ark 池排在最后只作兜底。",
   "host": "127.0.0.1",
   "port": 5099,
   "credentials": "C:/Users/Admin/.dsh/.credentials.yaml",
@@ -7,8 +7,36 @@
   "probeIntervalMs": 3600000,
   "probe": true,
   "pools": {
+    "ocgo": {
+      "label": "OpenCode Go（本机 1 key）",
+      "maxConcurrent": 8,
+      "members": [
+        {
+          "id": "ocgo-1",
+          "label": "opencode-go",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_API_KEY",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 8
+        }
+      ]
+    },
+    "odgo": {
+      "label": "OpenDesign Go（本机 1 订阅）",
+      "maxConcurrent": 1,
+      "members": [
+        {
+          "id": "odgo-1",
+          "label": "open-design-go",
+          "baseURL": "https://amr-link.open-design.ai/v1",
+          "keyRef": "OPEN_DESIGN_GO_API_KEY",
+          "model": "deepseek-v4.1-flash-eco",
+          "maxConcurrent": 1
+        }
+      ]
+    },
     "ark": {
-      "label": "Ark Agent Plan（本机）",
+      "label": "Ark Agent Plan（兜底）",
       "maxConcurrent": 8,
       "members": [
         {
@@ -27,6 +55,8 @@
       "id": "auto",
       "name": "Auto（池内自动选号）",
       "pools": [
+        "ocgo",
+        "odgo",
         "ark"
       ],
       "contextWindow": 1000000,
@@ -34,8 +64,10 @@
     },
     {
       "id": "auto-bg",
-      "name": "Auto-BG（后台低并发）",
+      "name": "Auto-BG（后台低并发：ocgo 优先，回落 odgo/ark）",
       "pools": [
+        "ocgo",
+        "odgo",
         "ark"
       ],
       "priority": true,
