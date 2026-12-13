@@ -17,6 +17,9 @@ importers:
       '@deepseek-ai/dsh-experimental-computer-use-cua-driver-native':
         specifier: link:../../../projects/MyAI/deepseek-harness/packages/experimental/computer-use-cua-driver-native
         version: link:../../../projects/MyAI/deepseek-harness/packages/experimental/computer-use-cua-driver-native
+      '@deepseek-ai/dsh-hooks-claude-code':
+        specifier: link:../../../projects/MyAI/deepseek-harness/packages/experimental/hooks-claude-code
+        version: link:../../../projects/MyAI/deepseek-harness/packages/experimental/hooks-claude-code
       '@deepseek-ai/dsh-session-persistence-turso':
         specifier: link:../../../projects/MyAI/deepseek-harness/packages/session/session-persistence-turso
         version: link:../../../projects/MyAI/deepseek-harness/packages/session/session-persistence-turso

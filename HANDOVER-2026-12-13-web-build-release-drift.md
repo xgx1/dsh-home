@@ -122,12 +122,9 @@ WARN 预检: provider 需要 AUTO_ROUTER_KEY，但 .credentials.yaml 与进程�
 
 后两条是关键：重启后唯一的 llm provider 是 `auto-router`（`http://127.0.0.1:5099`，Linux 侧的
 `dsh-auto-router.service` 才起它），Windows 上 5099 没人听 → 页面能开、一发消息就连接失败。
-**所以现在 3080 上那个能用的进程（11:43 从迁移前的 YAML 配置启动）先别换；**
-改法二选一（需人拍板）：① 在 TOML 里补回 Windows 自己用的 provider（`ark`）并把
-`agent-default-model` 指回 `ark / deepseek-v4.1-flash-economy / reasoningEffort = "max"`；
-② 在 Windows 上真跑起 auto-router（需要 `AUTO_ROUTER_KEY` 与号池配置）。
-附带：`profiles/web/package.json` 新挂的 `dsh-key-pool` / `dsh-auto-continue` 在本机
-`~/projects/MyAI/dsh-extensions/plugins/` 下不存在（`dump-config` 报“整包被跳过”）。
+**已解决（见第 6 节）：本机现在自己跑 auto-router**，Windows 专用覆盖层
+`cordis.patch.windows.toml` 已删除，两台机器共用 `cordis.patch.toml` 的同一条路线。
+预检现在会在 5099 没监听时主动拉起计划任务 `dsh-auto-router`，拉不起来才 FAIL。
 
 ## 5. 铁律（新增）
 
@@ -139,13 +136,70 @@ require("react/jsx-runtime") missed the module table」的样子挂掉，看着�
 重启前跑预检：**“能开页面”也不等于“能干活”，provider 端口/键缺一个，就是一发消息就失败。**
 （2026-12-11 的“重启不再询问”规则不变：预检过了就直接重启，不必再问。）
 
-## 6. 本轮遗留（与本故障无关，未动）
+## 6. 部署：Windows 侧 auto-router（:5099）
 
-- 宿主侧 `dsh: warning: 2 entries did not activate`：
-  - `worktree (@deepseek-ai/dsh-experimental-worktree): pending (waiting for service: sandbox)`
-  - `cua-windows (@deepseek-ai/dsh-cua-windows): computer use provider "cua-driver-native" is already registered`
-    （`dsh-cua` 与 `dsh-cua-windows` 重复注册同一 provider，属插件组合问题，需要人拍板留哪一个）
-- 迁移前的 `profiles/web/cordis.patch.yml`（含 11:16 那次未提交的 `ark / deepseek-v4.1-flash-economy /
-  reasoningEffort: max` 默认模型改动）已随 “单线 main” 切检出消失（未提交内容无法从 git 找回）；
-  要恢复就按第 4 节 ① 改 TOML。
+`profiles/web/cordis.patch.toml` 里 `llm-pi-ai` 默认 provider 是 `auto-router`
+（`http://127.0.0.1:5099/v1`，模型 `auto` / `auto-bg`），Linux 侧由 systemd 单元
+`dsh-auto-router.service` 持有；Windows 侧没有这个单元，于是 GUI 的「API 池」页面报
+`连不上 auto-router（127.0.0.1:5099）：Failed to fetch`，默认模型也发不出话。
+**现在本机自己跑这个路由**，两台机器共用同一条路线，不再用 Windows 专用 patch 覆盖层。
+
+| 文件 | 作用 |
+|---|---|
+| `bin/auto-router.windows.json` | 本机配置：`credentials` 指本机 `.credentials.yaml`；池里只放实测可用的 `ark`（`ARK_API_KEY`） |
+| `bin/auto-router-launch.ps1` | 启动器（`AUTO_ROUTER_CONFIG` 指向上面那份；`-Service` 写 `logs/auto-router.log`；5099 已在听就退，看门狗重入是幂等的） |
+| `deploy/windows/dsh-auto-router-task.xml` | 计划任务定义：登录触发首启 + 独立 5 分钟 TimeTrigger 看门狗（与 dsh-web 同构） |
+| `deploy/windows/install-dsh-auto-router-task.ps1` | 装/修任务并验收 5099 监听 + `/healthz` |
+
+为什么池里只有 ark：本机 `.credentials.yaml` 里没有 `OPENCODE_GO_API_KEY(_2/_3)`；
+`OPENCODE_API_KEY` 打 opencode 网关回 403；`OPEN_DESIGN_GO_API_KEY` 回 402
+（`coding_plan_exhausted`，`reset_at` 2026-12-15）；只有 `ARK_API_KEY` 实测 200。
+路由器只做转发：请求里的 `model` 会被换成成员自己的模型、`authorization` 换成池内 key，
+所以 DSH 侧 `apiKeyEnv = "AUTO_ROUTER_KEY"` 只要是**非空占位值**就行
+（已在本机 `.credentials.yaml` 的 `refs:` 里加 `AUTO_ROUTER_KEY: local-auto-router`）。
+
+验收（都是实测过的）：
+
+```
+powershell -File %USERPROFILE%\.dsh\deploy\windows\install-dsh-auto-router-task.ps1
+  → OK 5099 pid=18884 task=Running next=… / OK /healthz 200 …pools[ark]…
+POST /v1/chat/completions {model:"auto"}      → 200，内容正常
+GET  /v1/models                               → auto / auto-bg
+GET  /status                                  → ark-1 served 随 DSH 会话增长
+```
+
+`bin/build-and-restart-web.ps1` 的预检现在把 5099 纳入回归：没监听就**自动**
+`Start-ScheduledTask dsh-auto-router` 再等它就绪，起不来才 FAIL。
+
+## 7. 迁移的连带修复（单线 main 切检出留下的坑）
+
+切到 main 后 `~/projects/MyAI/dsh-extensions` 与插件依赖层被清了一遍，现场症状是
+「新建会话失败」——不是配置问题，是**模块根本 import 不进来**：
+
+1. **插件 `node_modules/@deepseek-ai/*` 全是悬空软链**（29 个全部指向已删除的
+   `deepseek-harness-dev`）→ `dsh-task-manager/tools` 报 `Cannot find package '@deepseek-ai/dsh-tools'`，
+   预设 `all` 的 `task-manager-general-tools` 因此 `never started` → `agent-preset/invalid` → 新建会话必失败。
+   修：按 `readlink` 把 `deepseek-harness-dev` 改指 `deepseek-harness`；并在 `dsh-extensions/node_modules/@deepseek-ai/`
+   把 harness 的 59 个包软链一份（hoisted 解析路径，一次修好所有插件）。
+2. **`vendor/dsh-blender-plugin` 没有 `lib/`**（切检出丢了构建产物，`lib/` 不入库）→ 预设里
+   `blender (@dsh-external/dsh-blender-plugin): never started`。修：`nub install` 后 `nub run build`
+   （runtime → host → client 三步，client 出 `lib/client.js`）。
+3. **`plugins/dsh-auto-continue` 没有 `lib/`**，且 `node_modules` 是空的。修：`nub install` + `nub run build`
+   （tsdown + `cargo build --release`）。
+4. **`@deepseek-ai/dsh-hooks-claude-code` 从 main 的 profile 依赖里掉了**（home 层 `~/.dsh/cordis.patch.toml`
+   还挂着这一行）→ 宿主启动 `failed to import`。修：`profiles/web/package.json` 补回 `link:` 依赖 + `nub install`。
+
+修完最后一轮（12:06:32）宿主审计是**干净的**：零 `did not activate`、零 `pending`。
+端到端验收（真实 Chrome，不是看页面）：新建会话 → 发「1+1 等于几」→ 9 秒回「1+1=2」，
+界面模型 chip `Auto Max`，console/网络零错误，`/status` 里 `ark-1 served` 同步增长。
+
+## 8. 仍未处理
+
+- `cua-windows (@deepseek-ai/dsh-cua-windows): computer use provider "cua-driver-native" is already registered`
+  （`dsh-cua` 与 `dsh-cua-windows` 重复注册同一 provider，属插件组合问题，需要人拍板留哪一个；
+  它不再是 `did not activate`，因为已经在别的轮次里各自 `_reload` 过）
+- `worktree (@deepseek-ai/dsh-experimental-worktree): pending (waiting for service: sandbox)`
+- 「API 池」页面失败提示里的 `检查 systemctl --user status dsh-auto-router` 是 Linux 文案
+  （文本在 `dsh-key-pool` 的 `lib/client.js` 里，包里没有 `src/`，改它要重打包插件）
+
 

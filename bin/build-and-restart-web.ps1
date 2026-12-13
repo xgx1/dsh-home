@@ -127,12 +127,9 @@ if (-not $VerifyOnly) {
     W 'WARN 找不到 node 或 apps\cli\lib\bin.js，跳过 profile 预检'
     $warn++
   } else {
-    # Windows 专用覆盖层要一起带上，否则预检看的是 Linux 那条 auto-router 路由
-    $patchFile = Join-Path $dshHome 'profiles\web\cordis.patch.windows.toml'
-    $patchArgs = @()
-    if (Test-Path $patchFile) { $patchArgs = @('--patch', $patchFile) }
-    W ("preflight: dsh --profile {0} --patch {1} --dump-config" -f $Profile, $(if ($patchArgs.Count) { $patchFile } else { '(none)' }))
-    $dumpText = (& $node $cli --profile $Profile @patchArgs --dump-config 2>&1 | Out-String)
+    # Windows 覆盖层已删除（本机自跑 auto-router），预检与宿主看的是同一份 profile
+    W ("preflight: dsh --profile {0} --dump-config" -f $Profile)
+    $dumpText = (& $node $cli --profile $Profile --dump-config 2>&1 | Out-String)
     $dumpCode = $LASTEXITCODE
 
     # 2a 解析不到的 bundle（整包会被静默跳过）
@@ -162,6 +159,15 @@ if (-not $VerifyOnly) {
     }
     foreach ($p in ($localPorts | Sort-Object -Unique)) {
       if (Test-PortListening $p) { W ("preflight: 本地 provider 端口 {0} 有监听" -f $p) }
+      elseif ($p -eq 5099 -and (Get-ScheduledTask -TaskName 'dsh-auto-router' -ErrorAction SilentlyContinue)) {
+        # auto-router 是 dsh 默认 provider 的本机路由：计划任务在就直接拉起来，不用人工救
+        W 'preflight: 5099 无人监听，拉起计划任务 dsh-auto-router'
+        Start-ScheduledTask -TaskName 'dsh-auto-router' -ErrorAction SilentlyContinue
+        $up = $false
+        for ($i = 0; $i -lt 15; $i++) { Start-Sleep -Seconds 2; if (Test-PortListening 5099) { $up = $true; break } }
+        if ($up) { W 'preflight: 5099 已就绪（auto-router 拉起成功）' }
+        else { W 'FAIL 预检: dsh-auto-router 任务拉不起来（看 ~/.dsh/logs/auto-router.log）'; $fail++ }
+      }
       else { W ("FAIL 预检: provider baseURL 指向 127.0.0.1:{0} 但没有进程监听 → 重启后所有模型请求都会失败" -f $p); $fail++ }
     }
 

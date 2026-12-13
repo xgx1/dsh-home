@@ -79,6 +79,12 @@
 - **重启 web 实例不再询问用户**（2026-12-11 用户指示：以后自动重启即可）。改完配置/插件就直接
   `~/.dsh/bin/dsh-all-restart.sh [unit]` 重启并验证生效，不再停车等授权；仍然要先问的只有 `niri.service`
   （等于重启整个桌面会话）和 `dsh-db-maintain.sh` 真跑（会停实例并删旧会话）。
+- **Windows：本机服务有两个计划任务**（都是“登录自启 + 5 分钟独立 TimeTrigger 看门狗”，启动器都是幂等的）：
+  `dsh-web`（3080，`dsh-web-launch.ps1`）与 **`dsh-auto-router`（5099，`bin/auto-router-launch.ps1`）**。
+  后者是 DSH 默认 provider `auto-router` 的本机路由（`llm-pi-ai` → `http://127.0.0.1:5099/v1`，模型 `auto/auto-bg`，
+  池内是本机的 `ark` key）；它没跑起来时，GUI 里的表现是「API 池」页报连接失败、发消息发不出去。
+  重装/修复：`deploy\windows\install-dsh-auto-router-task.ps1`；体检：`curl http://127.0.0.1:5099/status`；
+  日志：`~/.dsh/logs/auto-router.log`。配置分两份（`bin/auto-router.json` 是 Linux、`bin/auto-router.windows.json` 是本机）。
 - **Windows：重建 harness 之后必须重启 dsh-web，而且判据是「宿主代次 == 磁盘产物」**（2026-12-13 事故）。
   用 `~/.dsh/bin/build-and-restart-web.ps1`（构建 → 预检 → 重启 → 校验）；只改配置层用 `-SkipBuild`，
   只想先看新配置能不能上用 `-NoRestart`，只查在跑的宿主用 `-VerifyOnly`。**不要 `nub run build` 完事**：

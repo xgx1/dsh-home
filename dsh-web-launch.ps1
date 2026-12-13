@@ -11,10 +11,12 @@ if (Test-Path $tokenFile) {
   $env:DSH_WEB_TOKEN = (Get-Content $tokenFile -Raw).Trim()
 }
 
-# Windows 专用覆盖层：共用 cordis.patch.toml 的默认模型是 Linux 本地的 auto-router(127.0.0.1:5099)，
-# 本机没有那个进程，用 profileswebcordis.patch.windows.toml 把 provider 换成本机可用的 ark。
-$patchFile = Join-Path $DshHome 'profiles\web\cordis.patch.windows.toml'
-$patchArgs = if (Test-Path $patchFile) { @('--patch', $patchFile) } else { @() }
+# 默认模型/provider 不再用 Windows 专用覆盖层：2026-12-13 11:56 的 `cordis.patch.windows.toml`
+# （把默认模型从 auto-router 换成云端 ark）已删除——本机现在自己跑 auto-router
+# （`bin/auto-router-launch.ps1` + 计划任务 `dsh-auto-router`，池里是 ark 的 key），
+# 两台机器共用 `profiles/web/cordis.patch.toml` 里的同一条路线，不再发散。
+# 留个教训：`--patch` 是 **dsh 启动器** 的选项，必须放在 app 参数（`--no-open`）**之前**；
+# `dsh web --no-open --patch X` 会被 web 子命令当成未知选项（2026-12-13 11:56 把实例起挂过一次）。
 
 # 2026-12-01：Web 连挂 2 小时（看门狗每 5 分钟起一轮、每轮 1 秒就死），根因是
 # profiles\web\package.json 被写进了 UTF-8 BOM，app-boot 的 readProfileManifest 直接
@@ -67,7 +69,7 @@ Set-Location (Join-Path $env:USERPROFILE 'Project\MyAI')
 if ($Service) {
   "=== {0} start dsh web ===" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') |
     Out-File -FilePath (Join-Path $DshHome 'dsh-web.log') -Append -Encoding utf8
-  & dsh web --no-open @patchArgs 2>&1 | Out-File -FilePath (Join-Path $DshHome 'dsh-web.log') -Append -Encoding utf8
+  & dsh web --no-open 2>&1 | Out-File -FilePath (Join-Path $DshHome 'dsh-web.log') -Append -Encoding utf8
 } else {
-  & dsh web --no-open @patchArgs
+  & dsh web --no-open
 }

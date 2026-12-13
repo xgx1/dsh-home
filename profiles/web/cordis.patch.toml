@@ -131,12 +131,15 @@ disabled = true
 # 2026-11-23 用户要求：所有预设都用 PTC。预设不自带执行器时用宿主层（最近的 scoped
 # executor）那一个，所以宿主层从 native 换成 PTC 即覆盖全部预设；自带执行器的 ptc 预设与
 # 基础模式（tool-presentation mode=ptc）不受影响。
+# 2026-12-13 修真：原写的 `tool-executor-native` / `tool-executor-ptc` 在 0.2.3-alpha.4 已
+# 改名为 `tool-registry-native` / `tool-registry-ptc`，旧 id 不报错、静默失效（`--dump-config`
+# 里是 `patch: entry ... not found`），意图等于丢了；这里换成现名。
 [[entry]]
-id = "tool-executor-native"
+id = "tool-registry-native"
 disabled = true
 
 [[entry]]
-id = "tool-executor-ptc"
+id = "tool-registry-ptc"
 disabled = false
 
 # approval：完全关闭审批 seam（disabled 后不加载，不再有 policy）
@@ -1133,13 +1136,9 @@ chromeArgs = "--load-extension=/usr/local/share/browser-themes/dracula --enable-
 # 不再生效的遗留文件。客户端 ui-agent-config 的 inject 含 remote.agentConfigs，
 # 宿主侧一停就必须连客户端一起停（否则该 fiber 永远 pending）；chip 与设置页总览
 # 随它一起消失。
-[[entry]]
-id = "agent-configs"
-disabled = true
-
-[[entry]]
-id = "ui-agent-config"
-disabled = true
+# 2026-12-13：这两行在 0.2.3-alpha.4 里已整体删除（职能转 agent-preset-registry），
+# 所以原来的 `disabled = true` patch 变成 `patch: entry ... not found` 的空补丁，
+# 已删掉——新树默认就是「全部技能 / MCP / 工具对每个工作区可见」，意图已由上游满足。
 
 # 2026-12-12 用户要求：Antigravity 只留 Opus 最高档（high）与 Neon 最高档（xhigh）。
 # allowedModels 是 dsh-agy-native 的 raw modelId 白名单；清空即恢复全部模型。

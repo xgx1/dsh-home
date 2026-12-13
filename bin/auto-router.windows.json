@@ -1,0 +1,46 @@
+{
+  "_comment": "Windows 侧 auto-router 配置：由 bin/auto-router-launch.ps1 以 AUTO_ROUTER_CONFIG 指向。与 bin/auto-router.json（Linux 侧）分开，因为 path 与可用上游不同：本机 .credentials.yaml 里 opencode-go* 的 key 不存在、OPEN_DESIGN_GO_API_KEY 额度耗尽（2026-12-13 实测 402 coding_plan_exhausted，reset 2026-12-15），能打的只有 ark（Agent Plan，实测 200）。",
+  "host": "127.0.0.1",
+  "port": 5099,
+  "credentials": "C:/Users/Admin/.dsh/.credentials.yaml",
+  "cooldownMs": 60000,
+  "probeIntervalMs": 3600000,
+  "probe": true,
+  "pools": {
+    "ark": {
+      "label": "Ark Agent Plan（本机）",
+      "maxConcurrent": 8,
+      "members": [
+        {
+          "id": "ark-1",
+          "label": "ark",
+          "baseURL": "https://ark.cn-beijing.volces.com/api/plan/v3",
+          "keyRef": "ARK_API_KEY",
+          "model": "deepseek-v4.1-flash-economy",
+          "maxConcurrent": 8
+        }
+      ]
+    }
+  },
+  "models": [
+    {
+      "id": "auto",
+      "name": "Auto（池内自动选号）",
+      "pools": [
+        "ark"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 384000
+    },
+    {
+      "id": "auto-bg",
+      "name": "Auto-BG（后台低并发）",
+      "pools": [
+        "ark"
+      ],
+      "priority": true,
+      "sticky": false,
+      "maxConcurrent": 3
+    }
+  ]
+}
