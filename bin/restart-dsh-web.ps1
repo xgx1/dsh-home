@@ -73,17 +73,22 @@ function Get-ListenPid([int]$port) {
 $oldPid = Get-ListenPid 3080
 W ("worker: old listener pid={0}" -f $(if ($oldPid -eq 0) { 'none' } else { $oldPid }))
 
-W 'worker: stop dsh-web'
-Stop-ScheduledTask -TaskName 'dsh-web' -ErrorAction SilentlyContinue
-for ($i = 0; $i -lt 10; $i++) {
+$taskWasRunning = ((Get-ScheduledTask -TaskName 'dsh-web' -ErrorAction SilentlyContinue).State -eq 'Running')
+W ('worker: stop dsh-web (taskWasRunning={0})' -f $taskWasRunning)
+if ($taskWasRunning) { Stop-ScheduledTask -TaskName 'dsh-web' -ErrorAction SilentlyContinue }
+$waitSec = if ($taskWasRunning) { 6 } else { 0 }
+for ($i = 0; $i -lt $waitSec; $i++) {
   Start-Sleep -Seconds 1
   if ($oldPid -eq 0) { break }
   if (-not (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) { break }
 }
 if ($oldPid -ne 0 -and (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) {
-  W ("worker: old pid {0} survived Stop-ScheduledTask; killing it" -f $oldPid)
-  Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue
-  Start-Sleep -Seconds 3
+  W ("worker: killing old dsh-web tree pid={0} via taskkill /F /T" -f $oldPid)
+  & taskkill.exe /F /T /PID $oldPid 2>&1 | Out-Null
+  if (Get-Process -Id $oldPid -ErrorAction SilentlyContinue) {
+    Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue
+  }
+  Start-Sleep -Seconds 2
 }
 
 if ($runBefore) {
