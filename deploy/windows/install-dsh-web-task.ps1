@@ -1,7 +1,7 @@
 #Requires -Version 5
 # 安装/修复 Windows 侧 dsh-web 计划任务（:3080 开机自启 + 5 分钟看门狗）。
 #
-# 用法：powershell -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\deploy\windows\install-dsh-web-task.ps1
+# 用法：pwsh -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\deploy\windows\install-dsh-web-task.ps1
 #
 # 为什么要这脚本：2026-11-24 发现原任务的 <Repetition> 挂在 LogonTrigger 上，Task Scheduler 直接
 # 不注册（"Repeat: Every: N/A" / NextRunTime 为空）。结果是 Stop-ScheduledTask 或进程崩溃之后

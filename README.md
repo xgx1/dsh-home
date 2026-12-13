@@ -169,7 +169,7 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
 1. `git clone` 到 `%USERPROFILE%\.dsh`，`git checkout main`。
 2. 放 `.credentials.yaml`（不在仓库里；格式见 `keys.example.yaml`）。
 3. `dsh plugin --profile web install`（`profiles/web` 的 `link:` 依赖需要 `dsh-extensions` 先 checkout）。
-4. 计划任务用仓库里的定义装：`powershell -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\deploy\windows\install-dsh-web-task.ps1`
+4. 计划任务用仓库里的定义装：`pwsh -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\deploy\windows\install-dsh-web-task.ps1`
    （任务定义 `deploy/windows/dsh-web-task.xml` 指向 `%USERPROFILE%\.dsh\dsh-web-launch.ps1`，日志落在同目录 `dsh-web.log`）。
 
 ### Windows 服务：计划任务 `dsh-web`（:3080）

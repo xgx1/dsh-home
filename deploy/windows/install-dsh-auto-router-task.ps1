@@ -1,7 +1,7 @@
 #Requires -Version 5
 # 安装/修复 Windows 侧 dsh-auto-router 计划任务（:5099 登录自启 + 5 分钟看门狗）。
 #
-# 用法：powershell -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\deploy\windows\install-dsh-auto-router-task.ps1
+# 用法：pwsh -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\deploy\windows\install-dsh-auto-router-task.ps1
 #
 # 为什么要有这个任务：DSH 的 llm-pi-ai 默认 provider 是 auto-router（127.0.0.1:5099）。
 # Linux 侧由 systemd 单元 dsh-auto-router.service 持有；Windows 侧没有，于是「API 池」

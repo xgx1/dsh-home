@@ -11,7 +11,7 @@
   凭据只从 ~/.dsh/.credentials.yaml 的 refs: 节按 keyRef 读，不落日志。
 
   用法：
-    手动前台：powershell -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\bin\auto-router-launch.ps1
+    手动前台：pwsh -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\bin\auto-router-launch.ps1
     计划任务：同一个脚本加 -Service（日志追加到 ~/.dsh/logs/auto-router.log，5 分钟看门狗重入是幂等的）
 #>
 param([switch]$Service)

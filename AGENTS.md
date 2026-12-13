@@ -85,6 +85,7 @@
   池内是本机的 `ark` key）；它没跑起来时，GUI 里的表现是「API 池」页报连接失败、发消息发不出去。
   重装/修复：`deploy\windows\install-dsh-auto-router-task.ps1`；体检：`curl http://127.0.0.1:5099/status`；
   日志：`~/.dsh/logs/auto-router.log`。配置分两份（`bin/auto-router.json` 是 Linux、`bin/auto-router.windows.json` 是本机）。
+- **Windows：脚本与计划任务一律 `pwsh.exe`（PowerShell 7，scoop 装的），别再写 `powershell.exe`**（2026-12-13 用户指示：彻底不用系统自带 5.1）。5.1 卸载不掉（`powershell.exe` 是 Windows 组件，删了系统更新和第三方安装器都会炸；本机也没有 PowerShell 2.0 可选功能可关），所以「彻底」只能做到「本机没有任何东西去调它」：两个计划任务的动作、`restart-dsh-web.ps1` / `build-and-restart-web.ps1` 的子进程入口都已是 `pwsh.exe`，Start 菜单两个 5.1 快捷方式已删（`PowerShell Core.lnk` 留着）。Win+R 里敲 `powershell` 仍会开 5.1 —— 除非把 `powershell.exe` 影子化，那会改坏第三方安装器，不做。
 - **Windows：重建 harness 之后必须重启 dsh-web，而且判据是「宿主代次 == 磁盘产物」**（2026-12-13 事故）。
   用 `~/.dsh/bin/build-and-restart-web.ps1`（构建 → 预检 → 重启 → 校验）；只改配置层用 `-SkipBuild`，
   只想先看新配置能不能上用 `-NoRestart`，只查在跑的宿主用 `-VerifyOnly`。**不要 `nub run build` 完事**：

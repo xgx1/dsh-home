@@ -20,7 +20,7 @@
 
   用法：
     # 构建 + 预检 + 重启 + 四项校验（默认）
-    powershell -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\bin\build-and-restart-web.ps1
+    pwsh -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\bin\build-and-restart-web.ps1
     # 只构建、不重启（看构建是否成功）
     ... -NoRestart
     # 只校验当前在跑的宿主（不构建、不重启、不预检）
@@ -202,7 +202,7 @@ if ($NoRestart) { W 'NoRestart：预检结束（未重启、未做运行时校�
 if (-not $VerifyOnly) {
   $oldPid = Get-ListenPid $Port
   W ("restart dsh-web (old listener pid={0})" -f $(if ($oldPid -eq 0) { 'none' } else { $oldPid }))
-  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dshHome 'bin\restart-dsh-web.ps1') | ForEach-Object { W $_ }
+  & pwsh.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dshHome 'bin\restart-dsh-web.ps1') | ForEach-Object { W $_ }
   $newPid = $oldPid
   for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 4

@@ -9,12 +9,14 @@
   它的父进程是 WmiPrvSE，不在任务进程树里，任务被停时不会跟着死。调用方立刻返回，5 秒后 worker 动手。
 
   用法（在任何地方都安全，包括 DSH 自己的会话里）：
-    powershell -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\bin\restart-dsh-web.ps1
+    pwsh -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\bin\restart-dsh-web.ps1
   结果看日志：%USERPROFILE%\.dsh\tmp\restart-dsh-web.log
 #>
 param(
   [switch]$Worker,
-  [int]$DelaySeconds = 5
+  [int]$DelaySeconds = 5,
+  # 维护窗口：宿主已停、3080 空出来后执行；期间停用计划任务，免得 5 分钟看门狗把宿主提前拉起来。
+  [string]$Before = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -26,8 +28,9 @@ $null = New-Item -ItemType Directory -Force -Path $logDir
 function W($m) { "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m | Add-Content -Path $log }
 
 if (-not $Worker) {
-  $workerCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Worker -DelaySeconds {1}' -f $self, $DelaySeconds
-  W ("delegate restart of dsh-web to detached worker in {0}s" -f $DelaySeconds)
+  $workerCmd = 'pwsh.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Worker -DelaySeconds {1}' -f $self, $DelaySeconds
+  # 前置命令要一起交给 worker：它跑在另一个进程里，参数不会自己跟过去（2026-12-13 第一次就是这么空跑的）。
+  if (-not [string]::IsNullOrWhiteSpace($Before)) { $workerCmd += ' -Before "{0}"' -f ($Before -replace '"', '\"') }  W ("delegate restart of dsh-web to detached worker in {0}s" -f $DelaySeconds)
   $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $workerCmd }
   if ($r.ReturnValue -ne 0) { W ("FAIL spawn worker rc={0}" -f $r.ReturnValue); exit 1 }
   Write-Host ("delegated: worker pid {0}; log {1}" -f $r.ProcessId, $log)
@@ -36,6 +39,14 @@ if (-not $Worker) {
 
 # ---- worker：脱离任务进程树后自己干 ----
 Start-Sleep -Seconds $DelaySeconds
+
+# 有前置维护命令时先停用计划任务：任务一旦回到 Ready，5 分钟一次的时间触发器会把宿主拉起来，
+# 正好插进迁移中间。worker 半路死掉时的恢复：Enable-ScheduledTask -TaskName dsh-web
+$runBefore = -not [string]::IsNullOrWhiteSpace($Before)
+if ($runBefore) {
+  W 'worker: disable dsh-web task for the maintenance command'
+  Disable-ScheduledTask -TaskName 'dsh-web' -ErrorAction SilentlyContinue | Out-Null
+}
 
 # 2026-12-02：**不能只看“3080 在监听”**。
 # 真实事故：`Stop-ScheduledTask` 后旧 node 进程没死（Task Scheduler 的 Running
@@ -73,6 +84,16 @@ if ($oldPid -ne 0 -and (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) 
   W ("worker: old pid {0} survived Stop-ScheduledTask; killing it" -f $oldPid)
   Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 3
+}
+
+if ($runBefore) {
+  W ("worker: maintenance command: {0}" -f $Before)
+  # shortcut: 前置命令没有超时上限，卡死就人工 Enable-ScheduledTask dsh-web 再 Start-ScheduledTask
+  try { & pwsh.exe -NoProfile -ExecutionPolicy Bypass -Command $Before 2>&1 | ForEach-Object { W ('  ' + $_) } }
+  catch { W ("worker: maintenance command threw: {0}" -f $_) }
+  W ("worker: maintenance command finished (exit {0})" -f $LASTEXITCODE)
+  W 'worker: enable dsh-web task'
+  Enable-ScheduledTask -TaskName 'dsh-web' -ErrorAction SilentlyContinue | Out-Null
 }
 
 W 'worker: start dsh-web'

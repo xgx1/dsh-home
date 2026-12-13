@@ -43,7 +43,7 @@
   </Triggers>
   <Actions Context="Author">
     <Exec>
-      <Command>powershell.exe</Command>
+      <Command>pwsh.exe</Command>
       <Arguments>-NoProfile -ExecutionPolicy Bypass -File "C:\Users\Admin\.dsh\dsh-web-launch.ps1" -Service</Arguments>
     </Exec>
   </Actions>
