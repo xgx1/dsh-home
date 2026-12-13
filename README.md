@@ -101,7 +101,7 @@ unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`�
 `http` 型（如 `mcp-ue` 的 `127.0.0.1:8000`）不依赖命令，依赖那台设备的服务在跑。
 
 
-## OpenViking 记忆后端（本机，`127.0.0.1:1933`，三个 DSH 实例共用）
+## OpenViking 记忆后端（本机，`127.0.0.1:1933`，单实例共用）
 
 `~/.openviking/` 不在本仓库（配置与数据都在设备本地）。要点：
 
@@ -149,38 +149,24 @@ unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`�
 - 提交前自查：`git status --short` 与 `git diff --cached --stat` 里不应出现 `.credentials.yaml`、
   `.env`、任何 `sessions/` 路径。
 
-## 多机：分支约定（Linux 权威 / `windows` 分支）
+## 多机：单线 `main`（2026-12-13 起）
 
-两台机器共用本仓库，但**只有 Linux（Arch）机器推进 `main`**。Windows 机器的检出常驻 `windows` 分支，
-只承载平台差异：PowerShell 启动器、`link:` 绝对路径、profile lock、
-按平台切换的工具行。
-
-**更新方向一：Linux → Windows**（每次同步都从这里开始）
-
-```powershell
-cd "$env:USERPROFILE\.dsh"
-git checkout main; git pull
-git checkout windows; git merge main
-```
-
-**更新方向二：Windows → main**（Windows 上做出的通用改动必须回流，否则下次合并会把它当冲突）
+**`windows` 分支已退役**：两台机器都跟 `main`，不再有平台分支。历史上的「Linux 推进 main、Windows 常驻 windows」
+是为了安放当时的平台差异（YAML/TOML 配置、独立 profile 集）；现在平台文件本来就都在 `main` 上——`deploy/windows/`、
+`dsh-web-launch.ps1`、`bin/restart-dsh-web.ps1`、`bin/zg-mcp.cmd` 两边内容一致，`profiles/web/package.json` 的 `link:`
+也都是同样的相对路径，分支只剩维护成本（退役前它已落后 main 45 个提交）。
 
 ```powershell
-cd "$env:USERPROFILE\.dsh"
-git checkout windows; git commit -am "…"; git push -u origin windows
-git checkout main; git merge --no-ff windows; git push
+cd "$env:USERPROFILE.dsh"
+git checkout main
+git pull
 ```
 
-判断标准：**只有「换平台就该不一样」的才留在 `windows`**；跨平台解析（`dshHomePath()`）、hook 分发器、
-文档修正这类通用改动直接进 `main`。
-
-**不要另建 `~/.dsh`**：新设备直接 `git clone https://github.com/xgx1/dsh-home.git ~/.dsh`，
-或 clone 到别处再把 `DSH_HOME` 指过去。不要让 agent 自己建一个空 home、也不要手工拷一份配置——
-两份 home 会各自漂移，合并时会丢凭据引用与 session 布局。
-
+规则：**改完就提交并推送 `main`，不要另建分支**。真需要「换平台就该不一样」的东西（PowerShell 启动器、按平台的
+unit/计划任务），用文件名或注释区分后一起进 `main`，靠调用处选择，不靠分支。
 ### Windows 侧恢复顺序
 
-1. `git clone` 到 `%USERPROFILE%\.dsh`，`git checkout windows`。
+1. `git clone` 到 `%USERPROFILE%\.dsh`，`git checkout main`。
 2. 放 `.credentials.yaml`（不在仓库里；格式见 `keys.example.yaml`）。
 3. `dsh plugin --profile web install`（`profiles/web` 的 `link:` 依赖需要 `dsh-extensions` 先 checkout）。
 4. 计划任务用仓库里的定义装：`powershell -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\deploy\windows\install-dsh-web-task.ps1`
