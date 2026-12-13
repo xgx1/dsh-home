@@ -373,197 +373,6 @@ preference = "zh"
 id = "llm-pi-ai"
 name = "@deepseek-ai/dsh-llm-pi-ai"
 
-[entry.config.providers.sensenova]
-displayName = "SenseNova (token plan)"
-apiKeyEnv = "SENSENOVA_API_KEY"
-api = "openai-completions"
-baseURL = "https://token.sensenova.cn/v1"
-reasoning = "max"
-
-[entry.config.providers.sensenova.compat]
-supportsReasoningEffort = true
-supportsDeveloperRole = false
-maxTokensField = "max_tokens"
-
-[[entry.config.providers.sensenova.models]]
-id = "deepseek-flash"
-name = "DeepSeek Flash (SenseNova)"
-contextWindow = 1048576
-maxTokens = 65536
-input = [ "text", "image" ]
-
-[entry.config.providers.sensenova.models.reasoningEfforts]
-off = "none"
-minimal = "minimal"
-low = "low"
-medium = "medium"
-high = "high"
-xhigh = "xhigh"
-max = "max"
-
-[entry.config.providers.nvidia-nim]
-displayName = "NVIDIA NIM (free)"
-apiKeyEnv = "NVIDIA_API_KEY"
-api = "openai-completions"
-baseURL = "https://integrate.api.nvidia.com/v1"
-reasoning = "high"
-defaultContextWindow = 131072
-defaultMaxTokens = 16384
-
-[entry.config.providers.nvidia-nim.compat]
-supportsDeveloperRole = false
-maxTokensField = "max_tokens"
-
-[[entry.config.providers.nvidia-nim.models]]
-id = "moonshotai/kimi-k3.1-pro"
-name = "moonshotai/kimi-k3.1-pro"
-contextWindow = 1048576
-input = [ "text", "image" ]
-
-[entry.config.providers.nvidia-nim.models.reasoningEfforts]
-high = "high"
-
-[entry.config.providers.open-design-go]
-displayName = "OpenDesign Go"
-apiKeyEnv = "OPEN_DESIGN_GO_API_KEY"
-api = "openai-completions"
-baseURL = "https://amr-link.open-design.ai/v1"
-reasoning = "max"
-
-[entry.config.providers.open-design-go.compat]
-supportsDeveloperRole = false
-maxTokensField = "max_tokens"
-supportsReasoningEffort = true
-
-[[entry.config.providers.open-design-go.models]]
-id = "deepseek-v4.1-flash-eco"
-name = "DeepSeek V4.1 Flash Eco"
-contextWindow = 1048000
-maxTokens = 128000
-input = [ "text", "image" ]
-
-[entry.config.providers.open-design-go.models.reasoningEfforts]
-low = "low"
-high = "high"
-max = "max"
-
-[entry.config.providers.open-design-go-2]
-displayName = "OpenDesign Go (订阅2)"
-apiKeyEnv = "OPEN_DESIGN_GO_API_KEY_2"
-api = "openai-completions"
-baseURL = "https://amr-link.open-design.ai/v1"
-reasoning = "max"
-
-[entry.config.providers.open-design-go-2.compat]
-supportsDeveloperRole = false
-maxTokensField = "max_tokens"
-supportsReasoningEffort = true
-
-[[entry.config.providers.open-design-go-2.models]]
-id = "deepseek-v4.1-flash-eco"
-name = "DeepSeek V4.1 Flash Eco"
-contextWindow = 1048000
-maxTokens = 128000
-input = [ "text", "image" ]
-
-[entry.config.providers.open-design-go-2.models.reasoningEfforts]
-low = "low"
-high = "high"
-max = "max"
-
-# OpenCode Go 订阅端点：https://opencode.ai/inference/go/openai/v1
-# 网关强制要求 x-opencode-session（缺了直接 400 MissingSessionID），且每个 workspace
-# 的 Settings › Privacy › Regions 必须选 Global，否则 DeepSeek 系模型报
-# "hosted outside Europe and the United States"。
-[entry.config.providers.opencode-go]
-displayName = "OpenCode Go"
-apiKeyEnv = "OPENCODE_GO_API_KEY"
-api = "openai-completions"
-baseURL = "https://opencode.ai/inference/go/openai/v1"
-reasoning = "max"
-
-[entry.config.providers.opencode-go.headers]
-x-opencode-session = "ses_dsh_opencode_go_1"
-
-[entry.config.providers.opencode-go.compat]
-supportsDeveloperRole = false
-maxTokensField = "max_tokens"
-supportsReasoningEffort = true
-
-[[entry.config.providers.opencode-go.models]]
-id = "deepseek-v4.1-flash"
-name = "DeepSeek V4.1 Flash (OC Go)"
-contextWindow = 1000000
-maxTokens = 384000
-input = [ "text", "image" ]
-
-[entry.config.providers.opencode-go.models.reasoningEfforts]
-low = "low"
-high = "high"
-max = "max"
-
-# 同上的第 2 个账号（独立 org、独立额度池）。与 opencode-go 只有 id / 显示名 /
-# apiKeyEnv / session 头不同，模型列表必须一致，否则选择器里长得像两种模型。
-[entry.config.providers.opencode-go-2]
-displayName = "OpenCode Go #2"
-apiKeyEnv = "OPENCODE_GO_API_KEY_2"
-api = "openai-completions"
-baseURL = "https://opencode.ai/inference/go/openai/v1"
-reasoning = "max"
-
-[entry.config.providers.opencode-go-2.headers]
-x-opencode-session = "ses_dsh_opencode_go_2"
-
-[entry.config.providers.opencode-go-2.compat]
-supportsDeveloperRole = false
-maxTokensField = "max_tokens"
-supportsReasoningEffort = true
-
-[[entry.config.providers.opencode-go-2.models]]
-id = "deepseek-v4.1-flash"
-name = "DeepSeek V4.1 Flash (OC Go #2)"
-contextWindow = 1000000
-maxTokens = 384000
-input = [ "text", "image" ]
-
-[entry.config.providers.opencode-go-2.models.reasoningEfforts]
-low = "low"
-high = "high"
-max = "max"
-
-# 同上的第 3 个账号（独立 org、独立额度池）。与 opencode-go 只有 id / 显示名 /
-# apiKeyEnv / session 头不同，模型列表必须一致，否则选择器里长得像两种模型。
-[entry.config.providers.opencode-go-3]
-displayName = "OpenCode Go #3"
-apiKeyEnv = "OPENCODE_GO_API_KEY_3"
-api = "openai-completions"
-baseURL = "https://opencode.ai/inference/go/openai/v1"
-reasoning = "max"
-
-[entry.config.providers.opencode-go-3.headers]
-x-opencode-session = "ses_dsh_opencode_go_3"
-
-[entry.config.providers.opencode-go-3.compat]
-supportsDeveloperRole = false
-maxTokensField = "max_tokens"
-supportsReasoningEffort = true
-
-[[entry.config.providers.opencode-go-3.models]]
-id = "deepseek-v4.1-flash"
-name = "DeepSeek V4.1 Flash (OC Go #3)"
-contextWindow = 1000000
-maxTokens = 384000
-input = [ "text", "image" ]
-
-[entry.config.providers.opencode-go-3.models.reasoningEfforts]
-low = "low"
-high = "high"
-max = "max"
-
-# 本地自动路由（2026-12-11）：~/.dsh/bin/auto-router.mjs，systemd --user 托管在 127.0.0.1:5099。
-# 池里有 5 个账号（OpenCode Go ×3、OpenDesign Go ×2），每 key 5 并发、每池 15/10 并发，
-# 429/402 自动冷却换号，每小时 1-token 探活。面板：http://127.0.0.1:5099/
-# 回滚：把 agent-default-model 改回 opencode-go/deepseek-v4.1-flash 即可，这段可以留着不碍事。
 [entry.config.providers.auto-router]
 displayName = "Auto（本地自动路由）"
 apiKeyEnv = "AUTO_ROUTER_KEY"
@@ -578,7 +387,7 @@ supportsReasoningEffort = true
 
 [[entry.config.providers.auto-router.models]]
 id = "auto"
-name = "Auto（池内自动选号）"
+name = "Auto"
 contextWindow = 1000000
 maxTokens = 384000
 input = [ "text", "image" ]
@@ -617,7 +426,7 @@ name = "@deepseek-ai/dsh-client-ui-chat"
 
 [entry.config]
 transcriptView = "verbose"
-performanceUsage = "compact"
+performanceUsage = "detailed"
 
 # ── 0.2.1 settings.yaml 迁移补遗（2026-10-14）──────────────────────────────
 # 0.2.1 启动时把 $DSH_HOME/settings.yaml 改名成 settings.yaml.imported，并把可写字段
