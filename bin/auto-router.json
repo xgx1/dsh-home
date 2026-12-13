@@ -69,6 +69,17 @@
       ],
       "contextWindow": 1000000,
       "maxTokens": 384000
+    },
+    {
+      "id": "auto-bg",
+      "name": "Auto-BG（后台低并发：优先 odgo，回落 ocgo）",
+      "pools": [
+        "odgo",
+        "ocgo"
+      ],
+      "priority": true,
+      "sticky": false,
+      "maxConcurrent": 3
     }
   ]
 }
