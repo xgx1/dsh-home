@@ -362,7 +362,6 @@ id = "agent-loop"
 name = "@deepseek-ai/dsh-agent-loop"
 
 [entry.config]
-agents = []
 maxParallelToolCalls = 10
 
 [[entry]]
