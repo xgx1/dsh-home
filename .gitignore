@@ -46,6 +46,8 @@ llm-deepseek/
 bin/*
 # 2026-11-24：Windows 侧手动重启入口（WMI worker 脱离计划任务进程树，避免 Stop 把自己杀掉）。
 !bin/restart-dsh-web.ps1
+# 2026-12-13：重建 harness 后“构建 → 预检 → 重启 → 校验宿主代次”的一步入口（Windows 侧）。
+!bin/build-and-restart-web.ps1
 # 2026-11-17：ego 标签页看门狗是配置层的一部分，换机也要有。
 !bin/ego-tab-janitor.mjs
 # 2026-11-29：dsh-guard / dsh-observe 从 sessions.db 只读查会话的公共入口

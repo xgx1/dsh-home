@@ -79,6 +79,14 @@
 - **重启 web 实例不再询问用户**（2026-12-11 用户指示：以后自动重启即可）。改完配置/插件就直接
   `~/.dsh/bin/dsh-all-restart.sh [unit]` 重启并验证生效，不再停车等授权；仍然要先问的只有 `niri.service`
   （等于重启整个桌面会话）和 `dsh-db-maintain.sh` 真跑（会停实例并删旧会话）。
+- **Windows：重建 harness 之后必须重启 dsh-web，而且判据是「宿主代次 == 磁盘产物」**（2026-12-13 事故）。
+  用 `~/.dsh/bin/build-and-restart-web.ps1`（构建 → 预检 → 重启 → 校验）；只改配置层用 `-SkipBuild`，
+  只想先看新配置能不能上用 `-NoRestart`，只查在跑的宿主用 `-VerifyOnly`。**不要 `nub run build` 完事**：
+  长驻宿主把 Host 代码与客户端插件图缓存在内存里，构建不换它，页面就会报
+  `web boot: N required entries did not activate` / `require("react/jsx-runtime") missed the module table`
+  （看着像插件坏了，其实只是老进程发老图）。**“3080 有响应”和“页面能开”都不是判据**：
+  前者旧进程也满足，后者 provider 端口不通也满足——判据是 release 相等、98 条广告 URL 全 200、
+  provider 端口/键在。完整取证与预检四项：`~/.dsh/HANDOVER-2026-12-13-web-build-release-drift.md`。
 - **改完插件/配置就自己重启并自测，别问**（2026-12-12 用户指示）：重启完在 GUI 里开一个**空白模式**会话跑一次实测（`run_rust` 一条 ops 建/改/删/跑），拿 `~/.dsh/sessions.db` 的 `request/header` 与 `system/message` 核对模型实际看到的东西，再回报。重启会断当前会话，用 `systemd-run --user --on-active=25s` 延时触发，回复先发出去。
 - **重启 web 实例用 `~/.dsh/bin/dsh-all-restart.sh`**（默认 `dsh-web`，可传 unit 名）。
   它会把自己再入到 `systemd-run --user` 的独立 unit 里再动手，跑完写 `~/.dsh/logs/dsh-all-restart.log`（端口就绪、`is-active`、`did not activate` / `timed out waiting for` 计数、zvec 是否 ready）。
