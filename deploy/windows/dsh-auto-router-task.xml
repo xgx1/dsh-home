@@ -44,8 +44,8 @@
   </Triggers>
   <Actions Context="Author">
     <Exec>
-      <Command>pwsh.exe</Command>
-      <Arguments>-NoProfile -ExecutionPolicy Bypass -File "C:\Users\Admin\.dsh\bin\auto-router-launch.ps1" -Service</Arguments>
+      <Command>C:\Windows\System32\conhost.exe</Command>
+      <Arguments>--headless pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Admin\.dsh\bin\auto-router-launch.ps1" -Service</Arguments>
     </Exec>
   </Actions>
 </Task>

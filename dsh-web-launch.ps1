@@ -92,9 +92,9 @@ if (Test-PortListening $routerPort) {
   try {
     $pwshExe = (Get-Command pwsh.exe -ErrorAction SilentlyContinue).Source
     if (-not $pwshExe) { $pwshExe = (Get-Command powershell.exe -ErrorAction Stop).Source }
-    Start-Process -FilePath $pwshExe `
-      -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $routerLauncher, '-Service') `
-      -WindowStyle Hidden | Out-Null
+    # conhost --headless 绕过默认终端委派，避免拉起 WezTerm 弹窗
+    Start-Process -FilePath "$env:SystemRoot\System32\conhost.exe" `
+      -ArgumentList @('--headless', "`"$pwshExe`"", '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$routerLauncher`"", '-Service') | Out-Null
   } catch {
     Write-LaunchLog ("WARN pool: 拉起失败（{0}）—— 宿主照常启动，池子稍后由看门狗补" -f $_.Exception.Message)
   }
