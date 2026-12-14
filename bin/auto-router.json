@@ -57,6 +57,20 @@
           "maxConcurrent": 1
         }
       ]
+    },
+    "sns": {
+      "label": "SenseNova（deepseek-flash，并发 1）",
+      "maxConcurrent": 1,
+      "members": [
+        {
+          "id": "sns-1",
+          "label": "sensenova",
+          "baseURL": "https://token.sensenova.cn/v1",
+          "keyRef": "SENSENOVA_API_KEY",
+          "model": "deepseek-flash",
+          "maxConcurrent": 1
+        }
+      ]
     }
   },
   "models": [
@@ -65,7 +79,8 @@
       "name": "Auto（池内自动选号）",
       "pools": [
         "ocgo",
-        "odgo"
+        "odgo",
+        "sns"
       ],
       "contextWindow": 1000000,
       "maxTokens": 384000
@@ -75,7 +90,8 @@
       "name": "Auto-BG（后台低并发：优先 odgo，回落 ocgo）",
       "pools": [
         "odgo",
-        "ocgo"
+        "ocgo",
+        "sns"
       ],
       "priority": true,
       "sticky": false,
