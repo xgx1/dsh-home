@@ -544,23 +544,6 @@ maxAttempts = 100000
 id = "tool-plugin-manager"
 disabled = true
 
-# 2026-12-04：`worktree` 这个服务（由 @deepseek-ai/dsh-experimental-tool-worktree 的
-# cordis.patch.toml 与 tool-worktree 一起插入）静态 inject 了 `sandbox`。本 profile 把
-# sandbox 关了，于是它永远 pending —— 这就是每次启动那句
-# `dsh: warning: 1 entry did not activate` / `worktree: pending (waiting for service: sandbox)`。
-# 它的唯一消费方就是下面这个已经 disabled 的 tool-worktree，故一并关掉，告警随之消失。
-[[entry]]
-id = "worktree"
-disabled = true
-
-[[entry]]
-id = "tool-worktree"
-disabled = true
-
-[[entry]]
-id = "mcp-rea"
-disabled = true
-
 # ── 唯一预设：所有项目类型共用（2026-11-13 用户要求，7 个类型预设合并；生成器已删除）──
 [[entry]]
 id = "mcp-unity"
@@ -645,22 +628,6 @@ name = "@deepseek-ai/dsh-command-goal"
 [[entry.insert.config.plugins]]
 id = "tool-goal"
 name = "@deepseek-ai/dsh-tool-goal"
-
-[[entry.insert.config.plugins]]
-id = "planning"
-name = "cordis:group"
-group = true
-
-[entry.insert.config.plugins.isolate]
-planMode = true
-
-[[entry.insert.config.plugins.config]]
-id = "plan-mode"
-name = "@deepseek-ai/dsh-plan-mode"
-
-[entry.insert.config.plugins.config.config]
-section = "You are in plan mode. Stay in plan mode until exit_plan_mode succeeds or the user switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.\nExplore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.\nThe tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.\nResolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.\nMake the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.\nWhen ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask \"should I proceed?\" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.\n"
-
 [[entry.insert.config.plugins]]
 id = "compaction"
 name = "cordis:group"
@@ -731,14 +698,6 @@ maxRounds = 64
 [[entry.insert.config.plugins]]
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
-
-[[entry.insert.config.plugins]]
-id = "tool-todo"
-name = "@deepseek-ai/dsh-tool-todo"
-
-[entry.insert.config.plugins.config]
-allowParallelInProgress = true
-
 [[entry.insert.config.plugins]]
 id = "tool-web"
 name = "@deepseek-ai/dsh-tool-web"
@@ -954,22 +913,6 @@ name = "@deepseek-ai/dsh-command-goal"
 [[entry.insert.config.plugins]]
 id = "tool-goal"
 name = "@deepseek-ai/dsh-tool-goal"
-
-[[entry.insert.config.plugins]]
-id = "planning"
-name = "cordis:group"
-group = true
-
-[entry.insert.config.plugins.isolate]
-planMode = true
-
-[[entry.insert.config.plugins.config]]
-id = "plan-mode"
-name = "@deepseek-ai/dsh-plan-mode"
-
-[entry.insert.config.plugins.config.config]
-section = "You are in plan mode. Stay in plan mode until exit_plan_mode succeeds or the user switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.\nExplore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.\nThe tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.\nResolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.\nMake the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.\nWhen ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask \"should I proceed?\" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.\n"
-
 [[entry.insert.config.plugins]]
 id = "compaction"
 name = "cordis:group"
@@ -1040,14 +983,6 @@ maxRounds = 64
 [[entry.insert.config.plugins]]
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
-
-[[entry.insert.config.plugins]]
-id = "tool-todo"
-name = "@deepseek-ai/dsh-tool-todo"
-
-[entry.insert.config.plugins.config]
-allowParallelInProgress = true
-
 [[entry.insert.config.plugins]]
 id = "tool-web"
 name = "@deepseek-ai/dsh-tool-web"
@@ -1156,8 +1091,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "agy-acp"
-model = "gemini-4-neon"
+provider = "auto-router"
+model = "auto"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -1208,26 +1143,6 @@ name = "@deepseek-ai/dsh-action-cards"
 
 [entry.config]
 enabled = false
-
-# ── 2026-12-09 用户要求：空白预设 ────────────────────────────────────────────
-# 从零起步：v1 只挂一枚 run_rust（Rust PTC），没有技能、MCP 和提示词。
-# 加能力就改这一个 plugins 列表，别动 preset-all。
-[[entry]]
-[[entry.insert]]
-id = "preset-blank"
-name = "@deepseek-ai/dsh-agent-preset"
-
-[entry.insert.config]
-id = "blank"
-name = "空白模式"
-description = "不挂任何工具、技能、能力与提示词"
-order = 50
-
-# 唯一工具：编译并运行模型自己写的 Rust 程序（文件批量操作 + 跑程序都在同一段里）。
-# 其它工具、技能、MCP、提示词一律不挂。
-[[entry.insert.config.plugins]]
-id = "tool-rust-ptc"
-name = "dsh-tool-rust-ptc"
 
 [[entry]]
 id = "spill-policy"

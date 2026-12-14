@@ -2,7 +2,6 @@
   "name": "dsh-profile-web",
   "private": true,
   "dependencies": {
-    "@deepseek-ai/dsh-browser-use": "link:../../../projects/MyAI/deepseek-harness/packages/browser-use/browser-use",
     "@deepseek-ai/dsh-computer-use": "link:../../../projects/MyAI/deepseek-harness/packages/computer-use/computer-use",
     "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native": "link:../../../projects/MyAI/deepseek-harness/packages/experimental/computer-use-cua-driver-native",
     "@deepseek-ai/dsh-hooks-claude-code": "link:../../../projects/MyAI/deepseek-harness/packages/experimental/hooks-claude-code",
@@ -17,12 +16,8 @@
     "dsh-openviking-enhance": "^0.3.0",
     "dsh-openviking-manager": "^0.9.1",
     "dsh-perf-mode": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode",
-    "dsh-resume-sessions": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-resume-sessions",
-    "dsh-sidebar-taskbar": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-sidebar-taskbar",
-    "dsh-super-agent": "link:../../../projects/MyAI/deepseek-harness/extensions/dsh-super-agent",
     "dsh-key-pool": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-key-pool",
-    "dsh-task-manager": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-task-manager",
-    "dsh-tool-rust-ptc": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-tool-rust-ptc"
+    "dsh-task-manager": "link:../../../projects/MyAI/dsh-extensions/plugins/dsh-task-manager"
   },
   "dsh": {
     "profile": {
@@ -37,8 +32,7 @@
         "dsh-ego-browser",
         "dsh-perf-mode",
         "dsh-key-pool",
-      "dsh-task-manager",
-        "@deepseek-ai/dsh-experimental-tool-worktree",
+        "dsh-task-manager",
         "@deepseek-ai/dsh-experimental-terminal-bundle",
         "@deepseek-ai/dsh-timeline",
         "dsh-openviking-enhance",

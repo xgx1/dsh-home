@@ -12,7 +12,7 @@
 | `AGENTS.md` | 用户级全局规则，每个新会话启动时注入 |
 | `settings.yaml` | 模型路由、权限预设、压缩策略等全局设置 |
 | `.agent-presets/` | 自建 agent preset 文件（只剩 `simple`；当前 harness 已不再加载该目录，只作存档） |
-| `profiles/{web,headless}/` | 各 profile 的 composition：`cordis.toml` + `cordis.patch.toml` + `package.json` + `nub.lock` + `.npmrc` |
+| `profiles/web/` | 各 profile 的 composition：`cordis.toml` + `cordis.patch.toml` + `package.json` + `nub.lock` + `.npmrc` |
 | `dsh-env.sh` / `dsh-web-launch.sh` | 启动脚本，被 `dsh-web.service` 调用 |
 | `keys.example.yaml` | 凭据模板（**只有键名与格式说明，没有值**） |
 
