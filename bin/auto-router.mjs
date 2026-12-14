@@ -21,10 +21,20 @@ const PORT = config.port ?? 5099
 const COOLDOWN_MS = config.cooldownMs ?? 60_000
 const PROBE_MS = config.probeIntervalMs ?? 3_600_000
 const PROBE_ENABLED = config.probe !== false
+/** 池满或成员短暂冷却时排队等槽的上限：等到它就慢一点成功，而不是把 429 甩给调用方。 */
+const WAIT_MS = Math.min(Math.max(config.waitMs ?? 25_000, 0), 120_000)
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
 const QUOTA_COOL_2_MS = 3 * 86_400_000  // 恢复后仍耗尽升级冷却 3d
 const QUOTA_RE = /quota|exhaust|insufficient_balance|freeusagelimit|tier_limit_exceeded|(?:usage|credit|monthly|weekly|plan|spending)[_\s-]?limit|billing/i
-const isQuotaExhausted = (status, text = '') => status === 402 || ((status === 429 || status === 403) && QUOTA_RE.test(text))
+// 每分钟桶（如 sensenova 的 "tpm exhausted"）是限速不是额度：命中按普通 429 冷却，别一封信封 3h。
+const RATE_WINDOW_RE = /(?:^|[^a-z])(?:tpm|rpm|tpd|rpd|per[ _-]?minute|rate[ _-]?limit)(?:[^a-z]|$)/i
+const isQuotaExhausted = (status, text = '') => status === 402
+  || ((status === 429 || status === 403) && QUOTA_RE.test(text) && !RATE_WINDOW_RE.test(text))
+// 上游有时直接给 reset_at：按它冷却比拍脑袋 3h/3d 准。
+const resetAtFrom = text => {
+  const at = Date.parse(/"reset_at"\s*:\s*"([^"]+)"/.exec(text ?? '')?.[1] ?? '')
+  return Number.isFinite(at) ? Math.max(at - Date.now(), 60_000) : null
+}
 const fmtDuration = ms => {
   const s = Math.max(1, Math.round(ms / 1000))
   if (s < 60) return s + 's'
@@ -154,6 +164,18 @@ function pickAny(modelId, sid, exclude) {
   return { member: best.member, pool: best.pool, def }
 }
 
+/** 距离下一次「可能腾出槽位」的时间：最近到期的冷却，或 0 表示已有空位在飞；全忙时给 Infinity。 */
+function earliestFreeIn(def, exclude) {
+  const now = Date.now()
+  let min = Infinity
+  for (const pool of poolFor(def)) for (const m of pool.members) {
+    if (!m.key || (exclude && exclude.has(m))) continue
+    if (usable(pool, m, now)) return 0
+    if (m.cooldownUntil > now) min = Math.min(min, m.cooldownUntil - now)
+  }
+  return min
+}
+
 function retryAfterMs(res) {
   const h = res.headers.get('retry-after')
   if (!h) return null
@@ -178,7 +200,7 @@ function applyFailureCooldown(member, res, status, text = '', now = Date.now()) 
   if (isQuotaExhausted(status, text)) {
     if (member.cooldownUntil > now) return member.cooldownUntil - now
     member.quotaStrikes = (member.quotaStrikes ?? 0) + 1
-    const cd = Math.max(retryAfterMs(res) ?? 0, member.quotaStrikes >= 2 ? QUOTA_COOL_2_MS : QUOTA_COOL_1_MS)
+    const cd = Math.max(retryAfterMs(res) ?? 0, resetAtFrom(text) ?? (member.quotaStrikes >= 2 ? QUOTA_COOL_2_MS : QUOTA_COOL_1_MS))
     member.cooldownUntil = now + cd
     return cd
   }
@@ -204,7 +226,7 @@ function shouldSwitch(status, text) {
 // 网络错误（fetch failed / ECONNRESET）与并发、额度无关：单次只换号，同一 key 60s 内连续 3 次才短暂冷却
 const NET_WINDOW_MS = 60_000
 const NET_FAIL_LIMIT = 3
-const NET_COOL_MS = 30_000
+const NET_COOL_MS = 5_000
 function noteNetError(member, err) {
   const code = String(err?.cause?.code ?? err?.cause?.message ?? err?.message ?? err).slice(0, 240)
   member.lastError = code
@@ -260,14 +282,18 @@ async function forward(body, signal, inbound) {
   if (inbound) inbound['x-opencode-session'] = def.sticky
     ? 'ses_ar_' + (prefer ?? 0).toString(36)
     : 'ses_ar_bg_' + (++bgSeq).toString(36)
-  // 池满时先自己等一小会儿：DSH 遇到 429 要硬等 10 秒才重试，这里几百毫秒往往就有位置了。
-  const deadline = Date.now() + 3000
+  // 池满或成员短暂冷却时先自己排队：DSH 收到 429 会走退避、并把这一轮判失败；
+  // 这里等到 WAIT_MS 再报错，「上游抖一下」就只是慢一点，不会打断会话。
+  const deadline = Date.now() + WAIT_MS
   const tried = new Set()
   const maxTries = Math.max(1, poolFor(def).reduce((n, p) => n + p.members.length, 0))
   for (let i = 0; i < maxTries; i++) {
     let hit = pickAny(modelId, prefer, tried)
-    while ((hit.reason === 'pool-full' || hit.reason === 'all-busy' || hit.reason === 'model-busy') && Date.now() < deadline && !signal?.aborted) {
-      await new Promise(resolve => setTimeout(resolve, 250))
+    while (!hit.member && hit.reason !== 'unknown-model' && Date.now() < deadline && !signal?.aborted) {
+      const soon = earliestFreeIn(def, tried)
+      // 真要等的是额度冷却（到期在 deadline 之后）：空等没意义，立刻把 429 交回去
+      if (hit.reason === 'exhausted' && soon > deadline - Date.now()) break
+      await new Promise(resolve => setTimeout(resolve, Math.min(250, Math.max(50, soon))))
       hit = pickAny(modelId, prefer, tried)
     }
     if (!hit.member) return { error: tried.size ? 'exhausted' : hit.reason }
@@ -291,6 +317,7 @@ async function forward(body, signal, inbound) {
         member.lastOkAt = Date.now()
         member.lastError = null
         member.quotaStrikes = 0
+        member.netFails = null
         pinSession(def, prefer, member)
         return { res, member, pool, release }
       }
@@ -628,6 +655,10 @@ function selftest() {
   assert(isQuotaExhausted(429, '{"error":"rate_limit_exceeded"}') === false, '429 rate_limit_exceeded 不算耗尽')
   assert(isQuotaExhausted(429, 'prefill_cap_refused') === false, '429 prefill_cap_refused 不算耗尽')
   assert(isQuotaExhausted(403, '<!doctype html>Access denied') === false, 'Cloudflare 403 不算耗尽')
+  assert(isQuotaExhausted(429, '{"error":{"message":"tpm exhausted"}}') === false, '每分钟桶 tpm 只算限速，不封 3h')
+  assert(isQuotaExhausted(429, '{"error":{"message":"rpm limit reached"}}') === false, 'rpm 同理')
+  assert(Math.abs((resetAtFrom('{"reset_at":"' + new Date(Date.now() + 7_200_000).toISOString() + '"}') ?? 0) - 7_200_000) < 5_000, 'reset_at 转成冷却毫秒')
+  assert(resetAtFrom('no reset here') === null, '没有 reset_at 时返回 null 走默认档')
   const t0 = 1_700_000_000_000
   assert(applyFailureCooldown(qm, fakeRes0(), 402, 'insufficient_balance', t0) === QUOTA_COOL_1_MS && qm.quotaStrikes === 1, '首次耗尽冷却 3h')
   assert(shouldSkipProbe(qm, t0 + 3_600_000) === true, '耗尽冷却期内探活跳过')
@@ -639,6 +670,13 @@ function selftest() {
   qm.quotaStrikes = 0; qm.cooldownUntil = 0
   assert(applyFailureCooldown(qm, fakeRes0(), 402, 'insufficient_balance', tAfter3h + 10) === QUOTA_COOL_1_MS && qm.quotaStrikes === 1, '成功清零后下次重新从 3h 起步')
   // 网络错误不该封 key：单次只换号，60s 内连续 3 次才冷却
+  reset()
+  for (const m of allMembers) m.cooldownUntil = Date.now() + 600_000
+  oc.members[0].cooldownUntil = Date.now() + 4_000
+  const soon = earliestFreeIn(byModel.get('auto'), new Set())
+  assert(soon > 0 && soon <= 4_000, '全冷却时给出最近到期时间')
+  oc.members[0].cooldownUntil = 0
+  assert(earliestFreeIn(byModel.get('auto'), new Set()) === 0, '有空槽时立刻可挑')
   reset()
   const net = oc.members[0]
   assert(noteNetError(net, { cause: { code: 'ECONNRESET' } }).cooled === false, '单次网络错误不冷却')

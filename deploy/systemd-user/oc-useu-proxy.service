@@ -1,0 +1,13 @@
+[Unit]
+Description=oc-useu: opencode 专用美国出口（本机 mihomo，127.0.0.1:7898）
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/verge-mihomo -d %h/.config/oc-useu -f %h/.config/oc-useu/config.yaml
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
