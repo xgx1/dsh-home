@@ -116,7 +116,8 @@ function pinSession(def, sid, member, now = Date.now()) {
 }
 
 /**
- * 会话已钉住的成员可用就用它；否则按「已转发请求数 ÷ 并发上限」挑最闲成员（priority 模型按池顺先用前池）。
+ * 会话已钉住的成员可用就用它；否则两级挑号：先把还有空槽的 key 都占上，再按占用率（inflight/cap）摊平，
+ * 同负载才用「已转发数 ÷ 上限」轮转（priority 模型按池顺先用前池）。
  * exclude 排除本轮已试过失败的成员，确保 retry-elsewhere 真正换号而不是原地连撞。
  */
 function pickAny(modelId, sid, exclude) {
@@ -136,8 +137,13 @@ function pickAny(modelId, sid, exclude) {
   for (const pool of candidates) {
     for (const m of pool.members) {
       if (!free(pool, m)) continue
-      const score = m.served / cap(m)
-      if (!best || score < best.score || (score === best.score && m.inflight / cap(m) < best.member.inflight / cap(best.member))) best = { member: m, pool, def, score }
+      // 空闲的 key 优先被占上（保证每把都在用），其次比占用率，最后用累计比轮转
+      const idle = m.inflight === 0 ? 0 : 1
+      const load = m.inflight / cap(m)
+      const tie = m.served / cap(m)
+      if (!best || idle < best.idle || (idle === best.idle && (load < best.load || (load === best.load && tie < best.tie)))) {
+        best = { member: m, pool, def, idle, load, tie }
+      }
     }
     if (def.priority && best) break
   }
@@ -569,6 +575,10 @@ function selftest() {
   const totalCap = keyed.reduce((s, m) => s + cap(m), 0)
   for (let i = 0; i < totalCap * 10; i++) pickAny('auto', 1000 + i).member.served++
   assert(keyed.every(m => Math.abs(m.served / cap(m) - 10) <= 1), '新会话按容量比例均分：' + keyed.map(m => m.id + '=' + m.served).join(','))
+  // 空闲优先：已有在飞请求的 key 不再抢新请求，先把还没占上的 key 填满
+  reset(); oc.members.forEach(m => { m.inflight = 1 })
+  const idlePick = pickAny('auto', null).member
+  assert(idlePick.inflight === 0, '有空闲 key 时先占用空闲的（选中 ' + idlePick.id + '）')
   // 粘性：钉住后即使别人更闲也不换；暂满只借不改钉；冷却才改钉
   reset()
   const autoDef = byModel.get('auto')
