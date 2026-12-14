@@ -78,6 +78,8 @@ bin/*
 # 2026-12-13：Windows 侧 auto-router 部署（:5099 本地路由 + 计划任务启动器/配置）
 !bin/auto-router-launch.ps1
 !bin/auto-router.windows.json
+# 2026-12-14：迁移后旧路径 → 实际位置的会话目录修复器（--scan 只读查失效 cwd，--apply 建兼容软链）
+!bin/dsh-cwd-relink.py
 evolve/
 
 # ── 依赖与构建产物 ────────────────────────────────────────────────────────

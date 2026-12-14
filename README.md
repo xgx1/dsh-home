@@ -38,7 +38,23 @@
 "@changfenhuang/dsh-genui": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-genui"
 ```
 
-**这两个文件两台机器不能共用一份**：Linux 侧是 `/mnt/Storage/projects-legacy/MyAI`，Windows 侧是 `C:\Users\Admin\Project\MyAI`；拉到另一台后按本机实际路径改一次 `profiles/web/{package.json,nub.lock}`（2026-12-14 起 Linux 侧不再有 `~/projects` 软链，别再靠它）。
+**这两个文件两台机器不能共用一份**：Linux 侧是 `/mnt/Storage/projects-legacy/MyAI`，Windows 侧是 `C:\Users\Admin\Project\MyAI`；拉到另一台后按本机实际路径改一次 `profiles/web/{package.json,nub.lock}`（2026-12-14 起配置层一律写实际路径，不再依赖 `~/projects` 软链）。
+
+### 旧路径兼容软链（只给老会话看，不是配置依赖）
+
+2026-12-14 项目集中到 `/mnt/Storage` 后，旧路径（`/mnt/Video/*`、`/mnt/Video2/*`、`~/projects/*`）一度被整批删掉，
+结果 `sessions.db` 里 754 条老会话的 `header.cwd` 全部失效，resume 时报
+`working-directory: directory does not exist: ...; the current working directory ... is also unavailable`。
+
+处理办法是**把旧路径建成软链指回实际位置**（只加软链，不动仓库、不改配置）：
+
+- 修完 754 → 10 条；`~/.dsh/bin/dsh-cwd-relink.py --scan` 可随时复查，`--apply` 按脚本里的 `MAP` 重建软链。
+- 遗留不可修的：`/mnt/Video/Jianyi`（工作副本已随旧盘消失，只剩 `/mnt/Storage/gitserver/Jinyi.git`）、
+  `/mnt/Video2/System/src/SystemTools`、`/mnt/Video2/ps`。
+- `/mnt/Video/park` 是**迁移残留的空目录**（只剩 `Intermediate/Build/SourceFileCache.bin`），实际项目在
+  `/mnt/Storage/projects/park`；有 26 条会话指着它，另有会话在里面跑 UE 构建，所以当时没动，等它空闲再换成软链。
+- 软链有前提：`/mnt/Video`、`/mnt/Video2` 是 `nofail` 挂载（`/etc/fstab`），盘没挂上时软链就不存在。想彻底摆脱，
+  得改 `sessions.db` 的 `header.cwd`（要停 dsh-web，会让所有在跑会话断线）。
 
 因此恢复顺序必须是**先项目、后配置**。新设备需要：
 
