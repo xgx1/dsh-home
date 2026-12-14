@@ -24,7 +24,7 @@
 | `.env` / `**/.env` | 本机环境层，本身就构成一份凭据 |
 | `sessions/` `attachments/` `cache/` | 纯本机运行时数据（~190MB）。`sessions/` 目录名按项目路径编码，换设备即失效 |
 | `storages/` `task-manager/` | 全是本机绝对路径的本机状态，跨设备会互相覆盖 |
-| `skills/` | 根目录下的 337 条**全是软链**（数量随源仓变化，别当常数），由 `dsh-extensions/install-skill.sh` 从仓库外部生成。注意 `.gitignore` 里写的是 `/skills/`（锚定根目录）——`.agent-presets/*/skills/` 是 preset 自带的技能，属于要跟踪的内容，别把它一起吞掉 |
+| `skills/` | 根目录下的 500 条**全是软链**（数量随源仓变化，别当常数），由 `dsh-extensions/install-skill.sh` 从仓库外部生成。注意 `.gitignore` 里写的是 `/skills/`（锚定根目录）——`.agent-presets/*/skills/` 是 preset 自带的技能，属于要跟踪的内容，别把它一起吞掉 |
 | `bin/hypr-place` `evolve/` | 本机专属（前者依赖 Hyprland；后者含 `rubric.key`）。`bin/` 已按 `bin/*` 整体忽略，只反选上面两个可移植脚本 |
 | `profiles/*/node_modules/` | 依赖产物，靠 `nub install` 重建 |
 
@@ -32,23 +32,25 @@
 
 ## 依赖：`~/.dsh` 恢复不了的东西
 
-`profiles/web/package.json` 里 7 个依赖全是 `link:` 绝对路径，全部指向 `~/projects/MyAI/dsh-extensions/`（含 `dsh-dracula-theme`；`node_modules/` 里另有 `dsh-onedark-theme` 是旧残留，不在依赖表内）：
+`profiles/web/package.json` 里 13 个依赖全是 `link:` 绝对路径，全部指向 `/mnt/Storage/projects-legacy/MyAI/dsh-extensions/`（含 `dsh-dracula-theme`；`node_modules/` 里另有 `dsh-onedark-theme` 是旧残留，不在依赖表内）：
 
 ```json
-"@changfenhuang/dsh-genui": "link:/home/sx/projects/MyAI/dsh-extensions/vendor/dsh-genui"
+"@changfenhuang/dsh-genui": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-genui"
 ```
+
+**这两个文件两台机器不能共用一份**：Linux 侧是 `/mnt/Storage/projects-legacy/MyAI`，Windows 侧是 `C:\Users\Admin\Project\MyAI`；拉到另一台后按本机实际路径改一次 `profiles/web/{package.json,nub.lock}`（2026-12-14 起 Linux 侧不再有 `~/projects` 软链，别再靠它）。
 
 因此恢复顺序必须是**先项目、后配置**。新设备需要：
 
-1. `~/projects/MyAI`（含 `dsh-extensions`，其下 `vendor/` 与 `skills/` 是 git submodule，共 17 个）
-2. `/mnt/Video2/ps-tool`（`install-skill.sh` 的技能源之一：`.dsh/skills/`；2026-11-17 起 `update-app` 已并进它）
-3. DSH 本体检出 `~/projects/MyAI/deepseek-harness` 与 `~/.local/bin/dsh`
+1. `/mnt/Storage/projects-legacy/MyAI`（含 `dsh-extensions`，其下 `vendor/` 与 `skills/` 是 git submodule，共 17 个）
+2. `/mnt/Storage/projects/ps-tool`（`install-skill.sh` 的技能源之一：`.dsh/skills/`；2026-11-17 起 `update-app` 已并进它）
+3. DSH 本体检出 `/mnt/Storage/projects-legacy/MyAI/deepseek-harness` 与 `~/.local/bin/dsh`
 
 ## 新设备恢复
 
 ```bash
 # 1. 先备好上面「依赖」一节的三个仓库，并初始化 submodule
-cd ~/projects/MyAI/dsh-extensions && git submodule update --init --recursive
+cd /mnt/Storage/projects-legacy/MyAI/dsh-extensions && git submodule update --init --recursive
 
 # 2. 取回本仓库（若 ~/.dsh 已存在，先保证它与远端一致）
 cd ~/.dsh && git init -b main && git remote add origin https://github.com/xgx1/dsh-home.git
@@ -58,8 +60,8 @@ git fetch origin && git checkout -f main
 cd ~/.dsh/profiles/web && nub install
 mkdir -p patches        # 空目录不进 git，但组成需要它存在
 
-# 4. 重建技能软链（当前 337 条，指向 dsh-extensions/skills/）
-~/projects/MyAI/dsh-extensions/install-skill.sh
+# 4. 重建技能软链（当前 500 条，指向 dsh-extensions/skills/）
+/mnt/Storage/projects-legacy/MyAI/dsh-extensions/install-skill.sh
 
 # 5. 重建凭据（三选一，优先级从高到低）
 cp ~/.dsh/keys.example.yaml ~/.dsh/.credentials.yaml && chmod 600 ~/.dsh/.credentials.yaml

@@ -9,41 +9,41 @@ importers:
   .:
     dependencies:
       '@deepseek-ai/dsh-computer-use':
-        specifier: link:../../../projects/MyAI/deepseek-harness/packages/computer-use/computer-use
-        version: link:../../../projects/MyAI/deepseek-harness/packages/computer-use/computer-use
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/computer-use/computer-use
+        version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/computer-use/computer-use
       '@deepseek-ai/dsh-experimental-computer-use-cua-driver-native':
-        specifier: link:../../../projects/MyAI/deepseek-harness/packages/experimental/computer-use-cua-driver-native
-        version: link:../../../projects/MyAI/deepseek-harness/packages/experimental/computer-use-cua-driver-native
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/experimental/computer-use-cua-driver-native
+        version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/experimental/computer-use-cua-driver-native
       '@deepseek-ai/dsh-hooks-claude-code':
-        specifier: link:../../../projects/MyAI/deepseek-harness/packages/experimental/hooks-claude-code
-        version: link:../../../projects/MyAI/deepseek-harness/packages/experimental/hooks-claude-code
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/experimental/hooks-claude-code
+        version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/experimental/hooks-claude-code
       '@deepseek-ai/dsh-session-persistence-turso':
-        specifier: link:../../../projects/MyAI/deepseek-harness/packages/session/session-persistence-turso
-        version: link:../../../projects/MyAI/deepseek-harness/packages/session/session-persistence-turso
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/session/session-persistence-turso
+        version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/session/session-persistence-turso
       '@dsh-external/dsh-blender-plugin':
-        specifier: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-blender-plugin
-        version: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-blender-plugin
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-blender-plugin
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-blender-plugin
       '@openviking/dsh-memory-plugin':
-        specifier: link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
-        version: link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
       dsh-agy-native:
-        specifier: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
-        version: link:../../../projects/MyAI/dsh-extensions/vendor/dsh-agy-native
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-agy-native
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-agy-native
       dsh-auto-continue:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-auto-continue
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-auto-continue
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-continue
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-continue
       dsh-dracula-theme:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-dracula-theme
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-dracula-theme
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-dracula-theme
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-dracula-theme
       dsh-ego-browser:
         specifier: ^0.8.6
         version: 0.8.6
       dsh-key-pool:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-key-pool
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-key-pool
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-key-pool
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-key-pool
       dsh-llm-retry-schedule:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
       dsh-openviking-enhance:
         specifier: ^0.3.0
         version: 0.3.0
@@ -51,11 +51,11 @@ importers:
         specifier: ^0.9.1
         version: 0.9.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin)
       dsh-perf-mode:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-perf-mode
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-perf-mode
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-perf-mode
       dsh-task-manager:
-        specifier: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-task-manager
-        version: link:../../../projects/MyAI/dsh-extensions/plugins/dsh-task-manager
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
 
 packages:
 
@@ -155,7 +155,7 @@ snapshots:
     dependencies:
       acorn: 8.19.0
     optionalDependencies:
-      '@openviking/dsh-memory-plugin': link:../../../projects/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
+      '@openviking/dsh-memory-plugin': link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
 
   schemastery@3.18.0:
     dependencies:

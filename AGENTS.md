@@ -42,7 +42,7 @@
 - 能力只存在于 niri fork（`/mnt/Video2/System/repos/niri`，分支 `scoped-input-poc`）；上游 `niri` 包已卸载，生产桌面自 2026-11-05 起跑 fork。
 - **重启 `niri.service` 等于重启整个桌面会话，动手前先问用户**。救急的 `niri-fallback.service` 已于 2026-12-04 删除——它指向的 `/usr/bin/niri`（上游包）早就不存在了，按了必然失败；真是合成器起不来，就从 `/mnt/Video2/System/repos/niri` 用 `target/release/niri` 手工起一个 TTY 会话。
 - waybar 由 `waybar.service`（`Restart=always`）托管；不要改回 while 循环（会被 reparent 到 systemd --user，桌面重启后不退出，每会话多一个 bar）。
-- 回归夹具在 `~/projects/MyAI/.scratch/background-window-control/regression-visibility`（`python3 cycle.py 1 smoke.py` 自检）。
+- 回归夹具在 `/mnt/Storage/projects-legacy/MyAI/.scratch/background-window-control/regression-visibility`（`python3 cycle.py 1 smoke.py` 自检）。
 - 红线：只清理自己起的进程；禁止 `pkill -f`；不读剪贴板；不把未定向的键鼠发进当前会话。
 
 ## 会话监察（dsh-guard）
