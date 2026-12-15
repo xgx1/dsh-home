@@ -622,6 +622,46 @@ name = "@deepseek-ai/dsh-tool-skill"
 
 [entry.insert.config.plugins.config]
 catalogDescriptionMaxLength = 150
+excludedSkills = [
+  "thinking-bounded-rationality",
+  "thinking-circle-of-competence",
+  "thinking-cynefin",
+  "thinking-effectuation",
+  "thinking-five-whys-plus",
+  "thinking-jobs-to-be-done",
+  "thinking-kepner-tregoe",
+  "thinking-lindy-effect",
+  "thinking-map-territory",
+  "thinking-margin-of-safety",
+  "thinking-model-combination",
+  "thinking-model-router",
+  "thinking-ooda",
+  "thinking-opportunity-cost",
+  "thinking-probabilistic",
+  "thinking-red-team",
+  "thinking-scientific-method",
+  "thinking-socratic",
+  "thinking-steel-manning",
+  "thinking-systems",
+  "thinking-theory-of-constraints",
+  "thinking-thought-experiment",
+  "thinking-triz",
+  "thinking-via-negativa",
+  "dotnet-maui-doctor",
+  "maui-app-lifecycle",
+  "maui-collectionview",
+  "maui-data-binding",
+  "maui-dependency-injection",
+  "maui-safe-area",
+  "maui-shell-navigation",
+  "maui-theming",
+  "winforms-expert",
+  "use-igniteui-blazor",
+  "debugging-code",
+  "finding-tests",
+  "navigating-code",
+  "refactoring-code",
+]
 
 [[entry.insert.config.plugins]]
 id = "command-goal"
@@ -911,6 +951,46 @@ name = "@deepseek-ai/dsh-tool-skill"
 
 [entry.insert.config.plugins.config]
 catalogDescriptionMaxLength = 150
+excludedSkills = [
+  "thinking-bounded-rationality",
+  "thinking-circle-of-competence",
+  "thinking-cynefin",
+  "thinking-effectuation",
+  "thinking-five-whys-plus",
+  "thinking-jobs-to-be-done",
+  "thinking-kepner-tregoe",
+  "thinking-lindy-effect",
+  "thinking-map-territory",
+  "thinking-margin-of-safety",
+  "thinking-model-combination",
+  "thinking-model-router",
+  "thinking-ooda",
+  "thinking-opportunity-cost",
+  "thinking-probabilistic",
+  "thinking-red-team",
+  "thinking-scientific-method",
+  "thinking-socratic",
+  "thinking-steel-manning",
+  "thinking-systems",
+  "thinking-theory-of-constraints",
+  "thinking-thought-experiment",
+  "thinking-triz",
+  "thinking-via-negativa",
+  "dotnet-maui-doctor",
+  "maui-app-lifecycle",
+  "maui-collectionview",
+  "maui-data-binding",
+  "maui-dependency-injection",
+  "maui-safe-area",
+  "maui-shell-navigation",
+  "maui-theming",
+  "winforms-expert",
+  "use-igniteui-blazor",
+  "debugging-code",
+  "finding-tests",
+  "navigating-code",
+  "refactoring-code",
+]
 
 [[entry.insert.config.plugins]]
 id = "command-goal"
