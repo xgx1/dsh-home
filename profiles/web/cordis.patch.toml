@@ -10,10 +10,10 @@ name = "@deepseek-ai/dsh-mcp-client"
 serverName = "cbm"
 transport = "stdio"
         # 2026-10-16 用户要求：UI 开关与端口是 codebase-memory-mcp 的**持久化配置**
-        # （`codebase-memory-mcp config list`：ui_enabled=true / ui_port=9749），
+        # （`codebase-memory-mcp config list`：ui_enabled=true / ui_port=10010），
         # 由 systemd 的 `codebase-memory-mcp daemon start`（codebase-memory.service）
         # 单点持有；MCP 这行再传一次只是每次启动重写同一份配置，属冗余，故删除。
-        # 删除不改行为：缺省不传即不动配置，daemon 仍在 9749 提供 UI。
+        # 删除不改行为：缺省不传即不动配置，daemon 仍在 10010 提供 UI。
 command = "codebase-memory-mcp"
 
 [[entry.insert]]
@@ -379,7 +379,7 @@ name = "@deepseek-ai/dsh-llm-pi-ai"
 displayName = "Auto（本地自动路由）"
 apiKeyEnv = "AUTO_ROUTER_KEY"
 api = "openai-completions"
-baseURL = "http://127.0.0.1:5099/v1"
+baseURL = "http://127.0.0.1:10003/v1"
 reasoning = "max"
 
 [entry.config.providers.auto-router.compat]
@@ -643,7 +643,9 @@ name = "@deepseek-ai/dsh-compaction-basic"
 
 [entry.insert.config.plugins.config.config]
 auto = true
-thresholdRatio = 0.4
+# 2026-12-14：用户要求「250K 到了就压缩」。阈值 = floor(contextWindow × thresholdRatio)，
+# 本机 llm-pi-ai 的 contextWindow 是 1000000 → 0.25 = 250000（原 0.4 是 400000）。
+thresholdRatio = 0.25
 retainRatio = 0.05
 
 [[entry.insert.config.plugins.config]]

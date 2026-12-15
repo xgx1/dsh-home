@@ -1,6 +1,6 @@
 {
   "host": "127.0.0.1",
-  "port": 5099,
+  "port": 10003,
   "credentials": "/home/sx/.dsh/.credentials.yaml",
   "cooldownMs": 60000,
   "probeIntervalMs": 3600000,

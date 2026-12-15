@@ -100,7 +100,7 @@ cp ~/.dsh/keys.example.yaml ~/.dsh/.credentials.yaml && chmod 600 ~/.dsh/.creden
 
 | unit | 作用 |
 |---|---|
-| `dsh-web.service` | DSH 生产实例（3080），同时**拉起全部 MCP 子进程** |
+| `dsh-web.service` | DSH 生产实例（10001），同时**拉起全部 MCP 子进程**；本机服务总入口 http://127.0.0.1:10000/ |
 
 unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`，把 `.credentials.yaml`
 的 `*_API_KEY` 注入启动环境。所以本仓库可以公开，而密钥仍只在各设备本地的凭据文件里。
@@ -119,7 +119,7 @@ unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`�
 `http` 型（如 `mcp-ue` 的 `127.0.0.1:8000`）不依赖命令，依赖那台设备的服务在跑。
 
 
-## OpenViking 记忆后端（本机，`127.0.0.1:1933`，单实例共用）
+## OpenViking 记忆后端（本机，`127.0.0.1:10006`，单实例共用）
 
 `~/.openviking/` 不在本仓库（配置与数据都在设备本地）。要点：
 

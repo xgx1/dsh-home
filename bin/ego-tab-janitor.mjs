@@ -2,11 +2,11 @@
 /**
  * ego 标签页看门狗（2026-11-17 用户要求「提高 ego 的并发」）。
  *
- * ego 跑在用户共享的 Helium 上：多个 agent 各开一个任务空间标签页，3080 上攒到二十几个时，
+ * ego 跑在用户共享的 Helium 上：多个 agent 各开一个任务空间标签页，10001 上攒到二十几个时，
  * 渲染进程被拖死 —— 表现就是 Page.navigate / Runtime.evaluate 全部超时、新标签停在 about:blank。
  *
  * 这里只做一件事：CDP 上看本站点标签页数量，超过上限就关掉**最旧的**几个，
- * 保留最新的 MAX 个。只碰 3080（生产实例），别的标签一概不动。
+ * 保留最新的 MAX 个。只碰 10001（生产实例），别的标签一概不动。
  *
  * 用法：node ego-tab-janitor.mjs [--dry-run] [--max N]
  */
@@ -20,7 +20,7 @@ const DRY = process.argv.includes('--dry-run')
 const ENDPOINT = process.env['EGO_CDP_ENDPOINT'] ?? 'http://127.0.0.1:9222'
 
 /** 只有这两个端口的标签属于"agent 自己的任务台/控制台"。 */
-const OURS = [':3080']
+const OURS = [':10001']
 
 const response = await fetch(`${ENDPOINT}/json/list`, { signal: AbortSignal.timeout(8000) }).catch(() => undefined)
 if (response === undefined || !response.ok) {

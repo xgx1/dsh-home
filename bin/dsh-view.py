@@ -8,8 +8,8 @@
   - events.jsonl       开窗/关窗/换焦点/搬工作区事件
 
 用法：
-  dsh-view.py --port 8793        # 常驻服务，仅监听 127.0.0.1
-  → 浏览器打开 http://127.0.0.1:8793/
+  dsh-view.py --port 10005        # 常驻服务，仅监听 127.0.0.1
+  → 浏览器打开 http://127.0.0.1:10005/
 """
 
 import argparse
@@ -470,7 +470,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main(argv):
     ap = argparse.ArgumentParser(description='DSH 观察台')
-    ap.add_argument('--port', type=int, default=8793)
+    ap.add_argument('--port', type=int, default=10005)
     ap.add_argument('--bind', default='127.0.0.1')
     args = ap.parse_args(argv[1:])
     httpd = ThreadingHTTPServer((args.bind, args.port), Handler)

@@ -34,4 +34,4 @@ fi
 # 冷启动超时复盘）。预热失败不阻塞启动；三个实例靠 flock 排队，不会互相抢。
 # shellcheck source=/dev/null
 [ -r "$HOME/.dsh/bin/zvec-warm.sh" ] && source "$HOME/.dsh/bin/zvec-warm.sh" && dsh_warm_zvec
-exec dsh web --no-open
+exec dsh web --port 10001 --no-open

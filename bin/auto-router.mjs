@@ -17,7 +17,7 @@ const CONFIG_PATH = process.env.AUTO_ROUTER_CONFIG || join(HERE, 'auto-router.js
 
 const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
 const HOST = config.host ?? '127.0.0.1'
-const PORT = config.port ?? 5099
+const PORT = config.port ?? 10003
 const COOLDOWN_MS = config.cooldownMs ?? 60_000
 const PROBE_MS = config.probeIntervalMs ?? 3_600_000
 const PROBE_ENABLED = config.probe !== false

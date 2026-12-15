@@ -1,5 +1,7 @@
 # AGENTS.md — DSH 全局规则（用户级）
 
+- **Linux 本机服务端口（2026-12-15 迁移）**：DSH 10001、lizi DSH 10002、auto-router 10003/10004、dsh-view 10005、OpenViking 10006、CBM 10010、zvec 10009、ego shim 10012；总入口 http://127.0.0.1:10000/ 。Windows 侧仍是 3080/5099。
+
 只放**任何工作区都成立**的规则；工作区特有的路径与仓库事实（DSH 检出在哪、dsh-extensions 的 submodule、install-skill.sh 用法）落在各自工作区的 AGENTS.md。
 
 ## 修改位置
@@ -40,7 +42,7 @@
 
 ## 浏览器
 
-- **ego 跑共享 profile**：挂用户日常 Helium 的同一个进程（`--remote-debugging-port=9222`，故 Helium 须经桌面图标 / `helium-browser` 启动）；`egoBin` = `~/.local/share/ego-lite-runtime/bin/ego-shared-bili.mjs`（探 9224，该端口是 socat 转发到 9222）。**不要**跑 `ego-browser --stop`、也不要把插件的 `idleTimeoutMin` 打开——共享模式下两者都会关掉用户自己的浏览器。
+- **ego 跑共享 profile**：挂用户日常 Helium 的同一个进程（`--remote-debugging-port=9222`，故 Helium 须经桌面图标 / `helium-browser` 启动）；`egoBin` = `~/.local/share/ego-lite-runtime/bin/ego-shared-bili.mjs`（探 10012，该端口是 socat 转发到 9222）。**不要**跑 `ego-browser --stop`、也不要把插件的 `idleTimeoutMin` 打开——共享模式下两者都会关掉用户自己的浏览器。
 - **ego 不许抢用户前台**：CDP 层已丢弃 `Target.activateTarget`、新 tab 用 `background: true`（`EGO_ALLOW_ACTIVATE=1` 放行），补丁清单在插件 runtime 的 `PATCHES.md`。**ego 运行时重装 / 插件更新后补丁会丢，要重打**；验收：`niri msg focused-window` 记标题 → 跑一次 `ego_navigate`/`ego_snapshot` → 标题应不变。
 - **访问网页优先用 ego**：`ego_navigate` → `ego_snapshot` → `ego_click`/`ego_fill` 在用户自己的窗口里真开一次（登录态、Cookie、人机验证都在那里）；`web_search` 只做找线索，`curl`/Playwright/CUA 退居备选。
 
@@ -63,7 +65,7 @@
 
 ## 其他桌面观察（dsh-desktops + dsh-view）
 
-`~/.dsh/bin/dsh-desktops.py` 发现并盯着「别的桌面」，`dsh-view.py` 在 http://127.0.0.1:8793/ 展示（看进度、可直接接手）；由 `deploy/install-systemd-units.sh` 装成 `dsh-view.service` 与 `dsh-observe.timer`（每分钟）。
+`~/.dsh/bin/dsh-desktops.py` 发现并盯着「别的桌面」，`dsh-view.py` 在 http://127.0.0.1:10005/ 展示（看进度、可直接接手）；由 `deploy/install-systemd-units.sh` 装成 `dsh-view.service` 与 `dsh-observe.timer`（每分钟）。
 
 - 三类：① agent 桌面（配置在 `~/.dsh/agent-desktops/<key>/`，label 取 `desk.json` 的 workspace）；② 别的嵌套环境（配置在别处，label 取目录名；与其它桌面共用 `/run/user/1000`，靠 pid 自己的 socket 认）；③ 裸 `Xvfb :N`（防御路径，本机已无 Xvfb，容器里的不算）。
 - **每个桌面从自己 IPC socket 名认 wayland**（`niri.wayland-3.<pid>.sock` → `wayland-3`）；不能取进程环境里的 `WAYLAND_DISPLAY`——嵌套 niri 的那项指向生产合成器。
