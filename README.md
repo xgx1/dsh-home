@@ -211,6 +211,12 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
   加结尾 `dsh: warning: 2 entries did not activate`。11-24 那条「关掉预设 `cua` 行会让预设判 invalid」不成立：
   `preset/agent-preset-registry/src/definition.ts` 的 `plugins[].disabled` 就是合法字段。Linux 上 bundle 因
   platforms 只有 darwin|win32 被跳过（启动打印一条 skipping 警告），原 CUA 路径不变。
+- **cua-windows 的 native helper 不能直接指向混了 net10 产物的 publish 目录（2026-12-15）**：上游换了目标框架
+  （net10 → net48）后 `native/bin/win-x64` 里还留着旧的 `coreclr.dll`/`System.*.dll`，helper 一启动就
+  `System.IO.FileLoadException`（事件查看器 Application/.NET Runtime），宿主侧只报
+  `NATIVE_IO: Writing a helper request failed`。`dotnet publish` 不清输出目录：删掉整个
+  `packages/experimental/cua-windows/native/bin/win-x64` 再按 `native-build.ts` 的命令 publish
+  （`entry/CuaWindows.csproj -c Release -r win-x64 --self-contained true -p:EnableWindowsTargeting=true`）即可。
 - **home 级 user patch 层只认 `cordis.patch.toml`**：启动路径是
   `resolveProfilePatchPath($DSH_HOME)`（TOML 优先），而 `dsh --dump-config` 走的是
   `homePatchPath()`（写死 `cordis.patch.yml`）。所以 `arkcli helper` 之类写出来的
