@@ -21,6 +21,9 @@ const PORT = config.port ?? 10003
 const COOLDOWN_MS = config.cooldownMs ?? 60_000
 const PROBE_MS = config.probeIntervalMs ?? 3_600_000
 const PROBE_ENABLED = config.probe !== false
+const USAGE_ENABLED = config.usage !== false
+const USAGE_MS = Math.max(60_000, config.usagePollMs ?? 300_000)
+const CDP_PORT = config.browserCdpPort ?? 9222
 /** 池满或成员短暂冷却时排队等槽的上限：等到它就慢一点成功，而不是把 429 甩给调用方。 */
 const WAIT_MS = Math.min(Math.max(config.waitMs ?? 25_000, 0), 120_000)
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
@@ -95,6 +98,10 @@ const pools = Object.entries(config.pools).map(([id, pool]) => {
     /** 本 key 累计花费（上游 usage.opencode.list_cost 求和）与最近一次读数。 */
     spent: 0,
     billing: null,
+    /** 定时抓取的上游额度/余额读数；失败不影响转发。 */
+    usage: null,
+    /** 自动匹配出的 OpenDesign workspaceId 缓存（10 分钟有效）。 */
+    workspaceCache: null,
   }))
   return { id, label: pool.label ?? id, maxConcurrent: pool.maxConcurrent ?? Infinity, members, inflight: 0 }
 })
@@ -427,6 +434,7 @@ function snapshot() {
   return {
     at: new Date(now).toISOString(),
     probeInMs: nextProbeAt > now ? nextProbeAt - now : 0,
+    usageInMs: nextUsageAt > now ? nextUsageAt - now : 0,
     pools: pools.map(p => ({
       id: p.id,
       label: p.label,
@@ -447,6 +455,8 @@ function snapshot() {
         lastError: m.lastError,
         spent: m.spent,
         billing: m.billing,
+        usage: m.usage,
+        usageKind: usageKindOf(m),
       })),
     })),
     models: [...byModel.values()].map(m => ({
@@ -506,7 +516,298 @@ async function probeAll() {
   log('probe done in ' + (Date.now() - t0) + 'ms; ' + allMembers.filter(m => m.cooldownUntil > Date.now()).length + ' cooling')
 }
 
+// ── 上游额度/余额采集：定时读，失败只写错因，不影响转发路径 ──────────────
+let nextUsageAt = USAGE_ENABLED ? Date.now() + 5_000 : 0
+let cookieCache = { at: 0, cookies: [], error: null }
+let cookieInFlight = null
+
+class UsageUnavailable extends Error {}
+
+function usageKindOf(m) {
+  if (m.usageKind) return m.usageKind
+  const u = String(m.baseURL || '')
+  if (u.includes('opencode.ai')) return 'opencode-go'
+  if (u.includes('open-design.ai')) return 'opendesign'
+  if (u.includes('sensenova.cn')) return 'sensenova'
+  return 'none'
+}
+
+function clampPct(n) {
+  const x = Number(n)
+  return Number.isFinite(x) ? Math.min(100, Math.max(0, x)) : null
+}
+
+function usageFromOpencode(data, now = Date.now()) {
+  const u = data?.usage ?? data ?? {}
+  const labels = { rolling: '5 小时', weekly: '本周', monthly: '本月' }
+  const windows = []
+  for (const key of ['rolling', 'weekly', 'monthly']) {
+    const w = u[key]
+    if (!w || typeof w !== 'object') continue
+    windows.push({
+      key,
+      label: labels[key],
+      usedPct: clampPct(w.percent),
+      resetsAt: w.resetsAt ?? w.resets_at ?? null,
+      status: w.status ?? null,
+    })
+  }
+  if (!windows.length) return { kind: 'opencode-go', status: 'error', at: now, message: '响应里没有额度窗口' }
+  return { kind: 'opencode-go', status: 'ok', at: now, plan: 'Go', windows }
+}
+
+function usageFromOpenDesign(data, now = Date.now()) {
+  const windows = []
+  for (const w of data?.designPlanWindows ?? []) {
+    const limit = Number(w.limitCredits)
+    const remaining = Number(w.remainingCredits)
+    const usedPct = Number.isFinite(limit) && limit > 0 && Number.isFinite(remaining)
+      ? clampPct((limit - remaining) / limit * 100) : null
+    windows.push({
+      key: w.kind ?? 'window',
+      label: w.kind === '5h' ? '5 小时' : w.kind === '7d' ? '7 天' : String(w.kind ?? '窗口'),
+      usedPct,
+      remaining: Number.isFinite(remaining) ? remaining : null,
+      limit: Number.isFinite(limit) ? limit : null,
+      unit: 'credits',
+      resetsAt: w.resetsAt ?? w.resets_at ?? null,
+    })
+  }
+  const balanceUsd = Number(data?.wallet?.balanceUsd)
+  const balance = Number.isFinite(balanceUsd) ? { amount: balanceUsd, currency: 'USD', label: '钱包' } : null
+  if (!windows.length && !balance) return { kind: 'opendesign', status: 'error', at: now, message: '响应里没有额度窗口' }
+  const tier = data?.plan?.tier
+  return { kind: 'opendesign', status: 'ok', at: now, plan: tier ? String(tier).toUpperCase() : null, windows, balance }
+}
+
+function usageFromSenseNova(data, now = Date.now()) {
+  const windows = []
+  for (const p of data?.pools ?? data?.data?.pools ?? []) {
+    const name = p.name || (p.pool_type === 'default' ? '通用积分池' : p.pool_type === 'dedicated' ? '专属积分池' : '积分池')
+    const pushWindow = (label, w) => {
+      const remaining = Number(w.remaining ?? w.remaining_credits ?? w.credits_remaining)
+      const limit = Number(w.limit ?? w.total ?? w.credits_limit)
+      const usedPct = Number.isFinite(remaining) && Number.isFinite(limit) && limit > 0
+        ? clampPct((limit - remaining) / limit * 100) : null
+      windows.push({
+        key: name + ':' + label,
+        label: name + (label ? ' · ' + label : ''),
+        poolType: p.pool_type ?? null,
+        usedPct,
+        remaining: Number.isFinite(remaining) ? remaining : null,
+        limit: Number.isFinite(limit) ? limit : null,
+        unit: '积分',
+        resetsAt: w.resets_at ?? w.reset_at ?? w.resetsAt ?? null,
+      })
+    }
+    const w5 = p.window_5h ?? p.window5h ?? p.window_5_h
+    const w7 = p.window_7d ?? p.window7d ?? p.window_7_d
+    if (w5) pushWindow('5 小时', w5)
+    if (w7) pushWindow('7 天', w7)
+    if (!w5 && !w7 && (p.remaining != null || p.limit != null)) pushWindow('', p)
+  }
+  if (!windows.length) return { kind: 'sensenova', status: 'error', at: now, message: '响应里没有积分池窗口' }
+  return { kind: 'sensenova', status: 'ok', at: now, windows }
+}
+
+async function readCdpCookies() {
+  if (typeof WebSocket === 'undefined') throw new Error('当前 Node 没有 WebSocket')
+  const res = await fetch('http://127.0.0.1:' + CDP_PORT + '/json/version', { signal: AbortSignal.timeout(3000) })
+  if (!res.ok) throw new Error('CDP HTTP ' + res.status)
+  const { webSocketDebuggerUrl } = await res.json()
+  const ws = new WebSocket(webSocketDebuggerUrl)
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('连接浏览器调试端口超时')), 5000)
+      ws.onopen = () => { clearTimeout(timer); resolve() }
+      ws.onerror = () => { clearTimeout(timer); reject(new Error('连不上浏览器调试端口 ' + CDP_PORT)) }
+    })
+    const result = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('读浏览器 cookie 超时')), 5000)
+      ws.onmessage = (ev) => {
+        let m
+        try { m = JSON.parse(ev.data) } catch { return }
+        if (m.id !== 1) return
+        clearTimeout(timer)
+        if (m.error) reject(new Error(m.error.message || 'Storage.getCookies 失败'))
+        else resolve(m.result)
+      }
+      ws.send(JSON.stringify({ id: 1, method: 'Storage.getCookies', params: {} }))
+    })
+    return result?.cookies ?? []
+  } finally { try { ws.close() } catch {} }
+}
+
+async function browserCookies(force = false) {
+  const now = Date.now()
+  if (!force && now - cookieCache.at < 60_000) {
+    if (cookieCache.error) throw new Error(cookieCache.error)
+    return cookieCache.cookies
+  }
+  if (cookieInFlight) return cookieInFlight
+  cookieInFlight = (async () => {
+    try {
+      const cookies = await readCdpCookies()
+      cookieCache = { at: Date.now(), cookies, error: null }
+      return cookies
+    } catch (err) {
+      cookieCache = { at: Date.now(), cookies: [], error: String(err?.message ?? err) }
+      throw err
+    } finally { cookieInFlight = null }
+  })()
+  return cookieInFlight
+}
+
+function cookieHeaderFor(cookies, host) {
+  const now = Date.now() / 1000
+  return (cookies ?? []).filter(c => {
+    const d = String(c.domain || '').replace(/^\./, '')
+    const hostOk = host === d || host.endsWith('.' + d)
+    const live = c.session || !c.expires || Number(c.expires) > now
+    return hostOk && live
+  }).map(c => c.name + '=' + c.value).join('; ')
+}
+
+async function getJson(url, opts = {}, timeoutMs = 15_000) {
+  const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(timeoutMs) })
+  const text = await res.text()
+  let data = null
+  try { data = JSON.parse(text) } catch {}
+  return { res, text, data }
+}
+
+async function readOpencodeUsage(m) {
+  const base = String(m.baseURL || '').replace(/\/+$/, '')
+  const url = m.usageUrl || base.replace(/\/openai\/v1$/, '') + '/v1/usage'
+  const { res, text, data } = await getJson(url, { headers: { authorization: 'Bearer ' + m.key, accept: 'application/json' } })
+  if (!res.ok || !data) throw new Error('usage ' + res.status + ' ' + text.slice(0, 100))
+  return usageFromOpencode(data)
+}
+
+async function openDesignWorkspaceFor(m, jar, force = false) {
+  if (m.workspaceId) return m.workspaceId
+  if (!force && m.workspaceCache && Date.now() - m.workspaceCache.at < 600_000) return m.workspaceCache.id
+  const api = 'https://amr-api.open-design.ai'
+  const headers = { cookie: jar, accept: 'application/json', origin: 'https://open-design.ai' }
+  const list = await getJson(api + '/api/v1/workspaces', { headers })
+  if (list.res.status === 401 || list.res.status === 403) throw new UsageUnavailable('OpenDesign 登录态失效，请在浏览器重新登录')
+  if (!list.res.ok) throw new Error('workspaces ' + list.res.status + ' ' + list.text.slice(0, 80))
+  for (const w of list.data?.items ?? []) {
+    const keys = await getJson(api + '/api/v1/workspaces/' + encodeURIComponent(w.workspaceId) + '/runtime-api-keys', { headers })
+    if (!keys.res.ok) continue
+    const hit = (keys.data?.keys ?? []).find(k => k.keyPrefix && m.key && String(m.key).startsWith(k.keyPrefix))
+    if (hit) { m.workspaceCache = { id: w.workspaceId, at: Date.now() }; return w.workspaceId }
+  }
+  throw new UsageUnavailable('浏览器登录的 OpenDesign 账号里没有这把 key')
+}
+
+async function readOpenDesignUsage(m) {
+  const api = 'https://amr-api.open-design.ai'
+  let cookies = await browserCookies()
+  let jar = cookieHeaderFor(cookies, 'amr-api.open-design.ai')
+  if (!jar) throw new UsageUnavailable('浏览器没有 OpenDesign 登录态')
+  let wsId = await openDesignWorkspaceFor(m, jar)
+  const fetchSnap = (id, c) => getJson(api + '/api/v1/workspaces/' + encodeURIComponent(id) + '/billing/snapshot', {
+    headers: { cookie: c, accept: 'application/json', origin: 'https://open-design.ai' },
+  })
+  let r = await fetchSnap(wsId, jar)
+  if (r.res.status === 401 || r.res.status === 403) {
+    cookieCache.at = 0
+    m.workspaceCache = null
+    cookies = await browserCookies(true)
+    jar = cookieHeaderFor(cookies, 'amr-api.open-design.ai')
+    if (!jar) throw new UsageUnavailable('浏览器没有 OpenDesign 登录态')
+    wsId = await openDesignWorkspaceFor(m, jar, true)
+    r = await fetchSnap(wsId, jar)
+    if (r.res.status === 401 || r.res.status === 403) throw new UsageUnavailable('OpenDesign 登录态失效，请在浏览器重新登录')
+  }
+  if (!r.res.ok || !r.data) throw new Error('billing/snapshot ' + r.res.status + ' ' + r.text.slice(0, 100))
+  return usageFromOpenDesign(r.data)
+}
+
+async function readSenseNovaUsage() {
+  const cookies = await browserCookies()
+  const jar = cookieHeaderFor(cookies, 'platform.sensenova.cn')
+  if (!jar) throw new UsageUnavailable('浏览器未登录 SenseNova（登录一次即可）')
+  const { res, text, data } = await getJson('https://platform.sensenova.cn/lite/console/v1/tokenplan/pool-usage', {
+    headers: { cookie: jar, accept: 'application/json', origin: 'https://platform.sensenova.cn' },
+  })
+  if (res.status === 401 || res.status === 403 || String(res.url || '').includes('/login')) {
+    cookieCache.at = 0
+    throw new UsageUnavailable('浏览器未登录 SenseNova（登录一次即可）')
+  }
+  if (!res.ok || !data) {
+    if (/<html/i.test(text)) throw new UsageUnavailable('浏览器未登录 SenseNova（登录一次即可）')
+    throw new Error('pool-usage ' + res.status + ' ' + text.slice(0, 100))
+  }
+  return usageFromSenseNova(data)
+}
+
+async function collectUsage(m) {
+  const kind = usageKindOf(m)
+  if (kind === 'none') return
+  try {
+    const u = kind === 'opencode-go' ? await readOpencodeUsage(m)
+      : kind === 'opendesign' ? await readOpenDesignUsage(m)
+      : await readSenseNovaUsage(m)
+    m.usage = u
+  } catch (err) {
+    m.usage = {
+      kind,
+      status: err instanceof UsageUnavailable ? 'unavailable' : 'error',
+      at: Date.now(),
+      message: String(err?.message ?? err).slice(0, 240),
+    }
+  }
+}
+
+async function usageAll() {
+  if (!USAGE_ENABLED) return
+  const jobs = allMembers.filter(m => m.key && usageKindOf(m) !== 'none').map(m => collectUsage(m))
+  await Promise.allSettled(jobs)
+  nextUsageAt = Date.now() + USAGE_MS
+  const ok = allMembers.filter(m => m.usage?.status === 'ok').length
+  const bad = allMembers.filter(m => m.usage && m.usage.status !== 'ok').map(m => m.id)
+  log('usage done: ' + ok + ' ok' + (bad.length ? ', unavailable/error: ' + bad.join(',') : ''))
+}
+
 function log(msg) { process.stdout.write('[auto-router] ' + msg + '\n') }
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+function clockOf(iso) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const p = n => String(n).padStart(2, '0')
+  return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
+}
+function barTone(remainingPct) {
+  if (remainingPct == null) return '#6272a4'
+  return remainingPct <= 10 ? '#ff5555' : remainingPct <= 30 ? '#f1fa8c' : '#50fa7b'
+}
+function fmtAmount(n) {
+  if (!Number.isFinite(n)) return '?'
+  const abs = Math.abs(n)
+  if (abs >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: 0 })
+  if (abs >= 1) return n.toFixed(2)
+  return n.toFixed(4)
+}
+/** 内嵌页的额度格：窗口剩余百分比条 + 重置时间 + 余额。 */
+function usageHtml(m) {
+  const u = m.usage
+  if (!u) return '<span class="mute">—</span>'
+  if (u.status !== 'ok') return '<span class="warn">' + esc(u.message || (u.status === 'unavailable' ? '不可用' : '读取失败')) + '</span>'
+  const rows = (u.windows ?? []).map(w => {
+    const rem = w.usedPct == null ? null : Math.max(0, 100 - w.usedPct)
+    const amount = w.remaining != null && w.limit != null ? ' <span class="mute">' + fmtAmount(w.remaining) + '/' + fmtAmount(w.limit) + '</span>' : ''
+    return '<div style="white-space:nowrap">' + esc(w.label) + ' <span class="bar"><i style="width:' + (rem ?? 0) + '%;background:' + barTone(rem) + '"></i></span> '
+      + (rem == null ? '?' : Math.round(rem) + '%') + amount
+      + (w.resetsAt ? ' <span class="mute">' + esc(clockOf(w.resetsAt)) + '</span>' : '') + '</div>'
+  })
+  if (u.balance) rows.push('<div class="mute">余额 ' + esc(u.balance.currency === 'USD' ? '$' + u.balance.amount : u.balance.amount + ' ' + u.balance.currency) + '</div>')
+  return rows.join('')
+}
 
 // ── HTTP ─────────────────────────────────────────────────────────────────
 const PAGE = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
@@ -533,8 +834,10 @@ code{color:var(--purple)}
 const fmt = ms => { if (!ms) return '—'; const s=Math.round(ms/1000); return s<60? s+'s' : s<3600? Math.round(s/60)+'m' : s<86400? Math.round(s/3600)+'h' : Math.round(s/86400)+'d' }
 async function tick(){
   const r = await fetch('/status'); const d = await r.json()
-  document.getElementById('meta').textContent = '更新 ' + new Date().toLocaleTimeString('zh-CN')
+    const usageAt = d.pools.flatMap(p => p.members).map(m => m.usage && m.usage.at).filter(Boolean).sort().pop()
+    document.getElementById('meta').textContent = '更新 ' + new Date().toLocaleTimeString('zh-CN')
     + ' · 下次探活 ' + fmt(d.probeInMs)
+    + (usageAt ? ' · 额度更新 ' + new Date(usageAt).toLocaleTimeString('zh-CN') : '')
   document.getElementById('app').innerHTML = d.pools.map(p => {
     const rows = p.members.map(m => {
       const cooling = m.cooldownMs > 0
@@ -547,12 +850,12 @@ async function tick(){
         + '<td>' + state + '</td>'
         + '<td>' + m.served + '</td>'
         + '<td class="mute">' + (m.lastOkAt ? new Date(m.lastOkAt).toLocaleTimeString('zh-CN') : '—') + '</td>'
-        + '<td class="mute">' + (m.billing ? '累计 $' + (m.spent || 0).toFixed(6) + ' · 本次 $' + (m.billing.cost ?? '?') + ' · ' + (m.billing.source || '') : '—') + '</td>'
+        + '<td class="mute">' + usageHtml(m) + '</td>'
         + '<td class="mute" style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + (m.lastError||'') + '">' + (m.lastError || '') + '</td></tr>'
     }).join('')
     return '<section class="pool"><h2><span>' + p.label + '</span><span class="mute">'
       + p.inflight + ' / ' + (p.maxConcurrent ?? '∞') + ' 并发</span></h2>'
-      + '<table><thead><tr><th>账号</th><th>并发</th><th>状态</th><th>请求数</th><th>最近成功</th><th>上游额度读数</th><th>最近错误</th></tr></thead>'
+      + '<table><thead><tr><th>账号</th><th>并发</th><th>状态</th><th>请求数</th><th>最近成功</th><th>额度 / 余额</th><th>最近错误</th></tr></thead>'
       + '<tbody>' + rows + '</tbody></table></section>'
   }).join('')
 }
@@ -775,6 +1078,39 @@ async function selftest() {
   assert(net.cooldownUntil === 0, '单次网络错误不封 key')
   noteNetError(net, { cause: { code: 'ECONNRESET' } })
   assert(noteNetError(net, { cause: { code: 'ECONNRESET' } }).cooled === true && net.cooldownUntil > Date.now(), '60s 内连续 3 次才冷却')
+  // 额度读数：三种上游的响应解析（纯函数，不触网）与 cookie 域名过滤
+  const ocUsage = usageFromOpencode({ usage: {
+    rolling: { status: 'ok', percent: 4, resetsAt: '2026-12-15T15:29:42.000Z' },
+    weekly: { status: 'ok', percent: 28, resetsAt: '2026-12-21T00:00:00.000Z' },
+    monthly: { status: 'ok', percent: 27, resetsAt: '2027-01-08T05:45:53.000Z' },
+  } }, 123)
+  assert(ocUsage.status === 'ok' && ocUsage.windows.length === 3 && ocUsage.windows[0].usedPct === 4, 'opencode /usage 解析出 5h/周/月三个窗口')
+  assert(ocUsage.windows[0].resetsAt === '2026-12-15T15:29:42.000Z', 'opencode 窗口带重置时间')
+  const odUsage = usageFromOpenDesign({
+    plan: { tier: 'go' },
+    wallet: { balanceUsd: '0.1961' },
+    designPlanWindows: [
+      { kind: '5h', remainingCredits: '38738', limitCredits: '50000', resetsAt: '2026-12-15T06:15:32.101Z' },
+      { kind: '7d', remainingCredits: '138379', limitCredits: '150000', resetsAt: '2026-12-21T16:15:32.101Z' },
+    ],
+  }, 123)
+  assert(odUsage.status === 'ok' && odUsage.plan === 'GO', 'OpenDesign 套餐档位')
+  assert(odUsage.windows.length === 2 && Math.abs(odUsage.windows[0].usedPct - 22.524) < 0.01, 'OpenDesign 剩余 credits 换算成已用百分比')
+  assert(odUsage.balance?.amount === 0.1961 && odUsage.balance.currency === 'USD', 'OpenDesign 钱包余额')
+  const snsUsage = usageFromSenseNova({ pools: [
+    { name: '通用积分池', pool_type: 'default', window_5h: { remaining: 89, limit: 100, resets_at: '2026-12-15T10:00:00Z' }, window_7d: { remaining: 100, limit: 100 } },
+    { name: '专属积分池', pool_type: 'dedicated', window_5h: { remaining: '50', limit: '50' } },
+  ] }, 123)
+  assert(snsUsage.status === 'ok' && snsUsage.windows.length === 3, 'SenseNova 多个积分池 × 窗口')
+  assert(snsUsage.windows[0].usedPct === 11 && snsUsage.windows[1].usedPct === 0, 'SenseNova 剩余积分换算成已用百分比')
+  const cookieRows = [
+    { domain: '.open-design.ai', name: 'a', value: '1', expires: 9e12 },
+    { domain: 'amr-api.open-design.ai', name: 'b', value: '2', secure: true },
+    { domain: 'other.example', name: 'c', value: '3' },
+    { domain: 'amr-api.open-design.ai', name: 'old', value: '4', expires: 1 },
+  ]
+  assert(cookieHeaderFor(cookieRows, 'amr-api.open-design.ai') === 'a=1; b=2', 'cookie 按域名后缀取用、过期与跨站不串')
+  assert(cookieHeaderFor(cookieRows, 'platform.sensenova.cn') === '', '没有对应域名的 cookie 时返回空串')
   reset()
   const billM = allMembers[0]
   noteUsage(billM, Buffer.from('data: {"usage":{"opencode":{"billing_source":"go","list_cost":0.000123,"allowance":0.0001}}}'))
@@ -827,5 +1163,11 @@ if (process.argv.includes('--selftest')) {
     const probe = () => { probeAll().catch(e => log('probe failed: ' + e)) }
     setTimeout(probe, 3_000)
     setInterval(probe, PROBE_MS)
+  }
+  if (USAGE_ENABLED) {
+    // 额度读数与探活分开：探活要花 token，额度接口只读不影响上游并发。
+    const usage = () => { usageAll().catch(e => log('usage failed: ' + e)) }
+    setTimeout(usage, 5_000)
+    setInterval(usage, USAGE_MS)
   }
 }
