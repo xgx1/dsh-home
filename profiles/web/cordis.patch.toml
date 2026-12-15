@@ -8,6 +8,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config]
 serverName = "cbm"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "stdio"
         # 2026-10-16 用户要求：UI 开关与端口是 codebase-memory-mcp 的**持久化配置**
         # （`codebase-memory-mcp config list`：ui_enabled=true / ui_port=10010），
@@ -22,6 +24,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config]
 serverName = "ue"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "streamable-http"
 url = "http://127.0.0.1:8000/mcp"
 failOnStartupError = false
@@ -55,6 +59,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config]
 serverName = "unity"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "stdio"
 command = "/home/sx/.local/bin/uvx-no-proxy"
 args = [ "--from", "mcpforunityserver==10.3.0", "mcp-for-unity", "--transport", "stdio" ]
@@ -310,6 +316,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config]
 serverName = "zvecgrep"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "stdio"
         # 2026-10-23：改走本地 stdio 代理 —— 语义检索撞 INDEX_MISSING 时自动后台
         # `zg index`（同根单飞行、独立进程、日志 /tmp/zvec-autoidx.log），并在工具
@@ -330,6 +338,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config]
 serverName = "sculta"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "stdio"
 command = "sculta-mcp"
 args = []
@@ -347,6 +357,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config]
 serverName = "rustgis"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "stdio"
 command = "rustgis-cli"
 args = [ "mcp", "--sample", "--access", "full" ]
@@ -522,6 +534,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config]
 serverName = "rea"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "stdio"
 command = "rea"
 args = [ "mcp" ]
@@ -621,7 +635,7 @@ id = "tool-skill"
 name = "@deepseek-ai/dsh-tool-skill"
 
 [entry.insert.config.plugins.config]
-catalogDescriptionMaxLength = 150
+catalogDescriptionMaxLength = 100
 excludedSkills = [
   "thinking-bounded-rationality",
   "thinking-circle-of-competence",
@@ -763,6 +777,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config.plugins.config]
 serverName = "ue"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "streamable-http"
 url = "http://127.0.0.1:8000/mcp"
 failOnStartupError = false
@@ -778,6 +794,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config.plugins.config]
 serverName = "unity"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "stdio"
 command = "/home/sx/.local/bin/uvx-no-proxy"
 args = [ "--from", "mcpforunityserver==10.3.0", "mcp-for-unity", "--transport", "stdio" ]
@@ -950,7 +968,7 @@ id = "tool-skill"
 name = "@deepseek-ai/dsh-tool-skill"
 
 [entry.insert.config.plugins.config]
-catalogDescriptionMaxLength = 150
+catalogDescriptionMaxLength = 100
 excludedSkills = [
   "thinking-bounded-rationality",
   "thinking-circle-of-competence",
@@ -1090,6 +1108,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config.plugins.config]
 serverName = "ue"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "streamable-http"
 url = "http://127.0.0.1:8000/mcp"
 failOnStartupError = false
@@ -1105,6 +1125,8 @@ name = "@deepseek-ai/dsh-mcp-client"
 
 [entry.insert.config.plugins.config]
 serverName = "unity"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
 transport = "stdio"
 command = "/home/sx/.local/bin/uvx-no-proxy"
 args = [ "--from", "mcpforunityserver==10.3.0", "mcp-for-unity", "--transport", "stdio" ]
