@@ -7,7 +7,7 @@ disabled = true
 
 # 2026-12-15 PTC 热池（Windows 本地 ptc-runtime-node 才认识这三个键；Linux 侧配置不受影响）：
 #   常驻 3 个还没绑定会话的备用 worker；会话关闭后最多留 8 个 worker 30 分钟，30 分钟内同一 Session 重开直接接管原进程（变量还在）。
-#   每只 worker 实测约 65-68 MB；把这些数改成 0 就回到原来的来一个开一个、关了立刻杀。
+#   每只 worker 连同 subprocess runner 实测约 130 MB（worker 本体 65-68 MB）；把这些数改成 0 就回到原来的来一个开一个、关了立刻杀。
 [[entry]]
 id = "ptc-runtime"
 
