@@ -217,6 +217,20 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
   `NATIVE_IO: Writing a helper request failed`。`dotnet publish` 不清输出目录：删掉整个
   `packages/experimental/cua-windows/native/bin/win-x64` 再按 `native-build.ts` 的命令 publish
   （`entry/CuaWindows.csproj -c Release -r win-x64 --self-contained true -p:EnableWindowsTargeting=true`）即可。
+  本地已按要求改回 .NET 11 构建（见下条）。
+- **cua-windows helper 本地改用 .NET 11（2026-12-15，用户要求「只用最新的 dotnet11」）**：上游 PR #9525 为缩体积把
+  `native/entry/CuaWindows.csproj` / `native/protocol/CuaProtocol.csproj` 换成 net48；这里把它们改回
+  `net11.0-windows10.0.19041`（本机只有 SDK 11.0.101），去掉 `Microsoft.NETFramework.ReferenceAssemblies`、`Polyfill`、
+  `Microsoft.Windows.SDK.Contracts`（它的 TargetPlatformMinVersion 10.0.26100 与 19041 冲突；WinRT 投影在 net11 自带），
+  并把 4 处 net48 专用 API 还原成 net11 写法：删掉 `entry/FrameworkIpc.cs`，`NativeServer` 用
+  `PipeOptions.CurrentUserOnly`、`SharedRuntime` 用 `NamedWaitHandleOptions` 互斥体、`WindowCapture` 用回
+  `WinRT.MarshalString`/`MarshalInspectable`/`MarshalInterface`。这些都是 `deepseek-harness` 生产检出里的**未提交本地改动**
+  （csproj、3 个 .cs、删 1 个文件、2 个 `packages.lock.json`，另加未跟踪的 `native/NuGet.Config`），上游一更新就会被覆盖，要重做。
+  产物 `native/bin/win-x64` 是 self-contained：511 个文件约 205 MB（net48 版才 4.5 MB）。`tests/`、`desktop-tests/` 还是 net10 TFM，没动。
+  本机 `dotnet restore` 对 nuget.org 极慢（几十 KB/s，常挂住），`native/NuGet.Config` 把包源整个指到华为镜像
+  `https://mirrors.huaweicloud.com/repository/nuget/v3/index.json`（8 秒下完 44 MB 的 runtime pack），宿主重启自带的
+  `dotnet publish` 才秒过；删掉这个文件就回到慢源。验证：`dsh-cua-windows.runtimeconfig.json` 为 `tfm: net11.0` / 11.0.1，
+  进程加载 `coreclr 11.0.126`，重启后 `cua.getCapabilities()`/cua.listApps 正常。
 - **home 级 user patch 层只认 `cordis.patch.toml`**：启动路径是
   `resolveProfilePatchPath($DSH_HOME)`（TOML 优先），而 `dsh --dump-config` 走的是
   `homePatchPath()`（写死 `cordis.patch.yml`）。所以 `arkcli helper` 之类写出来的
