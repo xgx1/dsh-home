@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * auto-router：把 DSH 的一个 provider 扇到多个上游账号。
- * 每 key 并发闸门 + 每池并发闸门 + 429/402 冷却换号 + 每小时探活 + /status 页面。
+ * 每 key 并发闸门 + 每池并发闸门 + 429/402 冷却换号 + SenseNova tpm 限速原地延迟重试 + 每小时探活 + /status 页面。
  *
  * 只做转发与准入，不改请求体语义：body 原样转发，仅替换 model 与鉴权头。
  */
@@ -25,11 +25,28 @@ const PROBE_ENABLED = config.probe !== false
 const WAIT_MS = Math.min(Math.max(config.waitMs ?? 25_000, 0), 120_000)
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
 const QUOTA_COOL_2_MS = 3 * 86_400_000  // 恢复后仍耗尽升级冷却 3d
+// SenseNova 的分钟级 TPM 桶打满（429 tpm exhausted / EndpointTPMExceeded）不是额度用光：
+// 不冷却、不换号，原地等 10s 重试 3 次；仍是同一个错误就把上游 429 原样交回调用方。
+const TPM_RETRY_DELAY_MS = Math.max(0, config.tpmRetryDelayMs ?? 10_000)
+const TPM_MAX_RETRIES = Math.max(0, config.tpmMaxRetries ?? 3)
 const QUOTA_RE = /quota|exhaust|insufficient_balance|freeusagelimit|tier_limit_exceeded|(?:usage|credit|monthly|weekly|plan|spending)[_\s-]?limit|billing/i
 // 每分钟桶（如 sensenova 的 "tpm exhausted"）是限速不是额度：命中按普通 429 冷却，别一封信封 3h。
 const RATE_WINDOW_RE = /(?:^|[^a-z])(?:tpm|rpm|tpd|rpd|per[ _-]?minute|rate[ _-]?limit)(?:[^a-z]|$)/i
 const isQuotaExhausted = (status, text = '') => status === 402
   || ((status === 429 || status === 403) && QUOTA_RE.test(text) && !RATE_WINDOW_RE.test(text))
+/** SenseNova 429：tpm 每分钟桶打满（用户报的 tpm exhausted/code 8，以及实测的 EndpointTPMExceeded）。 */
+function isTpmExhausted(status, text = '') {
+  if (status !== 429) return false
+  let err = null
+  try { err = JSON.parse(text)?.error ?? null } catch {}
+  if (!err || typeof err !== 'object') return false
+  const msg = String(err.message ?? '')
+  const type = String(err.type ?? '')
+  const code = String(err.code ?? '')
+  if (type === 'quota_exceeded_error' && code === '8' && /tpm/i.test(msg)) return true
+  if (/EndpointTPMExceeded/i.test(code)) return true
+  return false
+}
 // 上游有时直接给 reset_at：按它冷却比拍脑袋 3h/3d 准。
 const resetAtFrom = text => {
   const at = Date.parse(/"reset_at"\s*:\s*"([^"]+)"/.exec(text ?? '')?.[1] ?? '')
@@ -185,6 +202,20 @@ function retryAfterMs(res) {
   return Number.isFinite(at) ? Math.min(Math.max(at - Date.now(), 1000), 600_000) : null
 }
 
+/** 可被请求 abort 打断的等待：调用方断开就别继续占着槽位等重试。 */
+function sleepAbortable(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const abortErr = () => Object.assign(new Error('aborted'), { name: 'AbortError' })
+    if (signal?.aborted) return reject(abortErr())
+    const onAbort = () => { clearTimeout(timer); reject(abortErr()) }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener?.('abort', onAbort, { once: true })
+  })
+}
+
 /** 网关级故障（Cloudflare 524 / 5xx）退避更久，免得每次溢出都让调用方白等上游超时。 */
 function cooldownFor(res, status) {
   const ra = retryAfterMs(res)
@@ -312,7 +343,7 @@ async function forward(body, signal, inbound) {
     }
     member.served++
     try {
-      const res = await attempt(member, body, signal, inbound)
+      let res = await attempt(member, body, signal, inbound)
       if (res.status >= 200 && res.status < 300) {
         member.lastOkAt = Date.now()
         member.lastError = null
@@ -321,7 +352,36 @@ async function forward(body, signal, inbound) {
         pinSession(def, prefer, member)
         return { res, member, pool, release }
       }
-      const text = await res.text()
+      let text = await res.text()
+      // SenseNova tpm 桶打满：不冷却不换号，延迟 10s 原地重试，最多 3 次；
+      // 3 次后还是同一个错误就把上游 429 原样返回（body 一字不改）。
+      if (isTpmExhausted(res.status, text)) {
+        let retries = 0
+        member.lastError = res.status + ' ' + text.slice(0, 240)
+        while (retries < TPM_MAX_RETRIES) {
+          retries++
+          log('tpm-retry ' + member.id + ' wait ' + fmtDuration(TPM_RETRY_DELAY_MS) + ' (' + retries + '/' + TPM_MAX_RETRIES + ')')
+          await sleepAbortable(TPM_RETRY_DELAY_MS, signal)
+          res = await attempt(member, body, signal, inbound)
+          if (res.status >= 200 && res.status < 300) break
+          text = await res.text()
+          if (!isTpmExhausted(res.status, text)) break
+          member.lastError = res.status + ' ' + text.slice(0, 240)
+        }
+        if (res.status >= 200 && res.status < 300) {
+          member.lastOkAt = Date.now()
+          member.lastError = null
+          member.quotaStrikes = 0
+          member.netFails = null
+          pinSession(def, prefer, member)
+          return { res, member, pool, release }
+        }
+        if (isTpmExhausted(res.status, text)) {
+          member.lastError = res.status + ' ' + text.slice(0, 240)
+          log('tpm-giveup ' + member.id + ' after ' + retries + ' retries -> ' + res.status)
+          return { res: rawResponse(res, text), member, pool, release }
+        }
+      }
       member.lastError = res.status + ' ' + text.slice(0, 240)
       if (!shouldSwitch(res.status, text)) {
         return { res: jsonResponse(res.status, text), member, pool, release }
@@ -341,6 +401,16 @@ async function forward(body, signal, inbound) {
 
 function jsonResponse(status, text) {
   return { status, headers: new Map([['content-type', 'application/json']]), textBody: text }
+}
+
+/** 上游响应原样透传：status + 原始 body + content-type / retry-after。 */
+function rawResponse(upstreamRes, text) {
+  const headers = new Map()
+  const ct = upstreamRes.headers?.get?.('content-type')
+  if (ct) headers.set('content-type', ct)
+  const ra = upstreamRes.headers?.get?.('retry-after')
+  if (ra) headers.set('retry-after', ra)
+  return { status: upstreamRes.status, headers, textBody: text }
 }
 
 function snapshot() {
@@ -537,7 +607,10 @@ const server = createServer(async (req, res) => {
       const { res: up, release, member } = out
       try {
         if (up.textBody !== undefined) {
-          res.writeHead(up.status, { 'content-type': 'application/json; charset=utf-8' })
+          const headers = {}
+          for (const [k, v] of up.headers ?? []) headers[k] = v
+          if (!headers['content-type']) headers['content-type'] = 'application/json; charset=utf-8'
+          res.writeHead(up.status, headers)
           return res.end(up.textBody)
         }
         const headers = { 'content-type': up.headers.get('content-type') ?? 'application/json' }
@@ -656,6 +729,12 @@ function selftest() {
   assert(isQuotaExhausted(429, 'prefill_cap_refused') === false, '429 prefill_cap_refused 不算耗尽')
   assert(isQuotaExhausted(403, '<!doctype html>Access denied') === false, 'Cloudflare 403 不算耗尽')
   assert(isQuotaExhausted(429, '{"error":{"message":"tpm exhausted"}}') === false, '每分钟桶 tpm 只算限速，不封 3h')
+  assert(isQuotaExhausted(429, '{"error":{"message":"resource pool tpm exhausted","type":"quota_exceeded_error","code":"8"}}') === false, 'tpm exhausted(code 8) 不算额度耗尽')
+  assert(isTpmExhausted(429, '{"error":{"message":"tpm exhausted","type":"quota_exceeded_error","code":"8"}}') === true, 'SenseNova tpm exhausted 识别')
+  assert(isTpmExhausted(429, '{"error":{"message":"resource pool tpm exhausted","type":"quota_exceeded_error","code":"8"}}') === true, 'resource pool tpm exhausted 识别')
+  assert(isTpmExhausted(429, '{"error":{"message":"inference exceeds tpm/rpm limit","type":"rate_limit_error","code":"RateLimitExceeded.EndpointTPMExceeded"}}') === true, 'EndpointTPMExceeded 识别')
+  assert(isTpmExhausted(429, '{"error":{"message":"rpm limit reached"}}') === false, '普通 rpm 429 不走 tpm 原地重试')
+  assert(isTpmExhausted(402, '{"error":{"message":"tpm exhausted","type":"quota_exceeded_error","code":"8"}}') === false, '402 不走 tpm 重试')
   assert(isQuotaExhausted(429, '{"error":{"message":"rpm limit reached"}}') === false, 'rpm 同理')
   assert(Math.abs((resetAtFrom('{"reset_at":"' + new Date(Date.now() + 7_200_000).toISOString() + '"}') ?? 0) - 7_200_000) < 5_000, 'reset_at 转成冷却毫秒')
   assert(resetAtFrom('no reset here') === null, '没有 reset_at 时返回 null 走默认档')
