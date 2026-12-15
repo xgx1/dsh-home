@@ -15,3 +15,18 @@ id = "ptc-runtime"
 warmPoolSize = 3
 maxParkedWorkers = 8
 parkRetentionMs = 1800000
+
+# 2026-12-15 自动电脑操作：启用显式系统键鼠请求，并关闭其每次会话的人工审批。
+# 应用级授权不走这里：首次操作每个应用仍由用户在授权卡片选择（可保存为始终允许）。
+[[entry]]
+id = "ui-cua"
+
+[entry.config]
+blockSystemInput = false
+
+[[entry]]
+id = "cua-windows"
+
+[entry.config]
+agentPreset = "ptc"
+requireSystemInputApproval = false
