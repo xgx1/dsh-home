@@ -56,7 +56,14 @@ if (Test-Path $cfgWin) { $env:AUTO_ROUTER_CONFIG = $cfgWin }
 elseif (Test-Path $cfgLinux) { $env:AUTO_ROUTER_CONFIG = $cfgLinux; W 'WARN 没有 windows 配置，退回 Linux 配置（凭据路径可能不存在）' }
 else { W 'FAIL 找不到 auto-router 配置'; exit 1 }
 
-$node = (Get-Command node -ErrorAction SilentlyContinue).Source
+# 与 dsh-web-launch.ps1 同源：tmp\node-runtime.txt 指定的运行时优先，没有覆盖才用 PATH 的 node
+$node = $null
+$nodeOverride = Join-Path $DshHome 'tmp\node-runtime.txt'
+if (Test-Path $nodeOverride) {
+  $override = (Get-Content $nodeOverride -Raw -ErrorAction SilentlyContinue)
+  if ($override) { $override = $override.Trim(); if (Test-Path $override) { $node = $override } }
+}
+if (-not $node) { $node = (Get-Command node -ErrorAction SilentlyContinue).Source }
 if (-not $node) {
   $candidates = @(
     (Join-Path $env:USERPROFILE 'scoop\apps\nodejs-lts\current\node.exe'),

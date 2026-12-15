@@ -6,10 +6,10 @@ name = "dsh-view-panel"
 disabled = true
 
 # 2026-12-15 PTC 激进档（Windows 本地 ptc-runtime-node 才认识这些键；Linux 侧配置不受影响）：
-#   - 自编 Node（V8 指针压缩 / 4GB 堆上限 / Temporal 关闭 / 完整 ICU）只用于 PTC worker，宿主仍是官方 v8-canary；删掉 [entry.config.launch] 就回退宿主 Node。
+#   - 自编 Node（V8 指针压缩 / 4GB 堆上限 / Temporal 开启 / 完整 ICU）用于全部 node.exe：宿主经 ~/.dsh/tmp/node-runtime.txt，PTC worker 另由下面 executable 指定；删掉 [entry.config.launch] 则 worker 回退宿主 Node。
 #   - 常驻 8 个未绑定会话的备用 worker；会话关闭后最多留 32 个 worker 7 天（604800000ms），重开直接接管原进程，变量还在。
-#   - 实测每只自定义 worker 空载约 47 MB（官方 canary 72-73 MB），连 subprocess runner 约 116 MB（之前约 141 MB）。
-#   - 把 warmPoolSize/maxParkedWorkers/parkRetentionMs 改成 0 就回到原来的来一个开一个、关了立刻杀；上限估计：8 个备用约 0.93 GB，32 个离场槽位空载约 3.7 GB（每个还能留最多 512MB 堆）。
+#   - 内存：上一版 Temporal-off 自编 worker 空载实测 47 MB（官方 canary 72-73 MB）；本版全量切换后工作集采样每只 worker 约 59-63 MB、runner 约 64 MB（含活跃/暖池，随负载波动；未重跑严格基准）。
+#   - 把 warmPoolSize/maxParkedWorkers/parkRetentionMs 改成 0 就回到原来的来一个开一个、关了立刻杀；粗估：8 个温备（worker+runner）约 1 GB，32 个离场槽位空载约 4 GB（每个还能留最多 512MB 堆）。
 [[entry]]
 id = "ptc-runtime"
 
@@ -20,7 +20,7 @@ parkRetentionMs = 604800000
 
 [entry.config.launch]
 kind = "node-script"
-executable = "C:/Users/Admin/Project/MyAI/node-runtime/node-v28.0.0-v8pc-win-x64/node.exe"
+executable = "C:/Users/Admin/Project/MyAI/node-runtime/node-v28.0.0-v8pc-temporal-win-x64/node.exe"
 
 # 2026-12-15 自动电脑操作：启用显式系统键鼠请求，并关闭其每次会话的人工审批。
 # 应用级授权不走这里：首次操作每个应用仍由用户在授权卡片选择（可保存为始终允许）。
