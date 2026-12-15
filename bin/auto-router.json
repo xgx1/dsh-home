@@ -45,7 +45,7 @@
           "label": "open-design-go",
           "baseURL": "https://amr-link.open-design.ai/v1",
           "keyRef": "OPEN_DESIGN_GO_API_KEY",
-          "model": "deepseek-v4.1-flash-eco",
+          "model": "deepseek-v4.1-flash-1214",
           "maxConcurrent": 1
         },
         {
@@ -53,7 +53,7 @@
           "label": "open-design-go-2",
           "baseURL": "https://amr-link.open-design.ai/v1",
           "keyRef": "OPEN_DESIGN_GO_API_KEY_2",
-          "model": "deepseek-v4.1-flash-eco",
+          "model": "deepseek-v4.1-flash-1214",
           "maxConcurrent": 1
         }
       ]
