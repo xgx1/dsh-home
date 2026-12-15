@@ -1,5 +1,5 @@
 #Requires -Version 5
-# 安装/修复 Windows 侧 dsh-web 计划任务（:3080 开机自启 + 5 分钟看门狗）。
+# 安装/修复 Windows 侧 dsh-web 计划任务（:3080 开机自启 + 1 分钟看门狗）。
 #
 # 用法：pwsh -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\deploy\windows\install-dsh-web-task.ps1
 #
@@ -31,7 +31,9 @@ Register-ScheduledTask -TaskName 'dsh-web' -Xml $xml -Force | Out-Null
 
 Start-ScheduledTask -TaskName 'dsh-web'
 Start-Sleep -Seconds 20
-$listen = Get-NetTCPConnection -LocalPort 3080 -State Listen -ErrorAction SilentlyContinue
+# 本机 Get-NetTCPConnection 的监听行 State 为空，不能用 -State Listen（会假阴性）；按 RemotePort -eq 0 或 State Listen 认
+$listen = Get-NetTCPConnection -LocalPort 3080 -ErrorAction SilentlyContinue |
+  Where-Object { $_.RemotePort -eq 0 -or $_.State -eq 'Listen' } | Select-Object -First 1
 $info = Get-ScheduledTaskInfo -TaskName 'dsh-web'
 if (-not $listen) {
   Write-Host 'FAIL: 3080 not listening; tail of dsh-web.log:' -ForegroundColor Red

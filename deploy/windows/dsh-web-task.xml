@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>DSH Web UI (:3080) - 开机自启 + 5 分钟看门狗（修自 2026-11-24）</Description>
+    <Description>DSH Web UI (:3080) - 开机自启 + 1 分钟看门狗（修自 2026-11-24）</Description>
     <URI>\dsh-web</URI>
   </RegistrationInfo>
   <Principals>
@@ -36,7 +36,7 @@
       <Enabled>true</Enabled>
       <StartBoundary>2026-11-01T00:00:00</StartBoundary>
       <Repetition>
-        <Interval>PT5M</Interval>
+        <Interval>PT1M</Interval>
         <Duration>P3650D</Duration>
         <StopAtDurationEnd>false</StopAtDurationEnd>
       </Repetition>
