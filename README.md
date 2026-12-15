@@ -24,7 +24,7 @@
 | `.env` / `**/.env` | 本机环境层，本身就构成一份凭据 |
 | `sessions/` `attachments/` `cache/` | 纯本机运行时数据（~190MB）。`sessions/` 目录名按项目路径编码，换设备即失效 |
 | `storages/` `task-manager/` | 全是本机绝对路径的本机状态，跨设备会互相覆盖 |
-| `skills/` | 根目录下的 500 条**全是软链**（数量随源仓变化，别当常数），由 `dsh-extensions/install-skill.sh` 从仓库外部生成。注意 `.gitignore` 里写的是 `/skills/`（锚定根目录）——`.agent-presets/*/skills/` 是 preset 自带的技能，属于要跟踪的内容，别把它一起吞掉 |
+| `skills/` | 根目录下的技能**全是软链**（数量随源仓变化，别当常数；2026-12-16 瘦身后约 360 条），由 `dsh-extensions/install-skill.sh` 从仓库外部生成。注意 `.gitignore` 里写的是 `/skills/`（锚定根目录）——`.agent-presets/*/skills/` 是 preset 自带的技能，属于要跟踪的内容，别把它一起吞掉 |
 | `bin/hypr-place` `evolve/` | 本机专属（前者依赖 Hyprland；后者含 `rubric.key`）。`bin/` 已按 `bin/*` 整体忽略，只反选上面两个可移植脚本 |
 | `profiles/*/node_modules/` | 依赖产物，靠 `nub install` 重建 |
 
@@ -76,7 +76,7 @@ git fetch origin && git checkout -f main
 cd ~/.dsh/profiles/web && nub install
 mkdir -p patches        # 空目录不进 git，但组成需要它存在
 
-# 4. 重建技能软链（当前 500 条，指向 dsh-extensions/skills/）
+# 4. 重建技能软链（数量随源仓变化，当前 363 条；指向 dsh-extensions/skills/）
 /mnt/Storage/projects-legacy/MyAI/dsh-extensions/install-skill.sh
 
 # 5. 重建凭据（三选一，优先级从高到低）
