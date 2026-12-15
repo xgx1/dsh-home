@@ -1059,7 +1059,7 @@ role = "exec"
 id = "ego-browser"
 
 [entry.config]
-egoBin = "/home/sx/.local/share/ego-lite-runtime/bin/ego-shared-bili.mjs"
+egoBin = "/home/sx/.local/share/ego-lite-runtime/bin/ego-shared.mjs"
 idleTimeoutMin = 0
 chromePath = "/opt/helium-browser-bin/helium"
 chromeArgs = "--load-extension=/usr/local/share/browser-themes/dracula --enable-features=VerticalTabs,VaapiVideoDecoder,VaapiIgnoreDriverChecks"
