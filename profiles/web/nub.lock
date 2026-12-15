@@ -49,10 +49,13 @@ importers:
         version: 0.3.0
       dsh-openviking-manager:
         specifier: ^0.9.1
-        version: 0.9.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin)
+        version: 0.9.1(@openviking/dsh-memory-plugin@mnt+Storage+projects-legacy+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin)
       dsh-perf-mode:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-perf-mode
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-perf-mode
+      dsh-ptc-lean:
+        specifier: link:/home/sx/projects/dsh-ptc-lean
+        version: link:/home/sx/projects/dsh-ptc-lean
       dsh-task-manager:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
@@ -154,7 +157,7 @@ snapshots:
 
   dsh-openviking-enhance@0.3.0: {}
 
-  dsh-openviking-manager@0.9.1(@openviking/dsh-memory-plugin@..+..+projects+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin):
+  dsh-openviking-manager@0.9.1(@openviking/dsh-memory-plugin@mnt+Storage+projects-legacy+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin):
     dependencies:
       acorn: 8.19.0
     optionalDependencies:
