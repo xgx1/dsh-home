@@ -635,6 +635,9 @@ id = "tool-skill"
 name = "@deepseek-ai/dsh-tool-skill"
 
 [entry.insert.config.plugins.config]
+# excludedSkills：整名排除（目录 + 显式 skill() 加载 + 用户 /name 一起挡）。
+# 其中 24 个 thinking-* 同时带 disable-model-invocation: true（本来就进不了目录）；
+# 保留在名单里是为了连显式调用也挡，不是目录瘦身手段（整组停用见 dsh-extensions/skills.disabled）。
 catalogDescriptionMaxLength = 100
 excludedSkills = [
   "thinking-bounded-rationality",
@@ -968,6 +971,9 @@ id = "tool-skill"
 name = "@deepseek-ai/dsh-tool-skill"
 
 [entry.insert.config.plugins.config]
+# excludedSkills：整名排除（目录 + 显式 skill() 加载 + 用户 /name 一起挡）。
+# 其中 24 个 thinking-* 同时带 disable-model-invocation: true（本来就进不了目录）；
+# 保留在名单里是为了连显式调用也挡，不是目录瘦身手段（整组停用见 dsh-extensions/skills.disabled）。
 catalogDescriptionMaxLength = 100
 excludedSkills = [
   "thinking-bounded-rationality",
