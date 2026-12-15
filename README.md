@@ -231,6 +231,17 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
   `https://mirrors.huaweicloud.com/repository/nuget/v3/index.json`（8 秒下完 44 MB 的 runtime pack），宿主重启自带的
   `dotnet publish` 才秒过；删掉这个文件就回到慢源。验证：`dsh-cua-windows.runtimeconfig.json` 为 `tfm: net11.0` / 11.0.1，
   进程加载 `coreclr 11.0.126`，重启后 `cua.getCapabilities()`/cua.listApps 正常。
+- **cua-windows helper 的 AOT / 性能调优（2026-12-15，用户要求「占用换时间」）**：`native/entry/CuaWindows.csproj` 加
+  `PublishReadyToRun=true` + `PublishReadyToRunComposite=true`，crossgen2 把应用 + 框架预编译成一个 145 MB 的
+  `dsh-cua-windows.r2r.dll` composite R2R 镜像；runtimeconfig 里加 `System.GC.RetainVM=true`、`System.Runtime.TieredPGO=true`。
+  产物 512 个文件约 272 MB（纯 net11 是 205 MB）；首次 publish 约 65–90 秒（要从镜像下 `Microsoft.NETCore.App.Crossgen2.win-x64` 11.0.1）。
+  实测（`dsh-cua-windows.exe --help` 启动耗时，交替采样中位数）：net11 未优化 59.1 ms → R2R 50.8 ms（约 −14%）。
+  NativeAOT 没做：工程开了 `UseWPF`/`UseWindowsForms`（`System.Windows.Automation`、`System.Drawing`、WindowsAPICodePack），
+  NativeAOT 不支持；协议层还用 `System.Text.Json` 反射序列化和 JsonSchema.Net，不在最小改动范围。
+  Server GC 试过又撤了：`DOTNET_gcServer=1` 下启动中位数 54.9 → 64.2 ms，只测到启动变慢。
+  ⚠️ 本机系统代理 `ProxyEnable=1` 指向 `127.0.0.1:7897` 但那个端口没有监听，走系统代理的 .NET NuGet 还原会 `NU1301` 失败
+  （`curl.exe` 不走系统代理所以正常）。本轮 publish 时临时把注册表 `ProxyEnable` 置 0、结束后已还原为 1；代理程序没起来前，
+  任何要联网还原的 dotnet restore/publish 都得先处理它。
 - **home 级 user patch 层只认 `cordis.patch.toml`**：启动路径是
   `resolveProfilePatchPath($DSH_HOME)`（TOML 优先），而 `dsh --dump-config` 走的是
   `homePatchPath()`（写死 `cordis.patch.yml`）。所以 `arkcli helper` 之类写出来的
