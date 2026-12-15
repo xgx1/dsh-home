@@ -1,4 +1,12 @@
 # Your patch layer for this dsh profile, applied after every bundle layer:
 # a top-level YAML array of loader patch entries (id-targeted config
 # overrides, disables, and insert lists; `!!js` expressions allowed).
-[]
+
+# 目录描述截断：base 的 tool-skill 没有 config（用默认 500 字符），一次性 headless
+# 会话的系统提示因此会把 336 条技能描述原样塞进去（实测 98,712 字符 ≈ 24.7K tokens/次）。
+# web 侧同一个值设为 100（profiles/web/cordis.patch.toml）；这里对齐，实测 ~40K 字符。
+# excludedSkills 名单不在这里重复：headless 是脚本用的短会话，那 38 个名字里 24 个
+# 本来就 disable-model-invocation，剩下的收益小；权威名单只放 web 一处，避免漂移。
+- id: tool-skill
+  config:
+    catalogDescriptionMaxLength: 100
