@@ -1,7 +1,7 @@
 {
   "_comment": "Windows 侧 auto-router 配置（bin/auto-router-launch.ps1 以 AUTO_ROUTER_CONFIG 指向）。与 bin/auto-router.json（Linux 侧）保持一致，只差 credentials 路径：池子、成员数（ocgo×3 / odgo×2）、模型与并发都照抄 Linux。凭据名同名（OPENCODE_GO_API_KEY{,_2,_3}、OPEN_DESIGN_GO_API_KEY{,_2}）已补进本机 .credentials.yaml（2026-12-13 实测：3 把 ocgo 全 200；odgo-1 200、odgo-2 仍 402 coding_plan_exhausted、2026-12-15 重置）。",
   "host": "127.0.0.1",
-  "port": 5099,
+  "port": 10003,
   "credentials": "C:/Users/Admin/.dsh/.credentials.yaml",
   "cooldownMs": 60000,
   "probeIntervalMs": 3600000,

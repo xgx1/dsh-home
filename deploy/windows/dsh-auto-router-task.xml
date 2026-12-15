@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>DSH auto-router (:5099) - llm-pi-ai 默认 provider 的本地路由；开机自启 + 5 分钟看门狗（2026-12-13 新增）</Description>
+    <Description>DSH auto-router (:10003) - llm-pi-ai 默认 provider 的本地路由；开机自启 + 5 分钟看门狗（2026-12-13 新增）</Description>
     <URI>\dsh-auto-router</URI>
   </RegistrationInfo>
   <Principals>

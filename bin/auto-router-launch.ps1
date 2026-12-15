@@ -1,6 +1,6 @@
 #Requires -Version 5
 <#
-  auto-router-launch.ps1 —— Windows 侧把 ~/.dsh/bin/auto-router.mjs 拉起来（127.0.0.1:5099）。
+  auto-router-launch.ps1 —— Windows 侧把 ~/.dsh/bin/auto-router.mjs 拉起来（127.0.0.1:10003）。
 
   去壳（2026-12-13）：-Service 模式下通过 start-detached.ps1 把日志句柄直接交给 node.exe（DETACHED_PROCESS），
   拉起后 pwsh 立刻退出，不再常驻吃内存，也不留 conhost.exe；5 分钟看门狗重入幂等。
@@ -19,7 +19,7 @@ $cfgLinux = Join-Path $DshHome 'bin\auto-router.json'
 $logDir = Join-Path $DshHome 'logs'
 $log = Join-Path $logDir 'auto-router.log'
 $launcher = Join-Path $DshHome 'bin\start-detached.ps1'
-$Port = 5099
+$Port = 10003
 
 function Test-Listen([int]$p) {
   try {
@@ -31,7 +31,7 @@ function Test-Listen([int]$p) {
   } catch { return $false }
 }
 
-# 幂等：看门狗每 5 分钟重入一次，5099 已在监听就静默秒退（不刷日志、不锁文件）
+# 幂等：看门狗每 5 分钟重入一次，10003 已在监听就静默秒退（不刷日志、不锁文件）
 if (Test-Listen $Port) { exit 0 }
 
 $null = New-Item -ItemType Directory -Force -Path $logDir

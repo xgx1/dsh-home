@@ -15,7 +15,7 @@
   重启前为什么要有预检：`~/.dsh` 的 main 是两台机器共用的一条线，Linux 侧改完的
   `profiles/web/cordis.patch.toml` 拉到 Windows 后可能引用本机没有的东西
   （2026-12-13 实况：bundle `dsh-auto-continue` 解析不到、4 条 `patch: entry not found`、
-  唯一的 llm provider `auto-router` 指向 `http://127.0.0.1:5099` 而 5099 上没人监听）。
+  唯一的 llm provider `auto-router` 指向 `http://127.0.0.1:10003` 而 10003 上没人监听）。
   盲目重启 = 把能用的旧进程换成不能用配置，页面能开、一发消息就连接失败。
 
   用法：
@@ -159,13 +159,13 @@ if (-not $VerifyOnly) {
     }
     foreach ($p in ($localPorts | Sort-Object -Unique)) {
       if (Test-PortListening $p) { W ("preflight: 本地 provider 端口 {0} 有监听" -f $p) }
-      elseif ($p -eq 5099 -and (Get-ScheduledTask -TaskName 'dsh-auto-router' -ErrorAction SilentlyContinue)) {
+      elseif ($p -eq 10003 -and (Get-ScheduledTask -TaskName 'dsh-auto-router' -ErrorAction SilentlyContinue)) {
         # auto-router 是 dsh 默认 provider 的本机路由：计划任务在就直接拉起来，不用人工救
-        W 'preflight: 5099 无人监听，拉起计划任务 dsh-auto-router'
+        W 'preflight: 10003 无人监听，拉起计划任务 dsh-auto-router'
         Start-ScheduledTask -TaskName 'dsh-auto-router' -ErrorAction SilentlyContinue
         $up = $false
-        for ($i = 0; $i -lt 15; $i++) { Start-Sleep -Seconds 2; if (Test-PortListening 5099) { $up = $true; break } }
-        if ($up) { W 'preflight: 5099 已就绪（auto-router 拉起成功）' }
+        for ($i = 0; $i -lt 15; $i++) { Start-Sleep -Seconds 2; if (Test-PortListening 10003) { $up = $true; break } }
+        if ($up) { W 'preflight: 10003 已就绪（auto-router 拉起成功）' }
         else { W 'FAIL 预检: dsh-auto-router 任务拉不起来（看 ~/.dsh/logs/auto-router.log）'; $fail++ }
       }
       else { W ("FAIL 预检: provider baseURL 指向 127.0.0.1:{0} 但没有进程监听 → 重启后所有模型请求都会失败" -f $p); $fail++ }
