@@ -62,8 +62,8 @@ Get-ChildItem -LiteralPath $DshHome -Recurse -Depth 4 -File -ErrorAction Silentl
     if ($note) { Write-LaunchLog $note }
   }
 
-# ── 池子服务（auto-router :5099）先于宿主拉起 ───────────────────────────────
-$routerPort = 5099
+# ── 池子服务（auto-router :10003）先于宿主拉起 ───────────────────────────────
+$routerPort = 10003
 $routerLauncher = Join-Path $DshHome 'bin\auto-router-launch.ps1'
 if (Test-PortListening $routerPort) {
   Write-LaunchLog "pool: auto-router 已在 $routerPort 监听，跳过"
@@ -102,6 +102,9 @@ if (-not $node) {
   $node = $candidates | Select-Object -First 1
 }
 $dshBin = Join-Path $env:USERPROFILE 'Project\MyAI\deepseek-harness\apps\cli\lib\bin.js'
+# Windows 覆盖层（与 Linux 不同的条目；当前：关掉 Linux 专用的 dsh-view-panel）
+$overlay = Join-Path $DshHome 'profiles\web\cordis.patch.windows.toml'
+$patchArg = if (Test-Path $overlay) { " --patch `"$overlay`"" } else { '' }
 
 if ($Service) {
   if (-not $node -or -not (Test-Path $dshBin)) {
@@ -112,11 +115,11 @@ if ($Service) {
   $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
   $header = "=== $ts start dsh web ==="
   # 默认 CREATE_NO_WINDOW（不传 -NoConsole）：保留隐藏控制台防止 MCP/子工具弹 WezTerm，同时干掉 pwsh.exe 与 cmd.exe
-  $null = & $Launcher -FilePath $node -Arguments "`"$dshBin`" web --no-open" -LogPath $WebLog -WorkingDirectory $WorkDir -Header $header
+  $null = & $Launcher -FilePath $node -Arguments ("`"$dshBin`" web --no-open" + $patchArg) -LogPath $WebLog -WorkingDirectory $WorkDir -Header $header
   exit 0
 } else {
   if ($node -and (Test-Path $dshBin)) {
-    & $node $dshBin web --no-open
+    if ($overlay -and (Test-Path $overlay)) { & $node $dshBin web --no-open --patch $overlay } else { & $node $dshBin web --no-open }
   } else {
     & dsh web --no-open
   }

@@ -1,0 +1,6 @@
+# Windows 侧覆盖层：dsh-web-launch.ps1 用 --patch 传入，只放 Windows 与 Linux 不同的条目。
+# Linux 专用插件（观察台面板，iframe 指向 Linux 的 127.0.0.1:10005）在 Windows 上不挂。
+[[entry]]
+id = "dsh-view-panel"
+name = "dsh-view-panel"
+disabled = true
