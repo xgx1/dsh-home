@@ -204,13 +204,13 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
 
 ### Windows 本机已知坑（2026-11-24 实测）
 
-- **别把 `@deepseek-ai/dsh-cua-bundle` 加进 `profiles/web/package.json` 的 `dsh.profile.bundles`**：
-  该 bundle（0.2.2-rc.3，platforms=`darwin|win32`）自带 `cua-provider-registry`（`@deepseek-ai/dsh-computer-use`）
-  与 `cua-windows`，而本 profile 的 `cordis.patch.toml` 已经手插了 `computer-use` 与
-  `computer-use-cua-native`（预设里还有一行 `cua`）—— 启动日志里必然出现
-  `service "computerUse" has been registered` / `computer use provider "cua-driver-native" is already registered`，
-  结尾 `dsh: warning: 2 entries did not activate`。真要用 bundle，得同时把 profile 里那几行按平台关掉
-  （但预设内的 `cua` 行被关会让预设判 invalid、新会话起不来，所以 Windows 上先不要动 bundle）。
+- **`@deepseek-ai/dsh-cua-bundle` 已重新启用（2026-12-15）**，在 `profiles/web/package.json` 的 `dsh.profile.bundles` 末位。
+  它自带 `cua-provider-registry`（`@deepseek-ai/dsh-computer-use`）与 `cua-windows`，所以 `profiles/web/cordis.patch.toml`
+  里手插的 `computer-use` 和预设 `preset-all` 的 `cua` 行都加了 `disabled = "js:process.platform === 'win32'"`——
+  不带平台条件启动就是 `service "computerUse" has been registered` / `provider "cua-driver-native" is already registered`
+  加结尾 `dsh: warning: 2 entries did not activate`。11-24 那条「关掉预设 `cua` 行会让预设判 invalid」不成立：
+  `preset/agent-preset-registry/src/definition.ts` 的 `plugins[].disabled` 就是合法字段。Linux 上 bundle 因
+  platforms 只有 darwin|win32 被跳过（启动打印一条 skipping 警告），原 CUA 路径不变。
 - **home 级 user patch 层只认 `cordis.patch.toml`**：启动路径是
   `resolveProfilePatchPath($DSH_HOME)`（TOML 优先），而 `dsh --dump-config` 走的是
   `homePatchPath()`（写死 `cordis.patch.yml`）。所以 `arkcli helper` 之类写出来的

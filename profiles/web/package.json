@@ -39,7 +39,8 @@
         "@deepseek-ai/dsh-timeline",
         "dsh-openviking-enhance",
         "dsh-openviking-manager",
-        "dsh-auto-continue"
+        "dsh-auto-continue",
+        "@deepseek-ai/dsh-cua-bundle"
       ]
     }
   },

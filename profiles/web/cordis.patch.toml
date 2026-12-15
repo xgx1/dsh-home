@@ -88,6 +88,8 @@ maxAttempts = 100000
 [[entry.insert]]
 id = "computer-use"
 name = "@deepseek-ai/dsh-computer-use"
+# Windows 的 CUA 由 @deepseek-ai/dsh-cua-bundle 自带 cua-provider-registry 提供；这里再注册 computerUse 会 already registered
+disabled = "js:process.platform === 'win32'"
 
 [[entry.insert]]
 id = "computer-use-cua-native"
@@ -754,6 +756,8 @@ name = "@dsh-external/dsh-blender-plugin"
 [[entry.insert.config.plugins]]
 id = "cua"
 name = "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native"
+# Windows 改用 dsh-cua-bundle 的 cua-windows；旧 cua-driver-native 再挂会和它重复注册（already registered）
+disabled = "js:process.platform === 'win32'"
 
 [[entry.insert.config.plugins]]
 id = "task-manager-general-tools"
