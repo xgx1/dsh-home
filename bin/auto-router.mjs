@@ -4,7 +4,8 @@
  * 每 key 并发闸门 + 每池并发闸门 + 429/402 冷却换号 + SenseNova tpm 限速原地延迟重试 + 每小时探活 + /status 页面。
  * 另起一条只读的额度采集线（默认每 5 分钟，usagePollMs 可调）：按 baseURL 自动选 detector——
  * opencode-go 用每把 key 的 /inference/go/v1/usage；open-design 走本机浏览器 CDP 的 cookie 读
- * billing/snapshot（并按 keyPrefix 自动匹配工作区）；sensenova 走 CDP cookie 读 tokenplan/pool-usage。
+ * billing/snapshot（并按 keyPrefix 自动匹配工作区）；sensenova 走 CDP 读 localStorage access_token（Bearer）
+ * 取 tokenplan/pool-usage，没有 token 时退回 cookie。
  * 读不到只记 unavailable/error 文本，绝不参与转发与冷却判断。
  *
  * 只做转发与准入，不改请求体语义：body 原样转发，仅替换 model 与鉴权头。
@@ -21,17 +22,18 @@ const CONFIG_PATH = process.env.AUTO_ROUTER_CONFIG || join(HERE, 'auto-router.js
 
 const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
 
-// ── 上游传输：强制 HTTP/1.1 ────────────────────────────────────────────────
-// Node 26 内置 fetch 对支持 h2 的上游会协商 HTTP/2：所有请求挤在一条连接上，上游限流/WAF
-// 或网关复位一条流时，整批在飞的请求一起 ERR_HTTP2_STREAM_ERROR（2026-12-15 实测累计 736 次），
-// 调用方只能重试。改用 undici Agent({ allowH2:false })：每个在飞请求一条 HTTP/1.1 连接，
-// 一条被断只影响自己，不再连坐其它账号/会话。取不到 undici 时退回默认 fetch（行为同以前）。
+// ── 上游传输：走环境代理 + 强制 HTTP/1.1 ───────────────────────────────────
+// Node 26 内置 fetch 默认读 env 代理（https_proxy=127.0.0.1:7897），但对支持 h2 的上游会协商
+// HTTP/2：所有请求挤在一条隧道上，网关一起复位时整批请求 ERR_HTTP2_STREAM_ERROR（12-15 累计 736 次），
+// 调用方只能重试。改用 EnvHttpProxyAgent({ allowH2:false })：仍然走同一个代理（不走代理会被直接
+// TLS 重置——00:20 实测 23 次 ECONNRESET），代理隧道内改用 HTTP/1.1，一条被断只影响自己。
+// 取不到 undici 时退回默认 fetch（行为同以前）。
 let upstreamDispatcher = null
 if (config.http1 !== false) {
   try {
-    const { Agent } = await import('../profiles/node_modules/undici/index.js')
-    upstreamDispatcher = new Agent({ allowH2: false, connections: 128, pipelining: 1, headersTimeout: 300_000, bodyTimeout: 600_000 })
-    log('upstream transport: HTTP/1.1 (undici allowH2=false)')
+    const { EnvHttpProxyAgent } = await import('../profiles/node_modules/undici/index.js')
+    upstreamDispatcher = new EnvHttpProxyAgent({ allowH2: false, connections: 128, pipelining: 1, headersTimeout: 300_000, bodyTimeout: 600_000 })
+    log('upstream transport: HTTP/1.1 via env proxy (undici EnvHttpProxyAgent allowH2=false)')
   } catch (err) {
     log('upstream transport: default fetch (undici unavailable: ' + (err?.message ?? err) + ')')
   }
@@ -631,38 +633,109 @@ function usageFromSenseNova(data, now = Date.now()) {
   return { kind: 'sensenova', status: 'ok', at: now, windows }
 }
 
-async function readCdpCookies() {
+function cdpClient(webSocketDebuggerUrl) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(webSocketDebuggerUrl)
+    let seq = 0
+    const pending = new Map()
+    const rejectPending = (err) => {
+      for (const p of pending.values()) { clearTimeout(p.timer); p.rej(err) }
+      pending.clear()
+    }
+    const connectTimer = setTimeout(() => { try { ws.close() } catch {}; reject(new Error('连接浏览器调试端口超时')) }, 5000)
+    ws.onopen = () => {
+      clearTimeout(connectTimer)
+      resolve({
+        send(method, params = {}, sessionId) {
+          return new Promise((res, rej) => {
+            const id = ++seq
+            const timer = setTimeout(() => { pending.delete(id); rej(new Error('CDP ' + method + ' 超时')) }, 8000)
+            pending.set(id, { res, rej, timer })
+            ws.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }))
+          })
+        },
+        close() { try { ws.close() } catch {} },
+      })
+    }
+    ws.onerror = () => { clearTimeout(connectTimer); reject(new Error('连不上浏览器调试端口 ' + CDP_PORT)) }
+    ws.onclose = () => { clearTimeout(connectTimer); rejectPending(new Error('浏览器调试连接已关闭')) }
+    ws.onmessage = (ev) => {
+      let m
+      try { m = JSON.parse(ev.data) } catch { return }
+      const p = pending.get(m.id)
+      if (!p) return
+      pending.delete(m.id)
+      clearTimeout(p.timer)
+      if (m.error) p.rej(new Error(m.error.message || 'CDP 调用失败'))
+      else p.res(m.result)
+    }
+  })
+}
+
+async function openBrowserCdp() {
   if (typeof WebSocket === 'undefined') throw new Error('当前 Node 没有 WebSocket')
-  const res = await fetch('http://127.0.0.1:' + CDP_PORT + '/json/version', { signal: AbortSignal.timeout(3000) })
-  if (!res.ok) throw new Error('CDP HTTP ' + res.status)
-  const { webSocketDebuggerUrl } = await res.json()
-  const ws = new WebSocket(webSocketDebuggerUrl)
+  let res
   try {
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('连接浏览器调试端口超时')), 5000)
-      ws.onopen = () => { clearTimeout(timer); resolve() }
-      ws.onerror = () => { clearTimeout(timer); reject(new Error('连不上浏览器调试端口 ' + CDP_PORT)) }
-    })
-    const result = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('读浏览器 cookie 超时')), 5000)
-      ws.onmessage = (ev) => {
-        let m
-        try { m = JSON.parse(ev.data) } catch { return }
-        if (m.id !== 1) return
-        clearTimeout(timer)
-        if (m.error) reject(new Error(m.error.message || 'Storage.getCookies 失败'))
-        else resolve(m.result)
-      }
-      ws.send(JSON.stringify({ id: 1, method: 'Storage.getCookies', params: {} }))
-    })
+    res = await fetch('http://127.0.0.1:' + CDP_PORT + '/json/version', { signal: AbortSignal.timeout(3000) })
+  } catch (err) {
+    throw new UsageUnavailable('连不上浏览器调试端口 ' + CDP_PORT + '（需以 --remote-debugging-port=' + CDP_PORT + ' 启动浏览器）')
+  }
+  if (!res.ok) throw new UsageUnavailable('浏览器调试端口 ' + CDP_PORT + ' 返回 HTTP ' + res.status)
+  const { webSocketDebuggerUrl } = await res.json()
+  if (!webSocketDebuggerUrl) throw new UsageUnavailable('浏览器调试端口 ' + CDP_PORT + ' 没返回 WebSocket 地址')
+  try { return await cdpClient(webSocketDebuggerUrl) }
+  catch (err) { throw new UsageUnavailable(String(err?.message ?? err)) }
+}
+
+async function readCdpCookies() {
+  const cdp = await openBrowserCdp()
+  try {
+    const result = await cdp.send('Storage.getCookies', {})
     return result?.cookies ?? []
-  } finally { try { ws.close() } catch {} }
+  } finally { cdp.close() }
+}
+
+// SenseNova 控制台把登录态放在 localStorage.access_token（请求头 Authorization: Bearer），
+// 不是 cookie。借用已有页面或开一个不抢焦点的后台页到同源轻页面读值，读完立刻关掉。
+async function readCdpLocalStorageValue(origin, probeUrl, key) {
+  const cdp = await openBrowserCdp()
+  let createdId = null
+  try {
+    const targets = await cdp.send('Target.getTargets')
+    const existing = (targets?.targetInfos ?? []).find(t => t.type === 'page' && String(t.url || '').startsWith(origin + '/'))
+    let targetId = existing?.targetId
+    if (!targetId) {
+      const created = await cdp.send('Target.createTarget', { url: 'about:blank', background: true })
+      targetId = created.targetId
+      createdId = targetId
+    }
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true })
+    if (createdId) {
+      await cdp.send('Page.enable', {}, sessionId)
+      await cdp.send('Page.navigate', { url: probeUrl }, sessionId)
+      const deadline = Date.now() + 5000
+      let reached = false
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 150))
+        try {
+          const loc = await cdp.send('Runtime.evaluate', { expression: 'location.origin', returnByValue: true }, sessionId)
+          if (loc?.result?.value === origin) { reached = true; break }
+        } catch {}
+      }
+      if (!reached) throw new Error('读浏览器 localStorage 失败：页面未打开 ' + origin)
+    }
+    const r = await cdp.send('Runtime.evaluate', { expression: 'localStorage.getItem(' + JSON.stringify(key) + ')', returnByValue: true }, sessionId)
+    return typeof r?.result?.value === 'string' ? r.result.value : ''
+  } finally {
+    if (createdId) { try { await cdp.send('Target.closeTarget', { targetId: createdId }) } catch {} }
+    cdp.close()
+  }
 }
 
 async function browserCookies(force = false) {
   const now = Date.now()
   if (!force && now - cookieCache.at < 60_000) {
-    if (cookieCache.error) throw new Error(cookieCache.error)
+    if (cookieCache.error) throw new UsageUnavailable(cookieCache.error)
     return cookieCache.cookies
   }
   if (cookieInFlight) return cookieInFlight
@@ -719,7 +792,7 @@ async function openDesignWorkspaceFor(m, jar, force = false) {
     const hit = (keys.data?.keys ?? []).find(k => k.keyPrefix && m.key && String(m.key).startsWith(k.keyPrefix))
     if (hit) { m.workspaceCache = { id: w.workspaceId, at: Date.now() }; return w.workspaceId }
   }
-  throw new UsageUnavailable('浏览器登录的 OpenDesign 账号里没有这把 key')
+  throw new UsageUnavailable('浏览器登录的 OpenDesign 账号里没有匹配这把 key 的订阅（属于其他账号时需登录那个账号一次）')
 }
 
 async function readOpenDesignUsage(m) {
@@ -746,19 +819,30 @@ async function readOpenDesignUsage(m) {
   return usageFromOpenDesign(r.data)
 }
 
+function senseNovaAuthHeaders(token, cookie) {
+  const headers = { accept: 'application/json', origin: 'https://platform.sensenova.cn', referer: 'https://platform.sensenova.cn/' }
+  if (token) headers.authorization = 'Bearer ' + token
+  if (cookie) headers.cookie = cookie
+  return headers
+}
+
 async function readSenseNovaUsage() {
-  const cookies = await browserCookies()
-  const jar = cookieHeaderFor(cookies, 'platform.sensenova.cn')
-  if (!jar) throw new UsageUnavailable('浏览器未登录 SenseNova（登录一次即可）')
+  const token = await readCdpLocalStorageValue('https://platform.sensenova.cn', 'https://platform.sensenova.cn/robots.txt', 'access_token')
+  let cookie = ''
+  if (!token) {
+    const cookies = await browserCookies()
+    cookie = cookieHeaderFor(cookies, 'platform.sensenova.cn')
+  }
+  if (!token && !cookie) throw new UsageUnavailable('浏览器未登录 SenseNova（在 platform.sensenova.cn 登录一次即可）')
   const { res, text, data } = await getJson('https://platform.sensenova.cn/lite/console/v1/tokenplan/pool-usage', {
-    headers: { cookie: jar, accept: 'application/json', origin: 'https://platform.sensenova.cn' },
+    headers: senseNovaAuthHeaders(token, cookie),
   })
   if (res.status === 401 || res.status === 403 || String(res.url || '').includes('/login')) {
     cookieCache.at = 0
-    throw new UsageUnavailable('浏览器未登录 SenseNova（登录一次即可）')
+    throw new UsageUnavailable(token ? 'SenseNova 登录态已失效（在浏览器重新登录一次）' : '浏览器未登录 SenseNova（在 platform.sensenova.cn 登录一次即可）')
   }
   if (!res.ok || !data) {
-    if (/<html/i.test(text)) throw new UsageUnavailable('浏览器未登录 SenseNova（登录一次即可）')
+    if (/<html/i.test(text)) throw new UsageUnavailable('浏览器未登录 SenseNova（在 platform.sensenova.cn 登录一次即可）')
     throw new Error('pool-usage ' + res.status + ' ' + text.slice(0, 100))
   }
   return usageFromSenseNova(data)
@@ -1132,6 +1216,10 @@ async function selftest() {
   ]
   assert(cookieHeaderFor(cookieRows, 'amr-api.open-design.ai') === 'a=1; b=2', 'cookie 按域名后缀取用、过期与跨站不串')
   assert(cookieHeaderFor(cookieRows, 'platform.sensenova.cn') === '', '没有对应域名的 cookie 时返回空串')
+  const snsHeaders = senseNovaAuthHeaders('tok-123', '')
+  assert(snsHeaders.authorization === 'Bearer tok-123' && !('cookie' in snsHeaders), 'SenseNova 用 localStorage token 走 Bearer，不发送空 cookie')
+  const snsCookieHeaders = senseNovaAuthHeaders('', 'sid=abc')
+  assert(!('authorization' in snsCookieHeaders) && snsCookieHeaders.cookie === 'sid=abc', 'SenseNova 没有 token 时才退回 cookie')
   reset()
   const billM = allMembers[0]
   noteUsage(billM, Buffer.from('data: {"usage":{"opencode":{"billing_source":"go","list_cost":0.000123,"allowance":0.0001}}}'))
