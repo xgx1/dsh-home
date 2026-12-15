@@ -101,6 +101,12 @@ if (-not $node) {
   ) | Where-Object { Test-Path $_ }
   $node = $candidates | Select-Object -First 1
 }
+# 运行时试验开关：~/.dsh/tmp/node-runtime.txt 存在且指向 node.exe 时优先（删除文件即回退 PATH 的 node）
+$nodeOverride = Join-Path $DshHome 'tmp\node-runtime.txt'
+if (Test-Path $nodeOverride) {
+  $override = (Get-Content $nodeOverride -Raw -ErrorAction SilentlyContinue)
+  if ($override) { $override = $override.Trim(); if (Test-Path $override) { $node = $override } }
+}
 $dshBin = Join-Path $env:USERPROFILE 'Project\MyAI\deepseek-harness\apps\cli\lib\bin.js'
 # Windows 覆盖层（与 Linux 不同的条目；当前：关掉 Linux 专用的 dsh-view-panel）
 $overlay = Join-Path $DshHome 'profiles\web\cordis.patch.windows.toml'
