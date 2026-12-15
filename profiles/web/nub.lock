@@ -56,6 +56,9 @@ importers:
       dsh-task-manager:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
+      dsh-view-panel:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel
 
 packages:
 
