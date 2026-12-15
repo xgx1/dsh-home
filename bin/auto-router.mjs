@@ -20,6 +20,22 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const CONFIG_PATH = process.env.AUTO_ROUTER_CONFIG || join(HERE, 'auto-router.json')
 
 const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
+
+// ── 上游传输：强制 HTTP/1.1 ────────────────────────────────────────────────
+// Node 26 内置 fetch 对支持 h2 的上游会协商 HTTP/2：所有请求挤在一条连接上，上游限流/WAF
+// 或网关复位一条流时，整批在飞的请求一起 ERR_HTTP2_STREAM_ERROR（2026-12-15 实测累计 736 次），
+// 调用方只能重试。改用 undici Agent({ allowH2:false })：每个在飞请求一条 HTTP/1.1 连接，
+// 一条被断只影响自己，不再连坐其它账号/会话。取不到 undici 时退回默认 fetch（行为同以前）。
+let upstreamDispatcher = null
+if (config.http1 !== false) {
+  try {
+    const { Agent } = await import('../profiles/node_modules/undici/index.js')
+    upstreamDispatcher = new Agent({ allowH2: false, connections: 128, pipelining: 1, headersTimeout: 300_000, bodyTimeout: 600_000 })
+    log('upstream transport: HTTP/1.1 (undici allowH2=false)')
+  } catch (err) {
+    log('upstream transport: default fetch (undici unavailable: ' + (err?.message ?? err) + ')')
+  }
+}
 const HOST = config.host ?? '127.0.0.1'
 const PORT = config.port ?? 10003
 const COOLDOWN_MS = config.cooldownMs ?? 60_000
@@ -317,6 +333,7 @@ async function attempt(member, body, signal, inbound) {
     headers,
     body: JSON.stringify({ ...body, model: member.model }),
     signal,
+    ...(upstreamDispatcher ? { dispatcher: upstreamDispatcher } : {}),
   })
   return res
 }
@@ -673,7 +690,7 @@ function cookieHeaderFor(cookies, host) {
 }
 
 async function getJson(url, opts = {}, timeoutMs = 15_000) {
-  const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(timeoutMs) })
+  const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(timeoutMs), ...(upstreamDispatcher ? { dispatcher: upstreamDispatcher } : {}) })
   const text = await res.text()
   let data = null
   try { data = JSON.parse(text) } catch {}
