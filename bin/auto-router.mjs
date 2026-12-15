@@ -32,7 +32,7 @@ let upstreamDispatcher = null
 if (config.http1 !== false) {
   try {
     const { EnvHttpProxyAgent } = await import('../profiles/node_modules/undici/index.js')
-    upstreamDispatcher = new EnvHttpProxyAgent({ allowH2: false, connections: 128, pipelining: 1, headersTimeout: 300_000, bodyTimeout: 600_000 })
+    upstreamDispatcher = new EnvHttpProxyAgent({ allowH2: false, connections: 128, pipelining: 1, keepAliveTimeout: 60_000, keepAliveMaxTimeout: 300_000, headersTimeout: 300_000, bodyTimeout: 600_000 })
     log('upstream transport: HTTP/1.1 via env proxy (undici EnvHttpProxyAgent allowH2=false)')
   } catch (err) {
     log('upstream transport: default fetch (undici unavailable: ' + (err?.message ?? err) + ')')
