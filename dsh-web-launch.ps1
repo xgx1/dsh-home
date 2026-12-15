@@ -104,6 +104,7 @@ if (-not $node) {
 $dshBin = Join-Path $env:USERPROFILE 'Project\MyAI\deepseek-harness\apps\cli\lib\bin.js'
 # Windows 覆盖层（与 Linux 不同的条目；当前：关掉 Linux 专用的 dsh-view-panel）
 $overlay = Join-Path $DshHome 'profiles\web\cordis.patch.windows.toml'
+# --patch 是启动器(顶层)选项，必须排在 app 参数 --no-open 之前（放后面会被 web app 解析成 unknown option）
 $patchArg = if (Test-Path $overlay) { " --patch `"$overlay`"" } else { '' }
 
 if ($Service) {
@@ -115,11 +116,11 @@ if ($Service) {
   $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
   $header = "=== $ts start dsh web ==="
   # 默认 CREATE_NO_WINDOW（不传 -NoConsole）：保留隐藏控制台防止 MCP/子工具弹 WezTerm，同时干掉 pwsh.exe 与 cmd.exe
-  $null = & $Launcher -FilePath $node -Arguments ("`"$dshBin`" web --no-open" + $patchArg) -LogPath $WebLog -WorkingDirectory $WorkDir -Header $header
+  $null = & $Launcher -FilePath $node -Arguments ("`"$dshBin`" web" + $patchArg + " --no-open") -LogPath $WebLog -WorkingDirectory $WorkDir -Header $header
   exit 0
 } else {
   if ($node -and (Test-Path $dshBin)) {
-    if ($overlay -and (Test-Path $overlay)) { & $node $dshBin web --no-open --patch $overlay } else { & $node $dshBin web --no-open }
+    if ($overlay -and (Test-Path $overlay)) { & $node $dshBin web --patch $overlay --no-open } else { & $node $dshBin web --no-open }
   } else {
     & dsh web --no-open
   }

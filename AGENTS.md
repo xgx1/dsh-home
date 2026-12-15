@@ -1,7 +1,7 @@
 # AGENTS.md — DSH 全局规则（用户级）
 
 - **Linux 本机服务端口（2026-12-15 迁移）**：DSH 10001、lizi DSH 10002、auto-router 10003/10004、dsh-view 10005、OpenViking 10006、CBM 10010、zvec 10009；总入口 http://127.0.0.1:10000/ 。Windows 侧 web 仍是 3080，auto-router 已统一到 10003（2026-12-15 修复）。
-- **两台机器共用 main 的路径约定（2026-12-15）**：`profiles/web/package.json` / `nub.lock` 里的 `link:/mnt/Storage/projects-legacy/MyAI/...` 是唯一一份（Linux 权威）；Windows 靠目录联接 `C:\mnt\Storage\projects-legacy` → `C:\Users\Admin\Project` 解析同一串路径（不改文件、不改 lock）。Windows 独有的配置差异只放 `profiles/web/cordis.patch.windows.toml`，由 `dsh-web-launch.ps1` 以 `--patch` 传入（当前：disabled 掉 Linux 专用的 `dsh-view-panel`）。改共享文件时两边都能用就算对；平台差异一律进覆盖层。
+- **两台机器共用 main 的路径约定（2026-12-15）**：`profiles/web/package.json` / `nub.lock` 里的 `link:/mnt/Storage/projects-legacy/MyAI/...` 是唯一一份（Linux 权威）；Windows 靠目录联接 `C:\mnt\Storage\projects-legacy` → `C:\Users\Admin\Project` 解析同一串路径（不改文件、不改 lock）。Windows 独有的配置差异只放 `profiles/web/cordis.patch.windows.toml`，由 `dsh-web-launch.ps1` 以 `--patch` 传入（当前：disabled 掉 Linux 专用的 `dsh-view-panel`）。**`--patch` 是启动器顶层选项，必须写在 app 参数之前**：正确写法 `dsh web --patch <file> --no-open`；写成 `dsh web --no-open --patch <file>` 会被 web app 解析成 `error: unknown option '--patch'`，web 起不来（2026-12-15 事故）。改共享文件时两边都能用就算对；平台差异一律进覆盖层。
 
 只放**任何工作区都成立**的规则；工作区特有的路径与仓库事实（DSH 检出在哪、dsh-extensions 的 submodule、install-skill.sh 用法）落在各自工作区的 AGENTS.md。
 
