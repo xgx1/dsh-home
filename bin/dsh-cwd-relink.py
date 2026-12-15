@@ -10,15 +10,20 @@ DB = os.path.expanduser("~/.dsh/sessions.db")
 
 # 旧路径 -> 实际位置（2026-12-14 项目集中到 /mnt/Storage 之后的对照表）
 MAP = [
- ("/mnt/Video/vr-quiz", "/mnt/Storage/projects/vr-quiz"),
+ # 2026-12-14 修正：上一版把 vr-quiz / second-sight / ps-tool / template / Moon_VR_TCP /
+ # XianXia / lizi-dsh 指向 /mnt/Storage/projects/*，但那次搬迁**根本没发生**——这些项目仍在
+ # /home/sx/projects 下。结果建出 8 条悬空软链，凡是工作区指向它们的会话「新建会话」都报
+ #   failed to ensure project directory "...": ENOENT ... mkdir（soft link 悬空 → mkdir -p 必 ENOENT）。
+ # 现已按实际位置重指；CONVERT 里的 qing-yu 目标也不存在，改指 /home/sx/projects/qing-yu。
+ ("/mnt/Video/vr-quiz", "/home/sx/projects/vr-quiz"),
  ("/mnt/Video/PsShowcase", "/mnt/Storage/projects/PsShowcase"),
- ("/mnt/Video/second-sight", "/mnt/Storage/projects/second-sight"),
- ("/mnt/Video2/ps-tool", "/mnt/Storage/projects/ps-tool"),
- ("/mnt/Video2/template", "/mnt/Storage/projects/template"),
+ ("/mnt/Video/second-sight", "/home/sx/projects/second-sight"),
+ ("/mnt/Video2/ps-tool", "/home/sx/projects/ps-tool"),
+ ("/mnt/Video2/template", "/home/sx/projects/template"),
  ("/mnt/Video2/hgame", "/mnt/Storage/projects/hgame"),
- ("/mnt/Video2/Moon_VR_TCP", "/mnt/Storage/projects/Moon_VR_TCP"),
- ("/mnt/Video2/XianXia", "/mnt/Storage/projects/XianXia"),
- ("/mnt/Video2/lizi-dsh", "/mnt/Storage/projects/lizi-ai"),
+ ("/mnt/Video2/Moon_VR_TCP", "/home/sx/projects/Moon_VR_TCP"),
+ ("/mnt/Video2/XianXia", "/home/sx/projects/XianXia"),
+ ("/mnt/Video2/lizi-dsh", "/home/sx/projects/lizi-ai"),
  ("/mnt/Video2/empty", "/mnt/Storage/tmp/empty-scratch"),
  ("/mnt/Video2/计划", "/mnt/Storage/归档/docs-moved-合并-20261129/计划"),
  ("/home/sx/projects/MyAI", "/mnt/Storage/projects-legacy/MyAI"),
@@ -36,7 +41,7 @@ MAP = [
 
 # 迁移残留的空目录：改名留档后换成软链（不删任何东西）
 CONVERT = {
- "/mnt/Video/qing-yu": "/mnt/Storage/projects-legacy/qing-yu",
+ "/mnt/Video/qing-yu": "/home/sx/projects/qing-yu",
  "/mnt/Video/boundless-immortal-path": "/mnt/Storage/归档/docs-moved-合并-20261129/boundless-immortal-path",
 }
 
