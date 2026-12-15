@@ -8,6 +8,15 @@
 - **`~/.dsh` 本身是 git 仓库**（`main` → `xgx1/dsh-home`，公开），只跟踪配置层：`AGENTS.md`、`settings.yaml`、`.agent-presets/`、`profiles/*/` 的 composition 与 lock、启动脚本。**密钥（`.credentials.yaml`/`.env`）与运行时数据（`sessions/`、`storages/`、根 `skills/` 软链）永不入库**——新增跟踪内容前先读 `~/.dsh/README.md` 的排除清单与「只锚根目录」陷阱。
 - **只有一个 DSH home：`~/.dsh`（`main` → `xgx1/dsh-home`）**。（2026-12-13 用户指示：分支太杂，收敛成一条线）曾并存的 `~/.dsh-dev`（dev 分支）、`~/.dsh-desktop`（desktop 分支）连同 `dsh-web-dev` / `dsh-web-desktop` 两个实例、`deepseek-harness-dev` / `dsh-extensions-dev` 检出与它们的分支（含全部 `bak/*`）已删除，远端只剩 `main`（`windows` 分支已于 2026-12-13 退役，Windows 机也跟 `main`）。要隔离开发就临时 `git worktree add` 一个、用完删掉，别再建常驻的第二个 home。**`~/.dsh/profiles/node_modules` 共享层里指向 `deepseek-harness/apps/cli/node_modules/...` 的软链在改用 nub（hoisted 布局）后会失效**（表现为 `X did not activate` / `ERR_MODULE_NOT_FOUND`），用 `find ~/.dsh/profiles/node_modules -xtype l` 列出，改指到 `deepseek-harness/node_modules/@deepseek-ai/<name>`（第三方包指到 `deepseek-harness/node_modules/<name>`）。
 
+## 并行与省 token 的默认做法（2026-12-15 保守档）
+
+不装新插件、不改宿主，靠调用方式拿收益：
+
+- **读**：同一 `run_code` 里独立的读/检索用 `Promise.all` 并发；多文件优先 `lean_read_many`（自带首尾保留与字符上限），别一个个 `read` 把全文灌进上下文；已读过的内容不重复读。
+- **命令**：互相独立的 shell 命令（git、构建、抓日志、探测）别串行 `await`——用 `tools.bash({ run_in_background: true })` 一次全发出去，再 `job_output({ wait: true })` 收；只有真有数据依赖的才串行。大输出重定向到 `~/.dsh/tmp/*.log`，需要时只读尾部。（2026-12-15 实测：3 条 1.5s 命令并发总耗时 1.76s）
+- **输出**：命令 stdout、JSON、日志在 `run_code` 程序里筛完再 `inspect`，只打印结论、命中行、计数与产物路径。
+- **边界**：需要看全文才能判断的（安全审计、契约核对、逐行 diff）照旧读全；省的是重复读与无关输出。上下文压缩交给宿主 `dsh-ptc-lean` 按阈值自动做，不回头改写已发出的历史、不手工重述长上下文。
+
 ## 模型报错与交接
 
 - **模型侧报错不要自己扛**（2026-12-09 用户指出）：`prefill_cap_refused`、429 限流、402 额度用尽，或同一席位按退避阶梯重试约 1 分钟仍无输出，就停止在当前模型上继续——立刻把活交接给更高档位模型。不要原地指数退避、不要降档硬做、不要把「等它自己好」当策略：这类错是上游容量/额度问题，本地改参数改不好。
