@@ -258,8 +258,14 @@ function shouldSwitch(status, text) {
 const NET_WINDOW_MS = 60_000
 const NET_FAIL_LIMIT = 3
 const NET_COOL_MS = 5_000
+// 网络错（如共享 HTTP/2 连接被上游重置）不是某把 key 的问题：不占 tried 名额，退避后重试
+const NET_RETRIES = 8
+const NET_BACKOFF_MS = 250
 function noteNetError(member, err) {
-  const code = String(err?.cause?.code ?? err?.cause?.message ?? err?.message ?? err).slice(0, 240)
+  const cause = err?.cause
+  const base = cause?.code ?? cause?.message ?? err?.message ?? err
+  // code 只有 ERR_HTTP2_STREAM_ERROR 时看不出上游复位原因，把 message 一起留下
+  const code = String(base + (cause?.message && cause.message !== base ? ' ' + cause.message : '')).slice(0, 300)
   member.lastError = code
   const now = Date.now()
   if (!member.netFails || now - member.netFails.since > NET_WINDOW_MS) member.netFails = { count: 0, since: now }
@@ -317,7 +323,8 @@ async function forward(body, signal, inbound) {
   // 这里等到 WAIT_MS 再报错，「上游抖一下」就只是慢一点，不会打断会话。
   const deadline = Date.now() + WAIT_MS
   const tried = new Set()
-  const maxTries = Math.max(1, poolFor(def).reduce((n, p) => n + p.members.length, 0))
+  const maxTries = Math.max(1, poolFor(def).reduce((n, p) => n + p.members.length, 0)) + NET_RETRIES
+  let netFailures = 0
   for (let i = 0; i < maxTries; i++) {
     let hit = pickAny(modelId, prefer, tried)
     while (!hit.member && hit.reason !== 'unknown-model' && Date.now() < deadline && !signal?.aborted) {
@@ -327,9 +334,8 @@ async function forward(body, signal, inbound) {
       await new Promise(resolve => setTimeout(resolve, Math.min(250, Math.max(50, soon))))
       hit = pickAny(modelId, prefer, tried)
     }
-    if (!hit.member) return { error: tried.size ? 'exhausted' : hit.reason }
+    if (!hit.member) return { error: tried.size ? 'exhausted' : (netFailures ? 'network' : hit.reason), tried: tried.size, netFailures }
     const { member, pool } = hit
-    tried.add(member)
     member.inflight++
     pool.inflight++
     def.inflight++
@@ -387,16 +393,19 @@ async function forward(body, signal, inbound) {
         return { res: jsonResponse(res.status, text), member, pool, release }
       }
       const cd = applyFailureCooldown(member, res, res.status, text)
+      tried.add(member)
       release()
       log('switch ' + member.id + ' -> ' + res.status + ' cool ' + fmtDuration(cd) + (isQuotaExhausted(res.status, text) ? ' (quota#' + member.quotaStrikes + ')' : ''))
     } catch (err) {
       release()
-      if (err?.name === 'AbortError') throw err
+      if (err?.name === 'AbortError' || signal?.aborted) throw err
+      netFailures++
       const { cooled, code } = noteNetError(member, err)
-      log('switch ' + member.id + ' -> net-error ' + (cooled ? 'cool ' + fmtDuration(NET_COOL_MS) : 'retry-elsewhere') + ': ' + code)
+      log('switch ' + member.id + ' -> net-error ' + (cooled ? 'cool ' + fmtDuration(NET_COOL_MS) : 'retry') + ' (' + netFailures + '/' + NET_RETRIES + '): ' + code)
+      if (i + 1 < maxTries) await sleepAbortable(Math.min(NET_BACKOFF_MS * netFailures, 2_000), signal)
     }
   }
-  return { error: 'exhausted' }
+  return { error: netFailures && !tried.size ? 'network' : 'exhausted', tried: tried.size, netFailures }
 }
 
 function jsonResponse(status, text) {
@@ -601,7 +610,11 @@ const server = createServer(async (req, res) => {
       if (out.error) {
         // 模型名写错不是限流：回 404，免得调用方当 429 一直重试
         if (out.error === 'unknown-model') return sendError(res, 404, 'no route for model ' + body?.model)
-        log('429 ' + out.error + ' model=' + body?.model + ' ' + pools.map(p => p.id + ' ' + p.inflight + '/' + p.maxConcurrent).join(' '))
+        if (out.error === 'network') {
+          log('502 upstream-network model=' + body?.model + ' tried=' + out.tried + ' netFailures=' + out.netFailures)
+          return sendError(res, 502, '上游连接失败（网络错误，已自动重试），请稍后重试')
+        }
+        log('429 ' + out.error + ' model=' + body?.model + ' tried=' + (out.tried ?? 0) + ' netFailures=' + (out.netFailures ?? 0) + ' ' + pools.map(p => p.id + ' ' + p.inflight + '/' + p.maxConcurrent).join(' '))
         return sendError(res, 429, '现在 API Key 吃紧：池内并发或额度已满，稍后重试')
       }
       const { res: up, release, member } = out
@@ -649,7 +662,7 @@ function sendError(res, status, message) {
 }
 
 // ── 自检：不起服务，只验路由决策 ─────────────────────────────────────────
-function selftest() {
+async function selftest() {
   const assert = (cond, msg) => { if (!cond) { console.error('FAIL ' + msg); process.exitCode = 1 } else console.log('ok ' + msg) }
   const oc = pools.find(p => p.id === 'ocgo')
   assert(oc && oc.members.length >= 2, 'ocgo 池有成员')
@@ -781,11 +794,32 @@ function selftest() {
   assert(k1 === k2 && k1 !== null, '指纹只看首条 user 消息')
   assert(sessionKey({ messages: [] }) === null, '空消息不粘')
   assert(allMembers.some(m => m.key), '至少读到一个 key')
+  // 网络错：只留一个成员可用时连断两次仍须退避重试成功；若先塞进 tried 会被误判 exhausted/429
+  reset()
+  for (const m of allMembers) if (m !== m0) m.inflight = cap(m)
+  const realFetch = globalThis.fetch
+  const seenAuth = []
+  globalThis.fetch = async (_url, init) => {
+    seenAuth.push(init.headers.authorization)
+    if (seenAuth.length <= 2) throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('Stream closed with error code NGHTTP2_INTERNAL_ERROR'), { code: 'ERR_HTTP2_STREAM_ERROR' }) })
+    return new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } })
+  }
+  try {
+    const netOut = await forward({ model: 'auto', messages: [{ role: 'user', content: 'net-retry-selftest' }] }, undefined, {})
+    assert(!netOut.error && netOut.member === m0 && seenAuth.length === 3, '网络错不占 tried：同号退避重试直至成功（' + seenAuth.length + ' 次）')
+    assert(new Set(seenAuth).size === 1, '重试仍用同一把 key')
+    assert(m0.lastError === null && m0.inflight === 1, '重试成功后清掉 lastError，交还前仍占着 1 个槽')
+    netOut.release?.()
+    assert(m0.inflight === 0, '交还后并发槽归零')
+    netOut.release?.()
+    assert(m0.inflight === 0, '重复 release 不重复扣减')
+  } catch (e) { assert(false, '网络错重试自检抛错: ' + e?.message) }
+  finally { globalThis.fetch = realFetch; reset() }
   console.log('selftest done')
 }
 
 if (process.argv.includes('--selftest')) {
-  selftest()
+  await selftest()
 } else {
   server.listen(PORT, HOST, () => log('listening on http://' + HOST + ':' + PORT + ' | pools=' + pools.map(p => p.id + '(' + p.members.length + ')').join(',') + ' | keys=' + allMembers.filter(m => m.key).length + '/' + allMembers.length))
   if (PROBE_ENABLED) {

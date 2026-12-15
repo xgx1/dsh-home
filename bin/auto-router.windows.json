@@ -39,7 +39,7 @@
     },
     "odgo": {
       "label": "OpenDesign Go（2 个订阅）",
-      "maxConcurrent": 2,
+      "maxConcurrent": 10,
       "members": [
         {
           "id": "odgo-1",
@@ -47,7 +47,7 @@
           "baseURL": "https://amr-link.open-design.ai/v1",
           "keyRef": "OPEN_DESIGN_GO_API_KEY",
           "model": "deepseek-v4.1-flash-1214",
-          "maxConcurrent": 1
+          "maxConcurrent": 5
         },
         {
           "id": "odgo-2",
@@ -55,7 +55,7 @@
           "baseURL": "https://amr-link.open-design.ai/v1",
           "keyRef": "OPEN_DESIGN_GO_API_KEY_2",
           "model": "deepseek-v4.1-flash-1214",
-          "maxConcurrent": 1
+          "maxConcurrent": 5
         }
       ]
     }
