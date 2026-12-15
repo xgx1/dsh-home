@@ -2,6 +2,10 @@
 /**
  * auto-router：把 DSH 的一个 provider 扇到多个上游账号。
  * 每 key 并发闸门 + 每池并发闸门 + 429/402 冷却换号 + SenseNova tpm 限速原地延迟重试 + 每小时探活 + /status 页面。
+ * 另起一条只读的额度采集线（默认每 5 分钟，usagePollMs 可调）：按 baseURL 自动选 detector——
+ * opencode-go 用每把 key 的 /inference/go/v1/usage；open-design 走本机浏览器 CDP 的 cookie 读
+ * billing/snapshot（并按 keyPrefix 自动匹配工作区）；sensenova 走 CDP cookie 读 tokenplan/pool-usage。
+ * 读不到只记 unavailable/error 文本，绝不参与转发与冷却判断。
  *
  * 只做转发与准入，不改请求体语义：body 原样转发，仅替换 model 与鉴权头。
  */
