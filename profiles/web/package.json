@@ -23,7 +23,10 @@
     "dsh-skillevaluator": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillevaluator",
     "dsh-skillopt": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt",
     "dsh-task-manager": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager",
-    "dsh-view-panel": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel"
+    "dsh-view-panel": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel",
+    "dsh-skilllens": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skilllens",
+    "dsh-evalopt": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evalopt",
+    "dsh-skill-evolve": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-evolve"
   },
   "dsh": {
     "profile": {
@@ -50,7 +53,10 @@
         "dsh-skillopt",
         "dsh-skill-search",
         "dsh-darwin",
-        "dsh-skillevaluator"
+        "dsh-skillevaluator",
+        "dsh-skilllens",
+        "dsh-evalopt",
+        "dsh-skill-evolve"
       ]
     }
   },

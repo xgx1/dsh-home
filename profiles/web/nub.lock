@@ -41,6 +41,9 @@ importers:
       dsh-ego-browser:
         specifier: ^0.8.6
         version: 0.8.6
+      dsh-evalopt:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evalopt
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evalopt
       dsh-key-pool:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-key-pool
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-key-pool
@@ -59,12 +62,18 @@ importers:
       dsh-ptc-lean:
         specifier: link:/home/sx/projects/dsh-ptc-lean
         version: link:/home/sx/projects/dsh-ptc-lean
+      dsh-skill-evolve:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-evolve
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-evolve
       dsh-skill-search:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-search
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-search
       dsh-skillevaluator:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillevaluator
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillevaluator
+      dsh-skilllens:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skilllens
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skilllens
       dsh-skillopt:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt
