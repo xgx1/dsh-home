@@ -1,0 +1,16 @@
+[Unit]
+Description=dsh 值守监控（服务健康检查 + 每小时测试会话 + 中断会话续跑，跑完当日 07:00 截止后自动滚动到次日）
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/sx/dsh-watch
+Environment=PATH=/home/sx/.local/bin:/home/sx/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+Environment=HOME=/home/sx
+ExecStart=/home/sx/.dsh/bin/dsh-watch/run.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
