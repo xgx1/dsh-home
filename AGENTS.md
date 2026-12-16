@@ -44,7 +44,7 @@
 ## 浏览器
 
 - **ego 跑共享 profile**：挂用户日常 Helium 的同一个进程（`--remote-debugging-port=9222`，故 Helium 须经桌面图标 / `helium-browser` 启动）；`egoBin` = `~/.local/share/ego-lite-runtime/bin/ego-shared.mjs`（直接探 9222，不再经 10012/socat，也不分 B 站专用实例——2026-12-15 用户要求完全使用日常 Helium）。**不要**跑 `ego-browser --stop`、也不要把插件的 `idleTimeoutMin` 打开——共享模式下两者都会关掉用户自己的浏览器。
-- **ego 不许抢用户前台**：CDP 层已丢弃 `Target.activateTarget`、新 tab 用 `background: true`（`EGO_ALLOW_ACTIVATE=1` 放行），补丁清单在插件 runtime 的 `PATCHES.md`。**ego 运行时重装 / 插件更新后补丁会丢，要重打**；验收：`niri msg focused-window` 记标题 → 跑一次 `ego_navigate`/`ego_snapshot` → 标题应不变。
+- **ego 不许抢用户前台**：CDP 层已丢弃 `Target.activateTarget`、新 tab 用 `background: true`（`EGO_ALLOW_ACTIVATE=1` 放行），补丁清单在插件 runtime 的 `PATCHES.md`。**ego 运行时重装 / 插件更新后补丁会丢，要重打**；验收：`niri msg focused-window` 记标题 → 跑一次 `ego_navigate`/`ego_snapshot` → 标题应不变。 **2026-12-16 补**：页面脚本自己开的 `target=_blank` / `window.open` 新标签是 Chromium 直接激活的（不走 CDP `activateTarget`），由 `runtime/ego-linux/src/popup-guard.mjs` 监听 `Target.targetCreated`（`openerId` 是 agent 的 tab）后约 50ms 把用户原来可见的 tab 切回（可见 tab 用 `document.visibilityState`/`hasFocus` 探测，别信 `/json/list` 顺序）；验收要再加一条 `window.open` 用例。
 - **访问网页优先用 ego**：`ego_navigate` → `ego_snapshot` → `ego_click`/`ego_fill` 在用户自己的窗口里真开一次（登录态、Cookie、人机验证都在那里）；`web_search` 只做找线索，`curl`/Playwright/CUA 退居备选。
 
 ## 后台窗口控制
