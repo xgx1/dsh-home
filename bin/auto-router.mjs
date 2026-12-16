@@ -976,6 +976,7 @@ async function collectUsage(m) {
   if (kind === 'none') return
   try {
     m.usage = await readUsageFor(m, kind)
+    if (m.loginError) m.loginError = null
   } catch (err) {
     let finalErr = err
     if (isAuthFailure(err) && m.login && m.login.kind !== 'none') {

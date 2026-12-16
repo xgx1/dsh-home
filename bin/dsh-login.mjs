@@ -124,6 +124,20 @@ async function pageState(cdp, sid) {
   return evalIn(cdp, sid, `({ url: location.href, title: document.title, text: (document.body && document.body.innerText || '').slice(0, 1200) })`)
 }
 
+async function readSenseNovaForm(cdp, sid) {
+  return evalIn(cdp, sid, `(() => {
+    const visible = (el) => Boolean(el.offsetWidth || el.offsetHeight);
+    const describe = (i) => { const r = i.getBoundingClientRect(); return { type: i.type, name: i.name || '', placeholder: i.placeholder || '', x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+    const inputs = [...document.querySelectorAll('input')].filter(i => visible(i) && i.type !== 'hidden');
+    const pw = inputs.find(i => i.type === 'password');
+    const candidates = inputs.filter(i => i.type !== 'password' && i.type !== 'checkbox' && i.type !== 'radio');
+    const user = candidates.find(i => /user|account|email/i.test(i.name + ' ' + i.id))
+      || candidates.find(i => /用户名|邮箱|账号/.test(i.placeholder))
+      || candidates[0];
+    return { user: user ? describe(user) : null, pw: pw ? describe(pw) : null };
+  })()`)
+}
+
 async function loginSenseNova(spec, port, creds) {
   const entry = spec.keepass?.entry || (spec.keepass?.entryRef ? creds[spec.keepass.entryRef] : '')
   if (!entry) throw new Error('未配置 SenseNova KeePass 条目')
@@ -136,32 +150,50 @@ async function loginSenseNova(spec, port, creds) {
     const created = await cdp.send('Target.createTarget', { url: 'about:blank', background: true })
     targetId = created.targetId
     const sid = await attach(cdp, targetId, 1280, 1000)
-    await cdp.send('Page.navigate', { url: 'https://platform.sensenova.cn/login' }, sid)
+
+    // 1) 开登录页。网络抖动/错误页会让页面十几秒都渲染不出表单，重开一次并给足等待。
     let st = null
-    for (let i = 0; i < 25; i++) {
-      await sleep(700)
-      st = await pageState(cdp, sid)
-      if (st.url.includes('/console') || st.text.includes('账号密码登录') || st.text.includes('请输入密码')) break
+    let loaded = false
+    for (let attempt = 0; attempt < 2 && !loaded; attempt++) {
+      if (attempt) await sleep(1200)
+      await cdp.send('Page.navigate', { url: 'https://platform.sensenova.cn/login' }, sid)
+      for (let i = 0; i < 20; i++) {
+        await sleep(700)
+        try { st = await pageState(cdp, sid) } catch { continue }
+        if (st.url.includes('/console') || st.text.includes('账号密码登录') || st.text.includes('请输入密码')) { loaded = true; break }
+        dbg('login page wait', attempt, i, st.url, JSON.stringify(st.text.slice(0, 60)))
+        if (/无法访问此网站|不能访问此网站|ERR_[A-Z_]+|This site can.t be reached/.test(st.text + ' ' + st.title) && i >= 3) break
+      }
     }
     if (!st) throw new Error('SenseNova 登录页没有响应')
+    if (!loaded) throw new Error('SenseNova 登录页没有载入（url=' + String(st.url || '').slice(0, 100) + '，页面文字=' + JSON.stringify(String(st.text || '').slice(0, 80)) + '）')
+
     if (!st.url.includes('/console')) {
-      if (st.text.includes('账号密码登录')) { await clickButtonText(cdp, sid, '账号密码登录'); await sleep(600) }
-      const inputs = await evalIn(cdp, sid, `(() => {
-        const list = [...document.querySelectorAll('input')].filter(i => i.offsetWidth || i.offsetHeight);
-        return list.map((i, idx) => ({ idx, type: i.type, rect: (() => { const r = i.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })() }));
-      })()`)
-      const u = inputs?.find(i => i.type !== 'password' && i.type !== 'checkbox' && i.type !== 'radio')
-      const pw = inputs?.find(i => i.type === 'password')
-      if (!u || !pw) throw new Error('SenseNova 登录表单没有找到用户名/密码输入框')
-      await clickAt(cdp, sid, u.rect.x, u.rect.y)
+      // 2) 登录页默认停在「手机号登录 / 注册」标签，要先点「账号密码登录」切到用户名+密码表单。
+      //    刚加载完时 React 事件可能还没挂上，点击会被丢掉：点完等密码框真的出现，没有就再点。
+      let form = null
+      for (let attempt = 0; attempt < 4; attempt++) {
+        form = await readSenseNovaForm(cdp, sid)
+        if (form?.user && form?.pw) break
+        if (attempt === 3) break
+        if (!(await clickButtonText(cdp, sid, '账号密码登录'))) { dbg('login tab not found', attempt); await sleep(700); continue }
+        for (let i = 0; i < 8; i++) {
+          await sleep(350)
+          form = await readSenseNovaForm(cdp, sid)
+          if (form?.user && form?.pw) break
+        }
+        if (form?.user && form?.pw) break
+      }
+      if (!form?.user || !form?.pw) throw new Error('SenseNova 登录表单没有找到用户名/密码输入框（已尝试切换「账号密码登录」）')
+      await clickAt(cdp, sid, form.user.x, form.user.y)
       await cdp.send('Input.insertText', { text: user }, sid)
-      await clickAt(cdp, sid, pw.rect.x, pw.rect.y)
+      await clickAt(cdp, sid, form.pw.x, form.pw.y)
       await cdp.send('Input.insertText', { text: password }, sid)
       await sleep(300)
       if (!(await clickButtonText(cdp, sid, '登录'))) throw new Error('SenseNova 登录按钮没找到')
     }
     let check = null
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 40; i++) {
       await sleep(700)
       check = await evalIn(cdp, sid, `(async () => {
         const t = localStorage.getItem('access_token');
