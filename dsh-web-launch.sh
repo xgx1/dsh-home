@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -e
 source "$HOME/.dsh/dsh-env.sh"
+# 2026-12-16：固定 web 入口 token（代码里 DSH_WEB_TOKEN 的用途就是重启后链接不变）。
+# 此前每个进程随机生成、只打一行到 journal；journal 轮转很快（10:10 已被清到当天 10:10 起），
+# dsh-watch 值守脚本抓不到 token，就开始报 no token for prod、不再审计会话。
+export DSH_WEB_TOKEN="$(cat "$HOME/.dsh/.web-token")"
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 # 2026-09-22 用户指示：cua-driver native 与 dsh-web 同进程，要操作 Wayland 窗口必须注入显示环境。
 # WAYLAND_DISPLAY=wayland-1（生产 niri fork 的 socket /run/user/1000/wayland-1）；DISPLAY=:0 保留作 X11 兜底。
