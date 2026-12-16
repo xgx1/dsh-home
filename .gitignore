@@ -84,6 +84,8 @@ bin/*
 !bin/dsh-watch/
 # 2026-12-16：额度页自动重登脚本（SenseNova 密码 / OpenDesign Google）
 !bin/dsh-login.mjs
+# 2026-12-16：重启 dsh web 实例的统一入口（自行再入独立 systemd transient unit，带就绪自检与日志）；重启关键脚本必须可恢复
+!bin/dsh-all-restart.sh
 evolve/
 
 # ── 依赖与构建产物 ────────────────────────────────────────────────────────
