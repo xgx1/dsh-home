@@ -348,9 +348,122 @@ async function loginOpenDesign(spec, port, creds, cookieSourcePort) {
   }
 }
 
+// ── 只读登录态检查（--check）：不输入密码、不改登录态、不输出凭据 ─────────────
+function cookieHeaderFor(cookies, host) {
+  const nowSec = Date.now() / 1000
+  const h = String(host || '').toLowerCase()
+  return (cookies ?? []).filter(c => {
+    if (!c || !c.name || !c.value) return false
+    if (c.expires != null && Number(c.expires) > 0 && Number(c.expires) < nowSec) return false
+    const d = String(c.domain || '').replace(/^\./, '').toLowerCase()
+    return Boolean(d) && (h === d || h.endsWith('.' + d))
+  }).map(c => c.name + '=' + c.value).join('; ')
+}
+
+function shortErr(err) {
+  return String(err?.message ?? err ?? '未知错误').replace(/\s+/g, ' ').slice(0, 220)
+}
+
+async function browserCookies(cdp) {
+  const r = await cdp.send('Storage.getCookies', {})
+  return r?.cookies ?? []
+}
+
+async function readStorageValue(cdp, origin, probeUrl, key) {
+  const targets = await cdp.send('Target.getTargets')
+  const existing = (targets?.targetInfos ?? []).find(t => t.type === 'page' && String(t.url || '').startsWith(origin + '/'))
+  let targetId = existing?.targetId
+  let tempId = null
+  try {
+    if (!targetId) {
+      const created = await cdp.send('Target.createTarget', { url: 'about:blank', background: true })
+      targetId = created.targetId
+      tempId = targetId
+    }
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true })
+    if (tempId) {
+      await cdp.send('Page.enable', {}, sessionId)
+      await cdp.send('Page.navigate', { url: probeUrl }, sessionId)
+      const deadline = Date.now() + 6000
+      let reached = false
+      while (Date.now() < deadline) {
+        await sleep(150)
+        try {
+          const loc = await cdp.send('Runtime.evaluate', { expression: 'location.origin', returnByValue: true }, sessionId)
+          if (loc?.result?.value === origin) { reached = true; break }
+        } catch {}
+      }
+      if (!reached) throw new Error('读取浏览器存储失败：页面未打开 ' + origin)
+    }
+    const r = await cdp.send('Runtime.evaluate', { expression: 'localStorage.getItem(' + JSON.stringify(key) + ')', returnByValue: true }, sessionId)
+    return typeof r?.result?.value === 'string' ? r.result.value : ''
+  } finally {
+    if (tempId) { try { await cdp.send('Target.closeTarget', { targetId: tempId }) } catch {} }
+  }
+}
+
+async function checkSenseNova(port) {
+  let cdp
+  try { cdp = await connect(port) }
+  catch (err) { return { ok: false, online: null, error: shortErr(err) } }
+  try {
+    const cookies = await browserCookies(cdp)
+    let token = ''
+    try { token = await readStorageValue(cdp, 'https://platform.sensenova.cn', 'https://platform.sensenova.cn/robots.txt', 'access_token') }
+    catch (err) { return { ok: false, online: null, error: shortErr(err) } }
+    const cookie = token ? '' : cookieHeaderFor(cookies, 'platform.sensenova.cn')
+    if (!token && !cookie) return { ok: true, online: false, reason: 'no_session' }
+    const headers = { accept: 'application/json', origin: 'https://platform.sensenova.cn', referer: 'https://platform.sensenova.cn/' }
+    if (token) headers.authorization = 'Bearer ' + token
+    else headers.cookie = cookie
+    let res, text
+    try {
+      res = await fetch('https://platform.sensenova.cn/lite/console/v1/tokenplan/pool-usage', { headers, signal: AbortSignal.timeout(15000) })
+      text = await res.text()
+    } catch (err) { return { ok: false, online: null, error: '检查请求失败：' + shortErr(err) } }
+    if (res.status === 401 || res.status === 403 || String(res.url || '').includes('/login')) return { ok: true, online: false, reason: 'expired' }
+    if (!res.ok) return { ok: false, online: null, error: 'pool-usage HTTP ' + res.status }
+    if (/<html/i.test(text)) return { ok: true, online: false, reason: 'login_page' }
+    return { ok: true, online: true }
+  } finally { cdp.close() }
+}
+
+async function checkOpenDesign(port, spec, creds) {
+  const email = String(spec.email || (spec.emailRef ? creds[spec.emailRef] : '') || '').trim()
+  if (!email) return { ok: false, online: null, error: '未配置 OpenDesign 账号邮箱' }
+  let cdp
+  try { cdp = await connect(port) }
+  catch (err) { return { ok: false, online: null, error: shortErr(err) } }
+  let cookie = ''
+  try { cookie = cookieHeaderFor(await browserCookies(cdp), 'amr-api.open-design.ai') }
+  catch (err) { return { ok: false, online: null, error: shortErr(err) } }
+  finally { cdp.close() }
+  if (!cookie) return { ok: true, online: false, reason: 'no_session' }
+  let res, data = null
+  try {
+    res = await fetch('https://amr-api.open-design.ai/api/auth/get-session', {
+      headers: { cookie, accept: 'application/json', origin: 'https://open-design.ai', referer: 'https://open-design.ai/cloud/login' },
+      signal: AbortSignal.timeout(15000),
+    })
+    data = await res.json().catch(() => null)
+  } catch (err) { return { ok: false, online: null, error: '检查请求失败：' + shortErr(err) } }
+  if (res.status === 401 || res.status === 403 || String(res.url || '').includes('/login')) return { ok: true, online: false, reason: 'expired' }
+  if (!res.ok) return { ok: false, online: null, error: 'get-session HTTP ' + res.status }
+  const got = String(data?.user?.email || '').trim()
+  if (!got) return { ok: true, online: false, reason: 'no_session' }
+  if (got.toLowerCase() !== email.toLowerCase()) return { ok: true, online: false, reason: 'wrong_account' }
+  return { ok: true, online: true }
+}
+
+async function checkLogin(spec, port, creds) {
+  if (spec.kind === 'sensenova-password') return await checkSenseNova(port)
+  if (spec.kind === 'opendesign-google') return await checkOpenDesign(port, spec, creds)
+  throw new Error('不支持的 login.kind：' + String(spec.kind || ''))
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2))
-  if (!args.member) throw new Error('用法：dsh-login.mjs --member <成员id>')
+  if (!args.member) throw new Error('用法：dsh-login.mjs --member <成员id> [--check]')
   const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
   const pools = config.pools || {}
   const poolList = Array.isArray(pools) ? pools : Object.values(pools)
@@ -361,6 +474,16 @@ async function main() {
   if (!spec.kind || spec.kind === 'none') throw new Error('成员 ' + m.id + ' 未配置 login')
   const creds = readCredentialRefs(config.credentials)
   const port = m.browserPort ?? config.browserCdpPort ?? 9222
+  if (args.check) {
+    try {
+      const r = await checkLogin(spec, port, creds)
+      console.log(JSON.stringify({ ...r, member: m.id, loginKind: spec.kind, check: true }))
+    } catch (err) {
+      console.log(JSON.stringify({ ok: false, online: null, member: m.id, check: true, error: shortErr(err) }))
+      process.exitCode = 1
+    }
+    return
+  }
   let result
   if (spec.kind === 'sensenova-password') result = await loginSenseNova(spec, port, creds)
   else if (spec.kind === 'opendesign-google') result = await loginOpenDesign(spec, port, creds, spec.cookieSourcePort)

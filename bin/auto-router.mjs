@@ -12,7 +12,7 @@
  * 只做转发与准入，不改请求体语义：body 原样转发，仅替换 model 与鉴权头。
  */
 import { createServer } from 'node:http'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { readFileSync, existsSync, writeFileSync, chmodSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -49,7 +49,10 @@ const USAGE_ENABLED = config.usage !== false
 const USAGE_MS = Math.max(60_000, config.usagePollMs ?? 300_000)
 const CDP_PORT = config.browserCdpPort ?? 9222
 const LOGIN_RETRY_MS = Math.max(60_000, config.loginRetryMs ?? 1_800_000)
-const LOGIN_SCRIPT = join(HERE, 'dsh-login.mjs')
+const LOGIN_SCRIPT = process.env.AUTO_ROUTER_LOGIN_SCRIPT || join(HERE, 'dsh-login.mjs')
+const LOGIN_CHECK_MS = Math.max(60_000, config.loginCheckMs ?? 3_600_000)
+const LOGIN_CHECK_ENABLED = config.loginCheck !== false
+const LOGIN_FAILURE_COOLDOWN_MS = Math.max(LOGIN_RETRY_MS, LOGIN_CHECK_MS)
 /** 池满或成员短暂冷却时排队等槽的上限：等到它就慢一点成功，而不是把 429 甩给调用方。 */
 const WAIT_MS = Math.min(Math.max(config.waitMs ?? 25_000, 0), 120_000)
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
@@ -131,8 +134,16 @@ const pools = Object.entries(config.pools).map(([id, pool]) => {
     /** 额度登录态的自动重登状态（只影响额度读数，不影响转发）。 */
     lastLoginAttemptAt: 0,
     lastLoginOkAt: 0,
+    lastLoginOnlineAt: 0,
+    lastLoginCheckAt: 0,
     loginError: null,
     loginInFlight: null,
+    loginEnabled: Boolean(m.login && m.login.kind && m.login.kind !== 'none'),
+    loginState: (m.login && m.login.kind && m.login.kind !== 'none') ? 'unknown' : 'not_applicable',
+    loginChecking: false,
+    loginCheckInFlight: null,
+    autoLoginBlockedUntil: 0,
+    loginNotifyEpisode: false,
   }))
   return { id, label: pool.label ?? id, maxConcurrent: pool.maxConcurrent ?? Infinity, members, inflight: 0 }
 })
@@ -146,6 +157,9 @@ const byModel = new Map((config.models ?? []).map(m => [m.id, {
 }]))
 const allMembers = pools.flatMap(p => p.members)
 let bgSeq = 0
+let loginCheckTimer = null
+let nextLoginCheckAt = 0
+let loginCheckAllInFlight = null
 
 function poolFor(def) {
   return def.pools.map(id => poolsById.get(id)).filter(Boolean)
@@ -467,6 +481,9 @@ function snapshot() {
     at: new Date(now).toISOString(),
     probeInMs: nextProbeAt > now ? nextProbeAt - now : 0,
     usageInMs: nextUsageAt > now ? nextUsageAt - now : 0,
+    loginCheckInMs: nextLoginCheckAt > now ? nextLoginCheckAt - now : 0,
+    nextLoginCheckAt: nextLoginCheckAt ? new Date(nextLoginCheckAt).toISOString() : null,
+    checkingAll: Boolean(loginCheckAllInFlight),
     pools: pools.map(p => ({
       id: p.id,
       label: p.label,
@@ -493,6 +510,12 @@ function snapshot() {
         usageKind: usageKindOf(m),
         loginError: m.loginError,
         lastLoginAt: m.lastLoginOkAt ? new Date(m.lastLoginOkAt).toISOString() : null,
+        loginEnabled: m.loginEnabled,
+        loginState: m.loginState,
+        checking: Boolean(m.loginChecking),
+        lastLoginCheckAt: m.lastLoginCheckAt ? new Date(m.lastLoginCheckAt).toISOString() : null,
+        lastLoginOnlineAt: m.lastLoginOnlineAt ? new Date(m.lastLoginOnlineAt).toISOString() : null,
+        lastLoginAttemptAt: m.lastLoginAttemptAt ? new Date(m.lastLoginAttemptAt).toISOString() : null,
       })),
     })),
     models: [...byModel.values()].map(m => ({
@@ -929,6 +952,188 @@ function isAuthFailure(err) {
   return /登录态|未登录|没有匹配这把 key/.test(String(err?.message ?? ''))
 }
 
+function loginReasonMessage(reason) {
+  const r = String(reason || '')
+  if (r === 'no_session') return '浏览器未登录（没有登录态）'
+  if (r === 'expired') return '登录态已失效'
+  if (r === 'login_page') return '被跳转到登录页'
+  if (r === 'wrong_account') return '登录浏览器里的账号与配置邮箱不一致'
+  return '登录态无效' + (r ? '（' + r.slice(0, 80) + '）' : '')
+}
+
+function isoOf(ms) { return ms ? new Date(ms).toISOString() : null }
+function loginMembers() { return allMembers.filter(m => m.loginEnabled) }
+
+function accountsSnapshot() {
+  const now = Date.now()
+  return {
+    at: new Date(now).toISOString(),
+    loginCheckIntervalMs: LOGIN_CHECK_MS,
+    nextLoginCheckAt: nextLoginCheckAt ? new Date(nextLoginCheckAt).toISOString() : null,
+    checkingAll: Boolean(loginCheckAllInFlight),
+    accounts: allMembers.map(m => {
+      const pool = poolsById.get(m.poolId)
+      return {
+        id: m.id,
+        label: m.label ?? m.id,
+        poolId: m.poolId,
+        poolLabel: pool?.label ?? m.poolId,
+        loginEnabled: Boolean(m.loginEnabled),
+        loginKind: m.loginEnabled ? (m.login?.kind ?? null) : null,
+        loginState: m.loginState,
+        checking: Boolean(m.loginChecking),
+        lastLoginCheckAt: isoOf(m.lastLoginCheckAt),
+        lastLoginOnlineAt: isoOf(m.lastLoginOnlineAt),
+        lastLoginOkAt: isoOf(m.lastLoginOkAt),
+        lastLoginAttemptAt: isoOf(m.lastLoginAttemptAt),
+        loginError: m.loginError ?? null,
+        apiProbe: {
+          lastOkAt: isoOf(m.lastOkAt),
+          lastProbeAt: isoOf(m.lastProbeAt),
+          lastError: m.lastError ?? null,
+          cooldownMs: Math.max(0, m.cooldownUntil - now),
+        },
+        usageStatus: m.usage?.status ?? null,
+        usageMessage: m.usage?.message ?? null,
+      }
+    }),
+  }
+}
+
+function notifyLoginFailure(m) {
+  if (m.loginNotifyEpisode) return
+  m.loginNotifyEpisode = true
+  const reason = String(m.loginError || '未知原因').replace(/\s+/g, ' ').slice(0, 180)
+  const text = '账号「' + (m.label ?? m.id) + '」自动重登失败：' + reason
+  log('notify auto-relogin failure: ' + m.id)
+  if (config.desktopNotify === false || process.env.AUTO_ROUTER_DISABLE_NOTIFY === '1') return
+  const cmd = process.env.AUTO_ROUTER_NOTIFY_CMD || config.notifyCommand || join(HOME, '.local/bin/pstool-desktop')
+  if (!existsSync(cmd)) { log('notify skipped: missing ' + cmd); return }
+  try {
+    const child = spawn(cmd, ['--notice', text, '--seconds', '12'], { detached: true, stdio: 'ignore', env: { ...process.env } })
+    child.on('error', err => log('notify failed: ' + String(err?.message ?? err).slice(0, 160)))
+    child.unref()
+  } catch (err) { log('notify failed: ' + String(err?.message ?? err).slice(0, 160)) }
+}
+
+function runLoginCheckScript(memberId) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [LOGIN_SCRIPT, '--member', memberId, '--check'], {
+      timeout: 45_000,
+      maxBuffer: 1024 * 1024,
+      env: { ...process.env },
+    }, (err, stdout, stderr) => {
+      let out = null
+      for (const line of String(stdout || '').trim().split('\n').reverse()) {
+        try { out = JSON.parse(line); break } catch {}
+      }
+      if (out?.check === true && out.ok === true && typeof out.online === 'boolean') {
+        resolve({ ok: true, online: out.online, reason: out.reason || '' })
+        return
+      }
+      const raw = out?.error || String(stderr || err?.message || '检查脚本失败').trim().split('\n').pop() || '检查脚本失败'
+      resolve({ ok: false, online: null, error: String(raw).replace(/\s+/g, ' ').slice(0, 220) })
+    })
+  })
+}
+
+function checkLoginOne(m) {
+  if (!m.loginEnabled) return Promise.resolve({ online: null, notApplicable: true })
+  if (m.loginCheckInFlight) return m.loginCheckInFlight
+  m.loginChecking = true
+  const startedAt = Date.now()
+  const p = (async () => {
+    try {
+      const r = await runLoginCheckScript(m.id)
+      if (m.loginInFlight) {
+        try { await m.loginInFlight } catch {}
+        m.lastLoginCheckAt = Date.now()
+        return { online: m.loginState === 'online', racedLogin: true }
+      }
+      if (m.lastLoginOkAt >= startedAt) {
+        m.lastLoginCheckAt = Date.now()
+        return { online: m.loginState === 'online', racedLogin: true }
+      }
+      m.lastLoginCheckAt = Date.now()
+      if (r.ok && r.online === true) {
+        m.loginState = 'online'
+        m.loginError = null
+        m.loginNotifyEpisode = false
+        m.autoLoginBlockedUntil = 0
+        m.lastLoginOnlineAt = Date.now()
+        log('login-check ' + m.id + ' online')
+        return { online: true }
+      }
+      if (r.ok && r.online === false) {
+        const reason = loginReasonMessage(r.reason)
+        const blocked = Date.now() < m.autoLoginBlockedUntil
+        if (!blocked || !m.loginError) m.loginError = reason
+        m.loginState = 'offline'
+        log('login-check ' + m.id + ' offline (' + (r.reason || 'unknown') + ')')
+        const ok = await tryRelogin(m)
+        if (!ok && m.loginState === 'offline') {
+          m.loginState = 'login_failed'
+          if (!m.loginError) m.loginError = reason
+        }
+        return { online: m.loginState === 'online', offline: true }
+      }
+      m.loginState = 'unknown'
+      m.loginError = '登录巡检失败：' + (r.error || '未知错误')
+      log('login-check ' + m.id + ' error: ' + (r.error || 'unknown'))
+      return { online: null, error: r.error || '未知错误' }
+    } catch (err) {
+      m.lastLoginCheckAt = Date.now()
+      m.loginState = 'unknown'
+      m.loginError = '登录巡检失败：' + String(err?.message ?? err).replace(/\s+/g, ' ').slice(0, 200)
+      log('login-check ' + m.id + ' threw: ' + m.loginError)
+      return { online: null, error: m.loginError }
+    } finally {
+      m.loginChecking = false
+      m.loginCheckInFlight = null
+    }
+  })()
+  m.loginCheckInFlight = p
+  return p
+}
+
+function scheduleLoginCheck(delay = LOGIN_CHECK_MS) {
+  if (!LOGIN_CHECK_ENABLED) return
+  if (!loginMembers().length) { nextLoginCheckAt = 0; return }
+  if (loginCheckTimer) clearTimeout(loginCheckTimer)
+  nextLoginCheckAt = Date.now() + delay
+  loginCheckTimer = setTimeout(() => {
+    loginCheckTimer = null
+    startLoginCheckAll({ manual: false })
+  }, Math.max(1_000, delay))
+  loginCheckTimer.unref?.()
+}
+
+function startLoginCheckAll({ manual = false } = {}) {
+  const targets = loginMembers()
+  const memberIds = targets.map(m => m.id)
+  if (!targets.length) return { accepted: true, alreadyRunning: false, memberIds }
+  if (loginCheckAllInFlight) return { accepted: true, alreadyRunning: true, memberIds }
+  if (loginCheckTimer) { clearTimeout(loginCheckTimer); loginCheckTimer = null }
+  nextLoginCheckAt = 0
+  const p = (async () => {
+    const t0 = Date.now()
+    try {
+      log('login-check all start (' + targets.length + ' accounts' + (manual ? ', manual' : '') + ')')
+      await Promise.allSettled(targets.map(m => checkLoginOne(m)))
+      const online = targets.filter(m => m.loginState === 'online').length
+      const bad = targets.filter(m => m.loginState !== 'online').map(m => m.id + '=' + m.loginState)
+      log('login-check all done in ' + (Date.now() - t0) + 'ms: ' + online + '/' + targets.length + ' online' + (bad.length ? ', ' + bad.join(',') : ''))
+    } catch (err) {
+      log('login-check all failed: ' + String(err?.message ?? err).slice(0, 200))
+    } finally {
+      scheduleLoginCheck(LOGIN_CHECK_MS)
+    }
+  })()
+  loginCheckAllInFlight = p
+  p.finally(() => { loginCheckAllInFlight = null }).catch(() => {})
+  return { accepted: true, alreadyRunning: false, memberIds }
+}
+
 function runLoginScript(memberId) {
   return new Promise((resolve) => {
     execFile(process.execPath, [LOGIN_SCRIPT, '--member', memberId], {
@@ -947,26 +1152,49 @@ function runLoginScript(memberId) {
   })
 }
 
-async function tryRelogin(m) {
-  if (!m.login || m.login.kind === 'none') return false
-  if (!existsSync(LOGIN_SCRIPT)) { m.loginError = '缺少 bin/dsh-login.mjs'; return false }
+async function tryRelogin(m, { force = false } = {}) {
+  if (!m.loginEnabled) return false
+  if (!existsSync(LOGIN_SCRIPT)) {
+    m.loginState = 'login_failed'
+    m.loginError = '缺少 bin/dsh-login.mjs'
+    return false
+  }
   if (m.loginInFlight) return m.loginInFlight
-  if (Date.now() - m.lastLoginAttemptAt < LOGIN_RETRY_MS) return false
+  if (!force && Date.now() < m.autoLoginBlockedUntil) return false
   m.lastLoginAttemptAt = Date.now()
   m.loginInFlight = (async () => {
-    log('login ' + m.id + ' attempt (' + (m.login.kind || 'unknown') + ')')
-    const r = await runLoginScript(m.id)
-    if (r.ok) {
-      m.lastLoginOkAt = Date.now()
-      m.loginError = null
-      if (m.browserPort) cookieCaches.delete(m.browserPort)
-      m.workspaceCache = null
-      log('login ' + m.id + ' ok')
-      return true
+    m.loginState = 'logging_in'
+    m.loginError = null
+    log('login ' + m.id + ' attempt (' + (m.login.kind || 'unknown') + (force ? ', manual' : '') + ')')
+    try {
+      const r = await runLoginScript(m.id)
+      if (r.ok) {
+        const now = Date.now()
+        m.lastLoginOkAt = now
+        m.lastLoginOnlineAt = now
+        m.loginError = null
+        m.loginState = 'online'
+        m.loginNotifyEpisode = false
+        m.autoLoginBlockedUntil = 0
+        if (m.browserPort) cookieCaches.delete(m.browserPort)
+        m.workspaceCache = null
+        log('login ' + m.id + ' ok')
+        return true
+      }
+      m.loginError = String(r.error || '登录失败').slice(0, 200)
+      m.loginState = 'login_failed'
+      m.autoLoginBlockedUntil = Date.now() + LOGIN_FAILURE_COOLDOWN_MS
+      log('login ' + m.id + ' failed: ' + m.loginError)
+      if (!force) notifyLoginFailure(m)
+      return false
+    } catch (err) {
+      m.loginError = String(err?.message ?? err).replace(/\s+/g, ' ').slice(0, 200)
+      m.loginState = 'login_failed'
+      m.autoLoginBlockedUntil = Date.now() + LOGIN_FAILURE_COOLDOWN_MS
+      log('login ' + m.id + ' threw: ' + m.loginError)
+      if (!force) notifyLoginFailure(m)
+      return false
     }
-    m.loginError = String(r.error || '登录失败').slice(0, 200)
-    log('login ' + m.id + ' failed: ' + m.loginError)
-    return false
   })()
   try { return await m.loginInFlight } finally { m.loginInFlight = null }
 }
@@ -976,7 +1204,15 @@ async function collectUsage(m) {
   if (kind === 'none') return
   try {
     m.usage = await readUsageFor(m, kind)
-    if (m.loginError) m.loginError = null
+    if (m.loginEnabled && m.loginState !== 'logging_in' && !m.loginCheckInFlight) {
+      m.loginState = 'online'
+      m.loginError = null
+      m.loginNotifyEpisode = false
+      m.autoLoginBlockedUntil = 0
+      m.lastLoginOnlineAt = Date.now()
+    } else if (m.loginError) {
+      m.loginError = null
+    }
   } catch (err) {
     let finalErr = err
     if (isAuthFailure(err) && m.login && m.login.kind !== 'none') {
@@ -1097,6 +1333,41 @@ async function tick(){
 tick(); setInterval(tick, 3000)
 </script></body></html>`
 
+function sendJsonResponse(res, status, body) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(body))
+}
+
+function requireJsonContentType(req) {
+  const ct = String(req.headers['content-type'] || '').toLowerCase()
+  if (!ct.startsWith('application/json')) {
+    throw Object.assign(new Error('Content-Type 必须是 application/json'), { status: 415 })
+  }
+}
+
+async function readJsonBody(req) {
+  const raw = await new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    req.on('data', c => {
+      size += c.length
+      if (size > 64 * 1024) {
+        reject(Object.assign(new Error('请求体过大'), { status: 413 }))
+        req.destroy()
+      } else chunks.push(c)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+  if (!raw.trim()) return {}
+  let body
+  try { body = JSON.parse(raw) } catch { throw Object.assign(new Error('invalid json'), { status: 400 }) }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw Object.assign(new Error('请求体必须是 JSON 对象'), { status: 400 })
+  }
+  return body
+}
+
 const server = createServer(async (req, res) => {
   // 面板跑在 Web GUI 的端口上，跨源取 /status，所以一律放开只读 CORS。
   res.setHeader('access-control-allow-origin', '*')
@@ -1110,6 +1381,28 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
       return res.end(JSON.stringify(snapshot()))
     }
+    if (req.method === 'GET' && url.pathname === '/api/accounts') {
+      return sendJsonResponse(res, 200, accountsSnapshot())
+    }
+    if (req.method === 'POST' && url.pathname === '/api/login/check') {
+      requireJsonContentType(req)
+      await readJsonBody(req)
+      return sendJsonResponse(res, 202, startLoginCheckAll({ manual: true }))
+    }
+    const reloginMatch = req.method === 'POST' ? url.pathname.match(/^\/api\/accounts\/([^/]+)\/relogin$/) : null
+    if (reloginMatch) {
+      requireJsonContentType(req)
+      await readJsonBody(req)
+      let id = reloginMatch[1]
+      try { id = decodeURIComponent(id) } catch {}
+      const m = allMembers.find(x => x.id === id)
+      if (!m) return sendError(res, 404, '账号不存在：' + id)
+      if (!m.loginEnabled) return sendError(res, 400, '该账号只有 API Key，没有网页登录态')
+      const alreadyRunning = Boolean(m.loginInFlight)
+      Promise.resolve(tryRelogin(m, { force: true })).catch(err => log('relogin ' + m.id + ' failed: ' + String(err?.message ?? err).slice(0, 200)))
+      return sendJsonResponse(res, 202, { accepted: true, alreadyRunning, memberId: m.id })
+    }
+
     if (req.method === 'GET' && url.pathname.replace(/\/+$/, '') === '/v1/models') {
       const data = (config.models ?? []).map(m => ({ id: m.id, object: 'model', owned_by: 'auto-router' }))
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
@@ -1188,7 +1481,8 @@ const server = createServer(async (req, res) => {
     }
     sendError(res, 404, 'not found')
   } catch (err) {
-    if (!res.headersSent) sendError(res, 500, String(err?.message ?? err))
+    const status = Number(err?.status) || 500
+    if (!res.headersSent) sendError(res, status, String(err?.message ?? err))
     else res.end()
   }
 })
@@ -1405,6 +1699,17 @@ async function selftest() {
     assert(m0.inflight === 0, '重复 release 不重复扣减')
   } catch (e) { assert(false, '网络错重试自检抛错: ' + e?.message) }
   finally { globalThis.fetch = realFetch; reset() }
+  // 登录巡检：文案、状态初值与账号接口结构（纯函数，不触网/不起浏览器）
+  assert(loginReasonMessage('no_session').includes('未登录'), '登录检查文案：未登录')
+  assert(loginReasonMessage('expired') === '登录态已失效', '登录检查文案：过期')
+  assert(loginReasonMessage('wrong_account').includes('不一致'), '登录检查文案：账号不一致')
+  const loginOn = allMembers.filter(m => m.loginEnabled)
+  assert(loginOn.some(m => m.id === 'sns-1') && loginOn.some(m => m.id === 'odgo-1') && loginOn.some(m => m.id === 'odgo-2'), '识别到 3 个带登录态的账号')
+  assert(allMembers.filter(m => !m.loginEnabled).every(m => m.loginState === 'not_applicable'), 'API Key 成员登录态为不适用')
+  const asnap = accountsSnapshot()
+  assert(asnap.accounts.length === allMembers.length && asnap.loginCheckIntervalMs === LOGIN_CHECK_MS, '账号接口返回全部成员与巡检间隔')
+  assert(asnap.accounts.every(a => !Object.prototype.hasOwnProperty.call(a, 'key') && !Object.prototype.hasOwnProperty.call(a, 'token') && !Object.prototype.hasOwnProperty.call(a, 'cookie')), '账号接口不暴露凭据字段')
+  assert(asnap.accounts.filter(a => a.loginEnabled).every(a => typeof a.loginState === 'string' && a.apiProbe && typeof a.apiProbe.cooldownMs === 'number'), '登录启用账号带状态与探活摘要')
   console.log('selftest done')
 }
 
@@ -1412,6 +1717,7 @@ if (process.argv.includes('--selftest')) {
   await selftest()
 } else {
   server.listen(PORT, HOST, () => log('listening on http://' + HOST + ':' + PORT + ' | pools=' + pools.map(p => p.id + '(' + p.members.length + ')').join(',') + ' | keys=' + allMembers.filter(m => m.key).length + '/' + allMembers.length))
+  if (LOGIN_CHECK_ENABLED) scheduleLoginCheck(5_000)
   if (PROBE_ENABLED) {
     // 启动 3 秒后先探一次：尽快把已耗尽 key 标进冷却并刷新额度读数
     const probe = () => { probeAll().catch(e => log('probe failed: ' + e)) }

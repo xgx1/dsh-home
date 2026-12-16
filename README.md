@@ -101,7 +101,7 @@ cp ~/.dsh/keys.example.yaml ~/.dsh/.credentials.yaml && chmod 600 ~/.dsh/.creden
 | unit | 作用 |
 |---|---|
 | `dsh-web.service` | DSH 生产实例（10001），同时**拉起全部 MCP 子进程**；本机服务总入口 http://127.0.0.1:10000/ |
-| `dsh-auto-router.service` | 本地模型路由（10003），池成员额度每 10 分钟轮询一次；失败时调用 `bin/dsh-login.mjs` 自动重登 |
+| `dsh-auto-router.service` | 本地模型路由（10003），池成员额度每 10 分钟轮询一次，并每小时巡检登录态；失败时调用 `bin/dsh-login.mjs` 自动重登 |
 | `dsh-login-sensenova.service` | 无头 Helium（CDP 9224），保存 SenseNova 登录态 |
 | `dsh-login-opendesign1.service` / `dsh-login-opendesign2.service` | 无头 Helium（CDP 9225 / 9226），分别保存两个 OpenDesign 账号的 Google 登录态 |
 
@@ -116,6 +116,13 @@ auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录
 - SenseNova：`login.kind=sensenova-password`，用户名从配置或 KeePass 读，密码由 `KEEPASS_MASTER_PASSWORD` 解锁 `~/.local/share/dsh-secrets.kdbx` 后读取，不落日志。登录页默认停在「手机号登录 / 注册」标签，脚本会先点「账号密码登录」切到用户名+密码表单（等密码框真的出现，点击被丢掉会重试）；页面 14 秒内没载入就重开一次。
 - OpenDesign：`login.kind=opendesign-google`，必须给 `email`；在独立 profile 里复用 Google 登录态，在账号选择页点对应邮箱。Google 登录态过期时若配置了 `cookieSourcePort: 9222`，会先尝试从日常 Helium 复制 Google Cookie 再登录。
 - 手动恢复：`node ~/.dsh/bin/dsh-login.mjs --member <成员id>`。新增 OpenDesign 账号只需多开一个 `dsh-login-opendesignN` 浏览器 profile、在 `auto-router.json` 里填 `browserPort` 和 `email`。
+
+### 登录态巡检与桌面入口（2026-12-16 新增）
+
+- auto-router 默认每小时巡检带 `login.kind` 的成员（当前 `sns-1`、`odgo-1`、`odgo-2`），登录失效或离线时自动重登；自动重登失败后 1 小时内不自动重试，手动重登不受此限制。
+- 本机接口：`GET /api/accounts` 返回账号状态与下次巡检时间；`POST /api/login/check`（JSON）触发巡检；`POST /api/accounts/<id>/relogin`（JSON）强制单账号重登。三个接口都只监听 `127.0.0.1:10003`，不新增 token 或公网入口。
+- 自动重登失败会调用 `pstool-desktop --notice` 弹一次桌面通知；同一故障周期只通知一次，账号恢复在线后再次失败才重新通知。
+- `pstool-desktop` 左侧「系统与监控 → 账号自登录」（Ctrl+0）每 2 秒刷新 `GET /api/accounts`；切走页面暂停、切回立即刷新；服务不可达时显示错误条并禁用检查/重登按钮，恢复后自动恢复。
 
 ## MCP 前置依赖（配置同步 ≠ 那台设备能用）
 
