@@ -64,7 +64,8 @@
           "browserPort": 9226,
           "login": {
             "kind": "opendesign-google",
-            "emailRef": "OPEN_DESIGN_ACCOUNT_2_EMAIL"
+            "emailRef": "OPEN_DESIGN_ACCOUNT_2_EMAIL",
+            "cookieSourcePort": 9222
           }
         }
       ]

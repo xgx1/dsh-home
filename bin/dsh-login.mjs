@@ -262,16 +262,17 @@ async function loginOpenDesign(spec, port, creds, cookieSourcePort) {
       if (!g) throw new Error('Google 登录弹窗没有打开')
       const gsid = await attach(cdp, g.targetId, 1280, 900)
       let gst = null
-      for (let i = 0; i < 15; i++) {
+      for (let i = 0; i < 25; i++) {
         await sleep(600)
         gst = await pageState(cdp, gsid)
-        if (String(gst.text || '').includes(email) || /accounts\.google\.com\/.*signin|accounts\.google\.com\/v3\/signin/.test(gst.url)) break
+        const seen = String(gst.text || '')
+        if (seen.includes(email) || (seen.includes('使用 Google 账号登录') && /选择账号|使用其他账号|邮箱或电话号码|输入密码/.test(seen))) break
       }
       dbg('google page', gst?.url, JSON.stringify(String(gst?.text || '').slice(0, 200)))
       const body = String(gst?.text || '')
       if (!body.includes(email)) {
         const reason = /\(|输入密码|使用其他账号|登录 - Google/.test(body) && !body.includes('@') ? 'Google 会话已失效' : (body.includes('选择账号') ? '账号列表里没有 ' + email : 'Google 登录需要人工处理')
-        try { await cdp.send('Target.closeTarget', { targetId: g.targetId }) } catch {}
+        if (g.targetId !== openerId) { try { await cdp.send('Target.closeTarget', { targetId: g.targetId }) } catch {} }
         throw new Error('OpenDesign 自动登录失败：' + reason)
       }
       const pos = await evalIn(cdp, gsid, `(() => {
@@ -301,10 +302,11 @@ async function loginOpenDesign(spec, port, creds, cookieSourcePort) {
     catch (err) {
       if (!cookieSourcePort) throw err
       const targets = (await cdp.send('Target.getTargets')).targetInfos ?? []
-      for (const t of targets.filter(x => x.type === 'page' && String(x.url || '').includes('accounts.google.com'))) {
+      for (const t of targets.filter(x => x.type === 'page' && x.targetId !== openerId && String(x.url || '').includes('accounts.google.com'))) {
         try { await cdp.send('Target.closeTarget', { targetId: t.targetId }) } catch {}
       }
       await copyGoogleCookies(cookieSourcePort, port)
+      await sleep(800)
       await openLogin()
       return await attempt()
     }
