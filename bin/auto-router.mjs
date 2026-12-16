@@ -7,6 +7,7 @@
  * billing/snapshot（并按 keyPrefix 自动匹配工作区）；sensenova 走 CDP 读 localStorage access_token（Bearer）
  * 取 tokenplan/pool-usage，没有 token 时退回 cookie。
  * 读不到只记 unavailable/error 文本，绝不参与转发与冷却判断。
+ * 外部只读额度源（usageOnly 成员，不参与转发）：agy-cli 调 `agy usage --json` 取 Antigravity 各模型组的周/5小时剩余。
  *
  * 只做转发与准入，不改请求体语义：body 原样转发，仅替换 model 与鉴权头。
  */
@@ -471,6 +472,7 @@ function snapshot() {
       label: p.label,
       inflight: p.inflight,
       maxConcurrent: p.maxConcurrent === Infinity ? null : p.maxConcurrent,
+      usageOnly: p.members.length > 0 && p.members.every(m => m.usageOnly),
       members: p.members.map(m => ({
         id: m.id,
         label: m.label ?? m.id,
@@ -478,6 +480,7 @@ function snapshot() {
         served: m.served,
         inflight: m.inflight,
         maxConcurrent: m.maxConcurrent ?? 5,
+        usageOnly: Boolean(m.usageOnly),
         cooldownMs: Math.max(0, m.cooldownUntil - now),
         quotaStrikes: m.quotaStrikes,
         keyLoaded: Boolean(m.key),
@@ -641,6 +644,55 @@ function usageFromSenseNova(data, now = Date.now()) {
   }
   if (!windows.length) return { kind: 'sensenova', status: 'error', at: now, message: '响应里没有积分池窗口' }
   return { kind: 'sensenova', status: 'ok', at: now, windows }
+}
+
+const AGY_BIN = config.agyBin || join(HOME, '.local/bin/agy')
+
+function usageFromAgy(data, now = Date.now()) {
+  const groups = data?.command?.data?.groups ?? data?.groups ?? []
+  const groupLabel = name => {
+    const s = String(name ?? '').trim()
+    if (/^gemini/i.test(s)) return 'Gemini'
+    if (/claude/i.test(s) && /gpt/i.test(s)) return 'Claude / GPT'
+    return s.replace(/\s+models?$/i, '') || 'Antigravity'
+  }
+  const windowLabel = w => w === 'weekly' ? '本周' : w === '5h' ? '5 小时' : String(w || '窗口')
+  const windows = []
+  for (const g of Array.isArray(groups) ? groups : []) {
+    for (const b of Array.isArray(g?.buckets) ? g.buckets : []) {
+      const frac = Number(b?.remaining_fraction)
+      const usedPct = Number.isFinite(frac) ? clampPct((1 - frac) * 100) : null
+      windows.push({
+        key: String(b?.id ?? ((g?.name ?? 'agy') + ':' + (b?.window ?? windows.length))),
+        label: groupLabel(g?.name) + ' · ' + windowLabel(b?.window),
+        usedPct,
+        resetsAt: b?.reset_time ?? null,
+      })
+    }
+  }
+  if (!windows.length) return { kind: 'agy-cli', status: 'error', at: now, message: 'agy usage 响应里没有额度窗口' }
+  return { kind: 'agy-cli', status: 'ok', at: now, windows }
+}
+
+function execFileText(bin, args, timeoutMs = 45_000) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) {
+        const detail = String(stderr || err?.message || err).trim().split('\n').pop()
+        return reject(new UsageUnavailable('agy CLI 读取失败：' + String(detail || '未知错误').slice(0, 180)))
+      }
+      resolve(String(stdout || ''))
+    })
+  })
+}
+
+async function readAgyUsage() {
+  const out = await execFileText(AGY_BIN, ['usage', '--json'])
+  let data = null
+  try { data = JSON.parse(out.trim()) } catch { throw new UsageUnavailable('agy usage 输出不是 JSON：' + out.trim().slice(0, 120)) }
+  if (data?.status && data.status !== 'SUCCESS') throw new UsageUnavailable('agy CLI 未登录或额度读取失败（' + data.status + '）')
+  if (!data?.command?.data?.groups) throw new UsageUnavailable('agy usage 响应里没有额度分组')
+  return usageFromAgy(data)
 }
 
 function cdpClient(webSocketDebuggerUrl, port = CDP_PORT) {
@@ -866,9 +918,10 @@ async function readSenseNovaUsage(m) {
 }
 
 function readUsageFor(m, kind) {
-  return kind === 'opencode-go' ? readOpencodeUsage(m)
-    : kind === 'opendesign' ? readOpenDesignUsage(m)
-    : readSenseNovaUsage(m)
+  if (kind === 'opencode-go') return readOpencodeUsage(m)
+  if (kind === 'opendesign') return readOpenDesignUsage(m)
+  if (kind === 'agy-cli') return readAgyUsage(m)
+  return readSenseNovaUsage(m)
 }
 
 function isAuthFailure(err) {
@@ -942,7 +995,7 @@ async function collectUsage(m) {
 
 async function usageAll() {
   if (!USAGE_ENABLED) return
-  const jobs = allMembers.filter(m => m.key && usageKindOf(m) !== 'none').map(m => collectUsage(m))
+  const jobs = allMembers.filter(m => (m.key || m.usageOnly) && usageKindOf(m) !== 'none').map(m => collectUsage(m))
   await Promise.allSettled(jobs)
   const ok = allMembers.filter(m => m.usage?.status === 'ok').length
   const bad = allMembers.filter(m => m.usage && m.usage.status !== 'ok').map(m => m.id)
@@ -1022,19 +1075,20 @@ async function tick(){
     const rows = p.members.map(m => {
       const cooling = m.cooldownMs > 0
       const pct = Math.min(100, Math.round(m.inflight / m.maxConcurrent * 100))
-      const state = !m.keyLoaded ? '<span class="bad">未读到 key</span>'
+      const state = m.usageOnly ? '<span class="mute">外部套餐</span>'
+        : !m.keyLoaded ? '<span class="bad">未读到 key</span>'
         : cooling ? '<span class="warn">冷却 ' + fmt(m.cooldownMs) + '</span>'
         : '<span class="ok">可用</span>'
       return '<tr><td><code>' + m.id + '</code><br><small class="mute">' + (m.label||'') + '</small></td>'
-        + '<td><span class="bar"><i style="width:' + pct + '%"></i></span> ' + m.inflight + '/' + m.maxConcurrent + '</td>'
+        + (m.usageOnly ? '<td class="mute">—</td>' : '<td><span class="bar"><i style="width:' + pct + '%"></i></span> ' + m.inflight + '/' + m.maxConcurrent + '</td>')
         + '<td>' + state + '</td>'
-        + '<td>' + m.served + '</td>'
-        + '<td class="mute">' + (m.lastOkAt ? new Date(m.lastOkAt).toLocaleTimeString('zh-CN') : '—') + '</td>'
+        + '<td>' + (m.usageOnly ? '—' : m.served) + '</td>'
+        + '<td class="mute">' + (!m.usageOnly && m.lastOkAt ? new Date(m.lastOkAt).toLocaleTimeString('zh-CN') : '—') + '</td>'
         + '<td class="mute">' + usageHtml(m) + '</td>'
         + '<td class="mute" style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + (m.lastError||'') + '">' + (m.lastError || '') + '</td></tr>'
     }).join('')
     return '<section class="pool"><h2><span>' + p.label + '</span><span class="mute">'
-      + p.inflight + ' / ' + (p.maxConcurrent ?? '∞') + ' 并发</span></h2>'
+      + (p.usageOnly ? '只读额度' : p.inflight + ' / ' + (p.maxConcurrent ?? '∞') + ' 并发') + '</span></h2>'
       + '<table><thead><tr><th>账号</th><th>并发</th><th>状态</th><th>请求数</th><th>最近成功</th><th>额度 / 余额</th><th>最近错误</th></tr></thead>'
       + '<tbody>' + rows + '</tbody></table></section>'
   }).join('')
@@ -1283,6 +1337,21 @@ async function selftest() {
   ] }, 123)
   assert(snsUsage.status === 'ok' && snsUsage.windows.length === 3, 'SenseNova 多个积分池 × 窗口')
   assert(snsUsage.windows[0].usedPct === 11 && snsUsage.windows[1].usedPct === 0, 'SenseNova 剩余积分换算成已用百分比')
+  const agyUsage = usageFromAgy({ command: { data: { groups: [
+    { name: 'Gemini Models', buckets: [
+      { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.7833, reset_time: '2026-12-20T01:51:25Z' },
+      { id: 'gemini-5h', window: '5h', remaining_fraction: 0.9883, reset_time: '2026-12-16T08:00:09Z' },
+    ] },
+    { name: 'Claude and GPT models', buckets: [
+      { id: '3p-weekly', window: 'weekly', remaining_fraction: 0.4592, reset_time: '2026-12-19T09:01:26Z' },
+    ] },
+  ] } } }, 123)
+  assert(agyUsage.status === 'ok' && agyUsage.windows.length === 3, 'agy usage JSON 解析出各分组窗口')
+  assert(agyUsage.windows[0].label === 'Gemini · 本周' && Math.abs(agyUsage.windows[0].usedPct - 21.67) < 0.01, 'agy 剩余比例换算成已用百分比')
+  assert(agyUsage.windows[0].resetsAt === '2026-12-20T01:51:25Z', 'agy 窗口带重置时间')
+  assert(agyUsage.windows[2].label === 'Claude / GPT · 本周', 'agy 分组名简写')
+  const agyPool = poolsById.get('agy')
+  if (agyPool) assert(agyPool.members.every(m => m.usageOnly && m.usageKind === 'agy-cli') && !(byModel.get('auto')?.pools ?? []).includes('agy'), 'agy 只读额度池不参与转发')
   const cookieRows = [
     { domain: '.open-design.ai', name: 'a', value: '1', expires: 9e12 },
     { domain: 'amr-api.open-design.ai', name: 'b', value: '2', secure: true },

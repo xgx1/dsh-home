@@ -92,6 +92,18 @@
           }
         }
       ]
+    },
+    "agy": {
+      "label": "Antigravity（Google AI Ultra）",
+      "maxConcurrent": 1,
+      "members": [
+        {
+          "id": "agy-1",
+          "label": "hawfbowdre@gmail.com",
+          "usageKind": "agy-cli",
+          "usageOnly": true
+        }
+      ]
     }
   },
   "models": [
