@@ -1751,6 +1751,20 @@ async function selftest() {
     assert(us2.prevMonth === null, '用量摘要：统计起点晚于上月开始时，上月用量为 null')
     assert(us2.daily.find(d => d.date === '2027-01-01').tokens === null, '用量摘要：统计起点之前的日期留空')
     assert(us2.daily.find(d => d.date === '2027-01-02').tokens === 5, '用量摘要：统计起点当天起有数')
+    // 台账覆盖起点晚于月初／今日 0 点时：预计分母按实际覆盖时长，不按自然周期已过时间。
+    const fakeNow3 = new Date(2027, 0, 15, 12, 0, 0).getTime()
+    const ul3 = createUsageLedger(null, { now: () => fakeNow3 })
+    ul3.record(600, new Date(2027, 0, 14, 0, 0, 0).getTime())
+    ul3.record(400, new Date(2027, 0, 15, 0, 0, 0).getTime())
+    const us3 = ul3.summary(fakeNow3)
+    assert(us3.month === 1000 && us3.today === 400, '用量摘要：覆盖补算 — 本月 1000 / 本日 400')
+    assert(us3.monthForecast === 20667, '用量摘要：统计起点晚于月初时按 1.5 天覆盖外推 20667（实际 ' + us3.monthForecast + '）')
+    assert(us3.todayForecast === 800, '用量摘要：本日预计按今日已过 12 小时外推 800（实际 ' + us3.todayForecast + '）')
+    const ul4 = createUsageLedger(null, { now: () => fakeNow3 })
+    ul4.replaceBuckets({ [new Date(2027, 0, 14, 0, 0, 0).getTime()]: 500 }, fakeNow3)
+    const us4 = ul4.summary(fakeNow3)
+    assert(us4.trackingSince === new Date(2027, 0, 14, 0, 0, 0).toISOString(), '用量摘要：回填 since 晚于最早桶时覆盖起点取最早桶（实际 ' + us4.trackingSince + '）')
+    assert(us4.monthForecast === 10333, '用量摘要：回填后按最早桶起的 1.5 天覆盖外推 10333（实际 ' + us4.monthForecast + '）')
   }
   console.log('selftest done')
 }

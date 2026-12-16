@@ -112,6 +112,9 @@ export function createUsageLedger(file, options = {}) {
           const key = Number(k), val = Number(v)
           if (Number.isFinite(key) && Number.isFinite(val) && val > 0) hours.set(key, val + (hours.get(key) || 0))
         }
+        // 覆盖起点必须与已有的桶对齐：旧文件的 trackingSince 可能是回填/重启时刻，
+        // 晚于最早一小时桶时以最早桶为准，否则预计会把几小时的量摊成整月。
+        trackingSince = coverageStart(trackingSince)
       }
     } catch (err) {
       console.error('[auto-router] usage ledger read failed (' + file + '): ' + String(err && err.message || err))
@@ -121,6 +124,17 @@ export function createUsageLedger(file, options = {}) {
   function prune(nowMs) {
     const cutoff = startOfDay(nowMs) - KEEP_DAYS * DAY_MS
     for (const key of [...hours.keys()]) if (key < cutoff) hours.delete(key)
+  }
+
+  // 台账实际覆盖起点：trackingSince 与最早小时桶取较早者；trackingSince 落在最早桶内
+  // （同小时内）时保留它的精确时刻，晚于最早桶超过一小时则判定为失配，以最早桶为准。
+  function coverageStart(since = trackingSince) {
+    let earliest = null
+    for (const key of hours.keys()) if (earliest == null || key < earliest) earliest = key
+    if (earliest == null) return since == null ? null : since
+    if (since == null) return earliest
+    if (since <= earliest + HOUR_MS) return since
+    return earliest
   }
 
   function persist() {
@@ -173,22 +187,27 @@ export function createUsageLedger(file, options = {}) {
     summary(at = clock()) {
       const hourKey = startOfHour(at)
       const dayStart = startOfDay(at)
+      const coverStart = coverageStart()
       const today = sumRange(dayStart, addDays(dayStart, 1))
       const yesterdayStart = addDays(dayStart, -1)
       const yesterday = sumRange(yesterdayStart, dayStart)
-      const elapsed = Math.max(60_000, at - dayStart)
-      const todayForecast = today > 0 ? Math.round(today * DAY_MS / Math.min(DAY_MS, elapsed)) : 0
+      // 预计的分母是「实际被统计覆盖的时长」：统计起点晚于今日 0 点时按覆盖起点算，
+      // 不能把只统计了几小时的用量摊到今日已过的 20 小时上（会严重低估）。
+      const dayCoverStart = coverStart == null ? dayStart : Math.max(dayStart, Math.min(coverStart, at))
+      const elapsed = Math.min(DAY_MS, Math.max(60_000, at - dayCoverStart))
+      const todayForecast = today > 0 ? Math.round(today * DAY_MS / elapsed) : 0
       const monthStart = startOfMonth(at)
       const monthEnd = startOfNextMonth(at)
       const prevMonthStart = startOfPrevMonth(at)
       const month = sumRange(monthStart, monthEnd)
       const monthLen = monthEnd - monthStart
-      const monthElapsed = Math.max(60_000, Math.min(monthLen, at - monthStart))
+      const monthCoverStart = coverStart == null ? monthStart : Math.max(monthStart, Math.min(coverStart, at))
+      const monthElapsed = Math.max(60_000, Math.min(monthLen, at - monthCoverStart))
       const monthForecast = month > 0 ? Math.round(month * monthLen / monthElapsed) : 0
       // 上月只在台账确实从上个自然月开始前就统计时给数；否则返回 null，避免把半截数据当成整月。
-      const coversPrevMonth = trackingSince != null && trackingSince <= prevMonthStart
+      const coversPrevMonth = coverStart != null && coverStart <= prevMonthStart
       const prevMonth = coversPrevMonth ? sumRange(prevMonthStart, monthStart) : null
-      const trackingDayStart = trackingSince != null ? startOfDay(trackingSince) : null
+      const trackingDayStart = coverStart != null ? startOfDay(coverStart) : null
       const daily = []
       for (let i = DAILY_CHART_DAYS - 1; i >= 0; i--) {
         const dStart = startOfDay(addDays(dayStart, -i))
@@ -210,7 +229,7 @@ export function createUsageLedger(file, options = {}) {
         prevMonth,
         monthForecast,
         daily,
-        trackingSince: trackingSince == null ? null : new Date(trackingSince).toISOString(),
+        trackingSince: coverStart == null ? null : new Date(coverStart).toISOString(),
       }
     },
     buckets() { return Object.fromEntries([...hours.entries()].sort((a, b) => a[0] - b[0])) },
@@ -221,7 +240,14 @@ export function createUsageLedger(file, options = {}) {
         const key = Number(k), val = Number(v)
         if (Number.isFinite(key) && Number.isFinite(val) && val > 0) hours.set(key, val)
       }
-      if (Number.isFinite(Number(since)) && Number(since) > 0) trackingSince = Number(since)
+      const sinceNum = Number(since)
+      const hasSince = Number.isFinite(sinceNum) && sinceNum > 0
+      let earliest = null
+      for (const key of hours.keys()) if (earliest == null || key < earliest) earliest = key
+      // 回填传入的 since 若晚于最早桶（例如写成回填完成时刻），不能当覆盖起点。
+      if (hasSince && earliest != null) trackingSince = Math.min(sinceNum, earliest)
+      else if (hasSince) trackingSince = sinceNum
+      else if (earliest != null) trackingSince = earliest
       dirty = true
       persist()
     },
