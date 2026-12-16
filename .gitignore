@@ -27,6 +27,8 @@ session-search.db*
 resume.db*
 # 会话库（Turso 单库，同样带 -shm / -wal）
 sessions.db*
+# auto-router token 用量台账（按小时桶累计的本机运行时状态）
+auto-router-usage.json*
 # dsh-guard 的运行状态（findings/state），只在本机有意义
 guard/
 # dsh-observe / dsh-desktops 的运行产物（截图、lastest.json、事件流），纯本机数据
@@ -75,6 +77,8 @@ bin/*
 # 2026-12-11：本地模型自动路由（多账号池 + 并发闸门 + 冷却换号），profile 的 provider 指向它
 !bin/auto-router.mjs
 !bin/auto-router.json
+# 2026-12-16：auto-router 的 token 用量台账模块（运行时数据 auto-router-usage.json 只在本机）
+!bin/auto-router-usage.mjs
 # 2026-12-13：Windows 侧 auto-router 部署（:5099 本地路由 + 计划任务启动器/配置）
 !bin/auto-router-launch.ps1
 !bin/auto-router.windows.json

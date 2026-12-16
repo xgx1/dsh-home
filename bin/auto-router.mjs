@@ -17,12 +17,19 @@ import { readFileSync, existsSync, writeFileSync, chmodSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createUsageLedger, createUsageTap, normalizeUsage } from './auto-router-usage.mjs'
 
 const HOME = homedir()
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CONFIG_PATH = process.env.AUTO_ROUTER_CONFIG || join(HERE, 'auto-router.json')
 
 const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
+
+// token 用量台账：按小时累计上游 usage（输入+输出 tokens），/status 的 usageSummary 输出。
+// 默认落 ~/.dsh/auto-router-usage.json（可用 config.usageLedgerPath 或 AUTO_ROUTER_USAGE_LEDGER 覆盖）。
+const USAGE_LEDGER_PATH = process.env.AUTO_ROUTER_USAGE_LEDGER || config.usageLedgerPath || join(HOME, '.dsh', 'auto-router-usage.json')
+const usageLedger = createUsageLedger(USAGE_LEDGER_PATH)
+process.once('exit', () => { try { usageLedger.flush() } catch {} })
 
 // ── 上游传输：走环境代理 + 强制 HTTP/1.1 ───────────────────────────────────
 // Node 26 内置 fetch 默认读 env 代理（https_proxy=127.0.0.1:7897），但对支持 h2 的上游会协商
@@ -481,6 +488,7 @@ function snapshot() {
     at: new Date(now).toISOString(),
     probeInMs: nextProbeAt > now ? nextProbeAt - now : 0,
     usageInMs: nextUsageAt > now ? nextUsageAt - now : 0,
+    usageSummary: usageLedger.summary(now),
     loginCheckInMs: nextLoginCheckAt > now ? nextLoginCheckAt - now : 0,
     nextLoginCheckAt: nextLoginCheckAt ? new Date(nextLoginCheckAt).toISOString() : null,
     checkingAll: Boolean(loginCheckAllInFlight),
@@ -551,6 +559,8 @@ async function probeAll() {
           // 非流式响应把计费读数放在 usage.opencode 里（billing_source / list_cost / allowance）
           const data = await res.json().catch(() => null)
           const bill = data?.usage?.opencode
+          const used = normalizeUsage(data?.usage)
+          if (used) usageLedger.record(used.total, Date.now())
           if (bill) {
             m.billing = { source: bill.billing_source ?? null, cost: bill.list_cost ?? null, allowance: bill.allowance ?? null, at: Date.now() }
             if (Number.isFinite(bill.list_cost)) m.spent += bill.list_cost
@@ -1460,12 +1470,16 @@ const server = createServer(async (req, res) => {
         const headers = { 'content-type': up.headers.get('content-type') ?? 'application/json' }
         if (up.headers.get('x-request-id')) headers['x-request-id'] = up.headers.get('x-request-id')
         res.writeHead(up.status, headers)
+        const tap = createUsageTap(up.headers.get('content-type'))
         try {
           for await (const chunk of up.body) {
             if (ctl.signal.aborted) break
             noteUsage(member, chunk)
+            tap.push(chunk)
             res.write(chunk)
           }
+          const used = tap.finish()
+          if (used) usageLedger.record(used.total, Date.now())
           res.end()
         } catch (err) {
           if (!ctl.signal.aborted) {
