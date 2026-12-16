@@ -1,0 +1,11 @@
+[Unit]
+Description=DSH self-evolution daily report finalizer
+After=dsh-web.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.dsh/bin/dsh-auto-evolution.sh report
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

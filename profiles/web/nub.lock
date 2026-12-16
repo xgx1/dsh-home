@@ -35,6 +35,9 @@ importers:
       dsh-auto-continue:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-continue
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-continue
+      dsh-auto-evolution:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-evolution
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-evolution
       dsh-darwin:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-darwin
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-darwin

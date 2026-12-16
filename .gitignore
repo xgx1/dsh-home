@@ -86,7 +86,11 @@ bin/*
 !bin/dsh-login.mjs
 # 2026-12-16：重启 dsh web 实例的统一入口（自行再入独立 systemd transient unit，带就绪自检与日志）；重启关键脚本必须可恢复
 !bin/dsh-all-restart.sh
+# 2026-12-16：夜间自进化编排器入口（run/report/status/catalog），systemd timer 直接调用
+!bin/dsh-auto-evolution.sh
 evolve/
+# 夜间自进化运行时状态、技能缓存、归档与日报（纯本机数据；插件与配置在 dsh-extensions / deploy）
+auto-evolution/
 
 # ── 依赖与构建产物 ────────────────────────────────────────────────────────
 node_modules/

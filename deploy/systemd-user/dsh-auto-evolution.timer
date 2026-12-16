@@ -1,0 +1,11 @@
+[Unit]
+Description=Start DSH nightly self-evolution at 22:00
+
+[Timer]
+OnCalendar=*-*-* 22:00:00
+Persistent=true
+AccuracySec=1min
+Unit=dsh-auto-evolution.service
+
+[Install]
+WantedBy=timers.target

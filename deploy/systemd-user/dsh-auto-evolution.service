@@ -1,0 +1,13 @@
+[Unit]
+Description=DSH nightly self-evolution orchestrator (22:00-05:00 window enforced in script)
+After=network-online.target dsh-web.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.dsh/bin/dsh-auto-evolution.sh run
+TimeoutStartSec=7h
+Nice=5
+
+[Install]
+WantedBy=default.target
