@@ -1,5 +1,5 @@
 [Unit]
-Description=dsh 值守监控（服务健康检查 + 每小时测试会话 + 中断会话续跑，跑完当日 07:00 截止后自动滚动到次日）
+Description=dsh 值守监控（服务健康检查 7x24；中断会话续跑与每小时测试会话只在夜班 20:40-次日 07:00 生效，白天窗口外只做健康检查不续跑）
 After=network-online.target
 Wants=network-online.target
 

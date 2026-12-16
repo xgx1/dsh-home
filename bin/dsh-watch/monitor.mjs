@@ -11,11 +11,28 @@ const LOG_PATH = `${DIR}/monitor.log`
 const JSONL_PATH = `${DIR}/monitor.jsonl`
 const POLL_MS = 60_000
 const CONTINUE_TEXT = '继续。请直接接着完成剩余工作；遇到需要确认或选择的问题，按最合理方案自行决定并继续执行，不要停下来等我回复，直到全部工作完成。'
+// 值守班次窗口：每晚 20:40 开夜班，次日 07:00 必须停（2026-12-16 用户要求：7 点就该停下来）。
+// 旧的「截止时间自动滚动」在白天重启后会把 deadline 推到次日 07:00，于是重启即重新开班、对所有收工的会话逐个发「继续」。
+// 现在窗口外只做服务健康检查，绝不续跑；白天重启也不会重新开班。
+const SHIFT_START_MINUTES = 20 * 60 + 40   // 20:40 开班
+const SHIFT_END_MINUTES = 7 * 60           // 次日 07:00 收班
+const PAUSE_PATH = '/home/sx/.cache/dsh-watch-pause'
+function shiftWindow(now){
+  const d = new Date(now)
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const endToday = midnight + SHIFT_END_MINUTES * 60_000
+  const startToday = midnight + SHIFT_START_MINUTES * 60_000
+  if (now < endToday) return { start: startToday - 24 * 3600_000, end: endToday, active: true }    // 凌晨：昨夜 20:40 -> 今早 07:00
+  if (now >= startToday) return { start: startToday, end: endToday + 24 * 3600_000, active: true } // 晚上：今晚 20:40 -> 明早 07:00
+  return { start: startToday, end: endToday + 24 * 3600_000, active: false }                       // 07:00-20:40 白天空档
+}
+function shiftActive(now = Date.now()){ return shiftWindow(now).active }
+function paused(){ return existsSync(PAUSE_PATH) }
 
 function loadState(){
   try { return JSON.parse(readFileSync(STATE_PATH, 'utf8')) } catch {}
-  return { startedAt: Date.now(), deadline: new Date('2026-12-16T07:00:00+08:00').getTime(),
-    since: new Date('2026-12-15T20:40:00+08:00').getTime(), trackIds: { prod: [], lizi: [] },
+  const w = shiftWindow(Date.now())
+  return { startedAt: Date.now(), since: w.start, trackIds: { prod: [], lizi: [] },
     testIds: [], ignoreTestIds: [], lastContinue: {}, testState: {}, lastTestAt: {}, warnAt: {} }
 }
 let state = loadState()
@@ -155,23 +172,27 @@ function extractAssistantText(events){
 }
 function needsContinue(text, lastEvent){
   const t = (text || '').trim()
-  if (!t) return { yes: false, reason: 'no-assistant-text' }
-  if (/[?？]/.test(t)) {
-    const tail = t.slice(-400)
-    if (/[?？]/.test(tail)) return { yes: true, reason: 'question-in-tail' }
-  }
-  const re = /(需要我|要不要|是否(需要|继续|要)|请(你)?(确认|指示|告知|决定|回复)|等你|待确认|告诉我|如果你(想|要|需要)|下一步(可以|需要|建议)|接下来(可以|需要)|我(先|暂时)(停|等)|未完成|尚未完成|还没(有)?(完成|做完)|剩余未|还需要你|确认后|回复后|要我|说一声|拍板|尚未执行|未执行|未做|待你|听你|你决定|你看|行吗|可以吗|如何|好不好|说一声就|动手)/i
-  if (re.test(t.slice(-800))) return { yes: true, reason: 'waiting-phrase' }
+  // 只认「真的在等我」的信号：最后一轮不是正常结束、尾巴是提问、尾巴明确要我确认/回复。
+  // 2026-12-16 收紧：旧词表含「如何/你看/可以吗/未执行/未做」这类普通叙述，收工的会话几乎全命中，等于对每份正常收工报告也发一次「继续」。
   if (lastEvent?.type === 'turn/end') {
     const kind = lastEvent.data?.reason?.kind
     if (kind && kind !== 'completed') return { yes: true, reason: `turn-end-${kind}` }
   }
+  if (!t) return { yes: false, reason: 'no-assistant-text' }
+  const tail = t.slice(-400)
+  if (/[?？]['\"」』)）]?\s*$/.test(tail)) return { yes: true, reason: 'question-at-tail' }
+  const re = /(需要我(先|再|去|来|继续|帮|做|处理)|请你?(确认|指示|告知|决定|回复|批准|授权|过目)|等你|待你|听你|由你决定|你(来|自己)?拍板|要不要我|是否要(我)?继续|告诉我一声|说一声|确认后(我)?(再|就)|回复后(我)?(再|就)|请指示)/i
+  if (re.test(tail)) return { yes: true, reason: 'waiting-phrase' }
   return { yes: false }
 }
 async function sendContinue(env, token, sessionId, lastSeq, why){
+  if (!shiftActive()) return false   // 窗口外兜底闸门：任何调用路径都发不出去
+  if (paused()) return false         // ~/.cache/dsh-watch-pause 存在即整体停发
   const key = `${env.name}:${sessionId}`
   const prev = state.lastContinue[key] || {}
   const sincePrev = Date.now() - (prev.at || 0)
+  // 上次续跑后会话没有任何新事件：说明根本没被推起来，别反复打
+  if (prev.seq !== undefined && prev.seq === lastSeq && (prev.count || 0) > 0) return false
   if (sincePrev < 300_000) {
     return false
   }
@@ -210,6 +231,15 @@ async function readTailFrom(conn, sessionId, limit = 80){
   return await tailEventsFrom(conn, sessionId, limit)
 }
 async function auditSessions(){
+  // 每个班次只跟踪本班次内活跃的会话，避免把上一班的旧会话一路带下去
+  const w = shiftWindow(Date.now())
+  if (state.shiftStart !== w.start) {
+    state.shiftStart = w.start
+    state.since = w.start
+    state.trackIds = { prod: [], lizi: [] }
+    saveState()
+    log('INFO', 'shift started', { start: new Date(w.start).toISOString(), end: new Date(w.end).toISOString() })
+  }
   const since = state.since
   for (const env of ENVS) {
     const token = env.getToken()
@@ -358,6 +388,7 @@ async function checkPendingTests(){
 }
 async function maybeStartTests(){
   const now = Date.now()
+  if (!shiftActive(now)) return   // 每小时测试会话也只在夜班跑，白天不往会话列表里加东西
   for (const env of ENVS) {
     if (state.testState[env.name]) continue
     const last = state.lastTestAt[env.name] || 0
@@ -383,32 +414,30 @@ async function summary(){
   }
 }
 
-function rollDeadlineIfExpired(){
-  if (state.deadline && state.deadline > Date.now()) return false
-  const d = new Date(); d.setHours(7, 0, 0, 0)
-  if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1)
-  state.deadline = d.getTime()
-  state.exitReason = null
-  saveState()
-  return true
-}
 async function main(){
   mkdirSync(DIR, { recursive: true }); mkdirSync(`${DIR}/test-cwd`, { recursive: true })
-  const rolled = rollDeadlineIfExpired()
-  state.exitReason = null
-  saveState()
-  log('INFO', 'monitor started', { pid: process.pid, deadline: new Date(state.deadline).toISOString(), rolled })
-  const keepAlive = setInterval(() => {}, 60_000) // 原生 DB 调用挂起时保活事件循环，让轮次超时能触发而不是静默 exit 0（会把守护也骗过去）
-  while (Date.now() < state.deadline) {
+  const w = shiftWindow(Date.now())
+  log('INFO', 'monitor started', { pid: process.pid, shiftActive: w.active, shiftStart: new Date(w.start).toISOString(), shiftEnd: new Date(w.end).toISOString(), paused: paused() })
+  let lastIdleLogAt = 0
+  setInterval(() => {}, 60_000) // 原生 DB 调用挂起时保活事件循环，让轮次超时能触发而不是静默 exit 0（会把守护也骗过去）
+  while (true) {
+    const active = shiftActive()
     let timer
     const cycle = (async () => {
       await checkServices()
       await cleanupOrphanTests()
+      if (!active) {
+        if (Date.now() - lastIdleLogAt > 1800_000) { lastIdleLogAt = Date.now(); log('INFO', 'outside shift window; resume loop idle', { paused: paused(), nextShift: new Date(shiftWindow(Date.now()).start).toISOString() }) }
+        return
+      }
+      if (paused()) {
+        if (Date.now() - lastIdleLogAt > 1800_000) { lastIdleLogAt = Date.now(); log('INFO', 'pause switch present; resume loop paused') }
+        return
+      }
       await auditSessions()
       await maybeStartTests()
       await checkPendingTests()
-      const minute = new Date().getMinutes()
-      if (minute === 0) await summary()
+      if (new Date().getMinutes() === 0) await summary()
     })()
     try {
       await Promise.race([cycle, new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('cycle timeout after 10min')), 600_000) })])
@@ -416,15 +445,9 @@ async function main(){
       log('ERROR', 'loop exception: ' + (e?.stack || e))
       if (/cycle timeout/.test(e?.message || '') || isWalReadError(e)) exitForRestart('monitor cycle unhealthy: ' + e.message)
     } finally { clearTimeout(timer) }
+    if (active && !shiftActive()) log('INFO', 'shift window closed (07:00); resume loop stopped')
     saveState()
-    // sleep in 5s chunks so deadline exit is timely
-    for (let i = 0; i < POLL_MS / 5000; i++) {
-      await sleep(5000)
-      if (Date.now() >= state.deadline) break
-    }
+    for (let i = 0; i < POLL_MS / 5000; i++) await sleep(5000)
   }
-  clearInterval(keepAlive)
-  state.exitReason = 'deadline'; state.exitedAt = Date.now(); saveState()
-  log('INFO', 'reached deadline; monitor exiting', { deadline: new Date(state.deadline).toISOString() })
 }
 main()
