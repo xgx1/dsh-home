@@ -82,6 +82,8 @@ bin/*
 !bin/dsh-cwd-relink.py
 # 2026-12-16：dsh 值守监控（服务健康检查 + 每小时测试会话 + 中断会话续跑；子代理会话过滤、WAL 短读重启）
 !bin/dsh-watch/
+# 2026-12-16：额度页自动重登脚本（SenseNova 密码 / OpenDesign Google）
+!bin/dsh-login.mjs
 evolve/
 
 # ── 依赖与构建产物 ────────────────────────────────────────────────────────

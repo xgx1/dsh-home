@@ -1,0 +1,12 @@
+[Unit]
+Description=DSH login browser - SenseNova (CDP 9224)
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/helium-browser --headless=new --disable-gpu --user-data-dir=%h/.local/share/dsh-login/sensenova --remote-debugging-port=9224 --no-first-run --no-default-browser-check about:blank
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

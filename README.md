@@ -101,9 +101,22 @@ cp ~/.dsh/keys.example.yaml ~/.dsh/.credentials.yaml && chmod 600 ~/.dsh/.creden
 | unit | 作用 |
 |---|---|
 | `dsh-web.service` | DSH 生产实例（10001），同时**拉起全部 MCP 子进程**；本机服务总入口 http://127.0.0.1:10000/ |
+| `dsh-auto-router.service` | 本地模型路由（10003），池成员额度每 10 分钟轮询一次；失败时调用 `bin/dsh-login.mjs` 自动重登 |
+| `dsh-login-sensenova.service` | 无头 Helium（CDP 9224），保存 SenseNova 登录态 |
+| `dsh-login-opendesign1.service` / `dsh-login-opendesign2.service` | 无头 Helium（CDP 9225 / 9226），分别保存两个 OpenDesign 账号的 Google 登录态 |
 
 unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`，把 `.credentials.yaml`
 的 `*_API_KEY` 注入启动环境。所以本仓库可以公开，而密钥仍只在各设备本地的凭据文件里。
+
+### 额度显示与自动重登（Linux）
+
+auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录浏览器的 CDP 端口，`login` 指定失效时怎么恢复。
+`usagePollMs` 默认 10 分钟一轮；单个成员抓取出现瞬时网络错误时 60 秒后重试。页面在 http://127.0.0.1:10003/ ，JSON 在 `/status`。
+
+- SenseNova：`login.kind=sensenova-password`，用户名从配置或 KeePass 读，密码由 `KEEPASS_MASTER_PASSWORD` 解锁 `~/.local/share/dsh-secrets.kdbx` 后读取，不落日志。
+- OpenDesign：`login.kind=opendesign-google`，必须给 `email`；在独立 profile 里复用 Google 登录态，在账号选择页点对应邮箱。Google 登录态过期时若配置了 `cookieSourcePort: 9222`，会先尝试从日常 Helium 复制 Google Cookie 再登录。
+- 手动恢复：`node ~/.dsh/bin/dsh-login.mjs --member <成员id>`。新增 OpenDesign 账号只需多开一个 `dsh-login-opendesignN` 浏览器 profile、在 `auto-router.json` 里填 `browserPort` 和 `email`。
+
 ## MCP 前置依赖（配置同步 ≠ 那台设备能用）
 
 `profiles/web/cordis.patch.yml` 里的 MCP 条目（cbm / ue / playwright）**随本仓库同步**，

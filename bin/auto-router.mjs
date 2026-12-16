@@ -11,6 +11,7 @@
  * 只做转发与准入，不改请求体语义：body 原样转发，仅替换 model 与鉴权头。
  */
 import { createServer } from 'node:http'
+import { execFile } from 'node:child_process'
 import { readFileSync, existsSync, writeFileSync, chmodSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -46,6 +47,8 @@ const PROBE_ENABLED = config.probe !== false
 const USAGE_ENABLED = config.usage !== false
 const USAGE_MS = Math.max(60_000, config.usagePollMs ?? 300_000)
 const CDP_PORT = config.browserCdpPort ?? 9222
+const LOGIN_RETRY_MS = Math.max(60_000, config.loginRetryMs ?? 1_800_000)
+const LOGIN_SCRIPT = join(HERE, 'dsh-login.mjs')
 /** 池满或成员短暂冷却时排队等槽的上限：等到它就慢一点成功，而不是把 429 甩给调用方。 */
 const WAIT_MS = Math.min(Math.max(config.waitMs ?? 25_000, 0), 120_000)
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
@@ -124,6 +127,11 @@ const pools = Object.entries(config.pools).map(([id, pool]) => {
     usage: null,
     /** 自动匹配出的 OpenDesign workspaceId 缓存（10 分钟有效）。 */
     workspaceCache: null,
+    /** 额度登录态的自动重登状态（只影响额度读数，不影响转发）。 */
+    lastLoginAttemptAt: 0,
+    lastLoginOkAt: 0,
+    loginError: null,
+    loginInFlight: null,
   }))
   return { id, label: pool.label ?? id, maxConcurrent: pool.maxConcurrent ?? Infinity, members, inflight: 0 }
 })
@@ -480,6 +488,8 @@ function snapshot() {
         billing: m.billing,
         usage: m.usage,
         usageKind: usageKindOf(m),
+        loginError: m.loginError,
+        lastLoginAt: m.lastLoginOkAt ? new Date(m.lastLoginOkAt).toISOString() : null,
       })),
     })),
     models: [...byModel.values()].map(m => ({
@@ -541,8 +551,8 @@ async function probeAll() {
 
 // ── 上游额度/余额采集：定时读，失败只写错因，不影响转发路径 ──────────────
 let nextUsageAt = USAGE_ENABLED ? Date.now() + 5_000 : 0
-let cookieCache = { at: 0, cookies: [], error: null }
-let cookieInFlight = null
+const cookieCaches = new Map()
+const cookieInFlight = new Map()
 
 class UsageUnavailable extends Error {}
 
@@ -633,7 +643,7 @@ function usageFromSenseNova(data, now = Date.now()) {
   return { kind: 'sensenova', status: 'ok', at: now, windows }
 }
 
-function cdpClient(webSocketDebuggerUrl) {
+function cdpClient(webSocketDebuggerUrl, port = CDP_PORT) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(webSocketDebuggerUrl)
     let seq = 0
@@ -657,7 +667,7 @@ function cdpClient(webSocketDebuggerUrl) {
         close() { try { ws.close() } catch {} },
       })
     }
-    ws.onerror = () => { clearTimeout(connectTimer); reject(new Error('连不上浏览器调试端口 ' + CDP_PORT)) }
+    ws.onerror = () => { clearTimeout(connectTimer); reject(new Error('连不上浏览器调试端口 ' + port)) }
     ws.onclose = () => { clearTimeout(connectTimer); rejectPending(new Error('浏览器调试连接已关闭')) }
     ws.onmessage = (ev) => {
       let m
@@ -672,23 +682,23 @@ function cdpClient(webSocketDebuggerUrl) {
   })
 }
 
-async function openBrowserCdp() {
+async function openBrowserCdp(port = CDP_PORT) {
   if (typeof WebSocket === 'undefined') throw new Error('当前 Node 没有 WebSocket')
   let res
   try {
-    res = await fetch('http://127.0.0.1:' + CDP_PORT + '/json/version', { signal: AbortSignal.timeout(3000) })
+    res = await fetch('http://127.0.0.1:' + port + '/json/version', { signal: AbortSignal.timeout(3000) })
   } catch (err) {
-    throw new UsageUnavailable('连不上浏览器调试端口 ' + CDP_PORT + '（需以 --remote-debugging-port=' + CDP_PORT + ' 启动浏览器）')
+    throw new UsageUnavailable('连不上浏览器调试端口 ' + port + '（登录浏览器未启动？systemctl --user status dsh-login-*）')
   }
-  if (!res.ok) throw new UsageUnavailable('浏览器调试端口 ' + CDP_PORT + ' 返回 HTTP ' + res.status)
+  if (!res.ok) throw new UsageUnavailable('浏览器调试端口 ' + port + ' 返回 HTTP ' + res.status)
   const { webSocketDebuggerUrl } = await res.json()
-  if (!webSocketDebuggerUrl) throw new UsageUnavailable('浏览器调试端口 ' + CDP_PORT + ' 没返回 WebSocket 地址')
-  try { return await cdpClient(webSocketDebuggerUrl) }
+  if (!webSocketDebuggerUrl) throw new UsageUnavailable('浏览器调试端口 ' + port + ' 没返回 WebSocket 地址')
+  try { return await cdpClient(webSocketDebuggerUrl, port) }
   catch (err) { throw new UsageUnavailable(String(err?.message ?? err)) }
 }
 
-async function readCdpCookies() {
-  const cdp = await openBrowserCdp()
+async function readCdpCookies(port = CDP_PORT) {
+  const cdp = await openBrowserCdp(port)
   try {
     const result = await cdp.send('Storage.getCookies', {})
     return result?.cookies ?? []
@@ -697,8 +707,8 @@ async function readCdpCookies() {
 
 // SenseNova 控制台把登录态放在 localStorage.access_token（请求头 Authorization: Bearer），
 // 不是 cookie。借用已有页面或开一个不抢焦点的后台页到同源轻页面读值，读完立刻关掉。
-async function readCdpLocalStorageValue(origin, probeUrl, key) {
-  const cdp = await openBrowserCdp()
+async function readCdpLocalStorageValue(origin, probeUrl, key, port = CDP_PORT) {
+  const cdp = await openBrowserCdp(port)
   let createdId = null
   try {
     const targets = await cdp.send('Target.getTargets')
@@ -732,24 +742,26 @@ async function readCdpLocalStorageValue(origin, probeUrl, key) {
   }
 }
 
-async function browserCookies(force = false) {
+async function browserCookies(port = CDP_PORT, force = false) {
   const now = Date.now()
-  if (!force && now - cookieCache.at < 60_000) {
-    if (cookieCache.error) throw new UsageUnavailable(cookieCache.error)
-    return cookieCache.cookies
+  const cache = cookieCaches.get(port) ?? { at: 0, cookies: [], error: null }
+  if (!force && now - cache.at < 60_000) {
+    if (cache.error) throw new UsageUnavailable(cache.error)
+    return cache.cookies
   }
-  if (cookieInFlight) return cookieInFlight
-  cookieInFlight = (async () => {
+  if (cookieInFlight.has(port)) return cookieInFlight.get(port)
+  const p = (async () => {
     try {
-      const cookies = await readCdpCookies()
-      cookieCache = { at: Date.now(), cookies, error: null }
+      const cookies = await readCdpCookies(port)
+      cookieCaches.set(port, { at: Date.now(), cookies, error: null })
       return cookies
     } catch (err) {
-      cookieCache = { at: Date.now(), cookies: [], error: String(err?.message ?? err) }
+      cookieCaches.set(port, { at: Date.now(), cookies: [], error: String(err?.message ?? err) })
       throw err
-    } finally { cookieInFlight = null }
+    } finally { cookieInFlight.delete(port) }
   })()
-  return cookieInFlight
+  cookieInFlight.set(port, p)
+  return p
 }
 
 function cookieHeaderFor(cookies, host) {
@@ -797,7 +809,11 @@ async function openDesignWorkspaceFor(m, jar, force = false) {
 
 async function readOpenDesignUsage(m) {
   const api = 'https://amr-api.open-design.ai'
-  let cookies = await browserCookies()
+  if (m.login?.kind === 'opendesign-google' && !String(m.login.email || (m.login.emailRef ? credentials[m.login.emailRef] : '') || '').trim()) {
+    throw new UsageUnavailable('OpenDesign 账号尚未配置登录凭据（需要该 key 所属账号的 Google 登录）')
+  }
+  const port = m.browserPort ?? CDP_PORT
+  let cookies = await browserCookies(port)
   let jar = cookieHeaderFor(cookies, 'amr-api.open-design.ai')
   if (!jar) throw new UsageUnavailable('浏览器没有 OpenDesign 登录态')
   let wsId = await openDesignWorkspaceFor(m, jar)
@@ -806,9 +822,9 @@ async function readOpenDesignUsage(m) {
   })
   let r = await fetchSnap(wsId, jar)
   if (r.res.status === 401 || r.res.status === 403) {
-    cookieCache.at = 0
+    cookieCaches.delete(port)
     m.workspaceCache = null
-    cookies = await browserCookies(true)
+    cookies = await browserCookies(port, true)
     jar = cookieHeaderFor(cookies, 'amr-api.open-design.ai')
     if (!jar) throw new UsageUnavailable('浏览器没有 OpenDesign 登录态')
     wsId = await openDesignWorkspaceFor(m, jar, true)
@@ -826,11 +842,12 @@ function senseNovaAuthHeaders(token, cookie) {
   return headers
 }
 
-async function readSenseNovaUsage() {
-  const token = await readCdpLocalStorageValue('https://platform.sensenova.cn', 'https://platform.sensenova.cn/robots.txt', 'access_token')
+async function readSenseNovaUsage(m) {
+  const port = m.browserPort ?? CDP_PORT
+  const token = await readCdpLocalStorageValue('https://platform.sensenova.cn', 'https://platform.sensenova.cn/robots.txt', 'access_token', port)
   let cookie = ''
   if (!token) {
-    const cookies = await browserCookies()
+    const cookies = await browserCookies(port)
     cookie = cookieHeaderFor(cookies, 'platform.sensenova.cn')
   }
   if (!token && !cookie) throw new UsageUnavailable('浏览器未登录 SenseNova（在 platform.sensenova.cn 登录一次即可）')
@@ -838,7 +855,7 @@ async function readSenseNovaUsage() {
     headers: senseNovaAuthHeaders(token, cookie),
   })
   if (res.status === 401 || res.status === 403 || String(res.url || '').includes('/login')) {
-    cookieCache.at = 0
+    cookieCaches.delete(port)
     throw new UsageUnavailable(token ? 'SenseNova 登录态已失效（在浏览器重新登录一次）' : '浏览器未登录 SenseNova（在 platform.sensenova.cn 登录一次即可）')
   }
   if (!res.ok || !data) {
@@ -848,20 +865,77 @@ async function readSenseNovaUsage() {
   return usageFromSenseNova(data)
 }
 
+function readUsageFor(m, kind) {
+  return kind === 'opencode-go' ? readOpencodeUsage(m)
+    : kind === 'opendesign' ? readOpenDesignUsage(m)
+    : readSenseNovaUsage(m)
+}
+
+function isAuthFailure(err) {
+  if (!(err instanceof UsageUnavailable)) return false
+  return /登录态|未登录|没有匹配这把 key/.test(String(err?.message ?? ''))
+}
+
+function runLoginScript(memberId) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [LOGIN_SCRIPT, '--member', memberId], {
+      timeout: 120_000,
+      maxBuffer: 1024 * 1024,
+      env: { ...process.env },
+    }, (err, stdout, stderr) => {
+      let out = null
+      for (const line of String(stdout || '').trim().split('\n').reverse()) {
+        try { out = JSON.parse(line); break } catch {}
+      }
+      const ok = !err && out?.ok !== false
+      const reason = out?.error || String(stderr || err?.message || '登录脚本失败').trim().split('\n').pop()
+      resolve({ ok, error: reason })
+    })
+  })
+}
+
+async function tryRelogin(m) {
+  if (!m.login || m.login.kind === 'none') return false
+  if (!existsSync(LOGIN_SCRIPT)) { m.loginError = '缺少 bin/dsh-login.mjs'; return false }
+  if (m.loginInFlight) return m.loginInFlight
+  if (Date.now() - m.lastLoginAttemptAt < LOGIN_RETRY_MS) return false
+  m.lastLoginAttemptAt = Date.now()
+  m.loginInFlight = (async () => {
+    log('login ' + m.id + ' attempt (' + (m.login.kind || 'unknown') + ')')
+    const r = await runLoginScript(m.id)
+    if (r.ok) {
+      m.lastLoginOkAt = Date.now()
+      m.loginError = null
+      if (m.browserPort) cookieCaches.delete(m.browserPort)
+      m.workspaceCache = null
+      log('login ' + m.id + ' ok')
+      return true
+    }
+    m.loginError = String(r.error || '登录失败').slice(0, 200)
+    log('login ' + m.id + ' failed: ' + m.loginError)
+    return false
+  })()
+  try { return await m.loginInFlight } finally { m.loginInFlight = null }
+}
+
 async function collectUsage(m) {
   const kind = usageKindOf(m)
   if (kind === 'none') return
   try {
-    const u = kind === 'opencode-go' ? await readOpencodeUsage(m)
-      : kind === 'opendesign' ? await readOpenDesignUsage(m)
-      : await readSenseNovaUsage(m)
-    m.usage = u
+    m.usage = await readUsageFor(m, kind)
   } catch (err) {
+    let finalErr = err
+    if (isAuthFailure(err) && m.login && m.login.kind !== 'none') {
+      if (await tryRelogin(m)) {
+        try { m.usage = await readUsageFor(m, kind); return } catch (err2) { finalErr = err2 }
+      }
+    }
+    const suffix = m.loginError && !String(finalErr?.message ?? '').includes('自动重登失败') ? '（自动重登失败：' + m.loginError + '）' : ''
     m.usage = {
       kind,
-      status: err instanceof UsageUnavailable ? 'unavailable' : 'error',
+      status: finalErr instanceof UsageUnavailable ? 'unavailable' : 'error',
       at: Date.now(),
-      message: String(err?.message ?? err).slice(0, 240),
+      message: (String(finalErr?.message ?? finalErr) + suffix).slice(0, 300),
     }
   }
 }
@@ -870,9 +944,10 @@ async function usageAll() {
   if (!USAGE_ENABLED) return
   const jobs = allMembers.filter(m => m.key && usageKindOf(m) !== 'none').map(m => collectUsage(m))
   await Promise.allSettled(jobs)
-  nextUsageAt = Date.now() + USAGE_MS
   const ok = allMembers.filter(m => m.usage?.status === 'ok').length
   const bad = allMembers.filter(m => m.usage && m.usage.status !== 'ok').map(m => m.id)
+  const hasHardError = allMembers.some(m => m.usage?.status === 'error')
+  nextUsageAt = Date.now() + (hasHardError ? Math.min(USAGE_MS, 60_000) : USAGE_MS)
   log('usage done: ' + ok + ' ok' + (bad.length ? ', unavailable/error: ' + bad.join(',') : ''))
 }
 
@@ -1275,8 +1350,12 @@ if (process.argv.includes('--selftest')) {
   }
   if (USAGE_ENABLED) {
     // 额度读数与探活分开：探活要花 token，额度接口只读不影响上游并发。
-    const usage = () => { usageAll().catch(e => log('usage failed: ' + e)) }
-    setTimeout(usage, 5_000)
-    setInterval(usage, USAGE_MS)
+    const scheduleUsage = (delay) => {
+      setTimeout(async () => {
+        try { await usageAll() } catch (e) { log('usage failed: ' + e); nextUsageAt = Date.now() + 60_000 }
+        scheduleUsage(nextUsageAt - Date.now())
+      }, Math.max(1_000, delay))
+    }
+    scheduleUsage(5_000)
   }
 }

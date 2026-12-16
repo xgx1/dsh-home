@@ -1,0 +1,12 @@
+[Unit]
+Description=DSH login browser - OpenDesign account 2 (CDP 9226)
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/helium-browser --headless=new --disable-gpu --user-data-dir=%h/.local/share/dsh-login/opendesign2 --remote-debugging-port=9226 --no-first-run --no-default-browser-check about:blank
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

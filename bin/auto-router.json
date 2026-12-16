@@ -46,7 +46,13 @@
           "baseURL": "https://amr-link.open-design.ai/v1",
           "keyRef": "OPEN_DESIGN_GO_API_KEY",
           "model": "deepseek-v4.1-flash-1214",
-          "maxConcurrent": 5
+          "maxConcurrent": 5,
+          "browserPort": 9225,
+          "login": {
+            "kind": "opendesign-google",
+            "emailRef": "OPEN_DESIGN_ACCOUNT_1_EMAIL",
+            "cookieSourcePort": 9222
+          }
         },
         {
           "id": "odgo-2",
@@ -54,7 +60,12 @@
           "baseURL": "https://amr-link.open-design.ai/v1",
           "keyRef": "OPEN_DESIGN_GO_API_KEY_2",
           "model": "deepseek-v4.1-flash-1214",
-          "maxConcurrent": 5
+          "maxConcurrent": 5,
+          "browserPort": 9226,
+          "login": {
+            "kind": "opendesign-google",
+            "emailRef": "OPEN_DESIGN_ACCOUNT_2_EMAIL"
+          }
         }
       ]
     },
@@ -68,7 +79,16 @@
           "baseURL": "https://token.sensenova.cn/v1",
           "keyRef": "SENSENOVA_API_KEY",
           "model": "deepseek-flash",
-          "maxConcurrent": 1
+          "maxConcurrent": 1,
+          "browserPort": 9224,
+          "login": {
+            "kind": "sensenova-password",
+            "userRef": "SENSENOVA_LOGIN_USER",
+            "keepass": {
+              "db": "/home/sx/.local/share/dsh-secrets.kdbx",
+              "entryRef": "SENSENOVA_LOGIN_KEEPASS_ENTRY"
+            }
+          }
         }
       ]
     }
@@ -97,5 +117,7 @@
       "sticky": false,
       "maxConcurrent": 3
     }
-  ]
+  ],
+  "usagePollMs": 600000,
+  "loginRetryMs": 1800000
 }
