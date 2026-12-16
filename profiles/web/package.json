@@ -10,16 +10,20 @@
     "@openviking/dsh-memory-plugin": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin",
     "dsh-agy-native": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-agy-native",
     "dsh-auto-continue": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-continue",
+    "dsh-darwin": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-darwin",
     "dsh-dracula-theme": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-dracula-theme",
     "dsh-ego-browser": "^0.8.6",
+    "dsh-key-pool": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-key-pool",
     "dsh-llm-retry-schedule": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule",
     "dsh-openviking-enhance": "^0.3.0",
     "dsh-openviking-manager": "^0.9.1",
     "dsh-perf-mode": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-perf-mode",
-    "dsh-key-pool": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-key-pool",
-    "dsh-view-panel": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel",
+    "dsh-ptc-lean": "link:/home/sx/projects/dsh-ptc-lean",
+    "dsh-skill-search": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-search",
+    "dsh-skillevaluator": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillevaluator",
+    "dsh-skillopt": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt",
     "dsh-task-manager": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager",
-    "dsh-ptc-lean": "link:/home/sx/projects/dsh-ptc-lean"
+    "dsh-view-panel": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel"
   },
   "dsh": {
     "profile": {
@@ -42,7 +46,11 @@
         "dsh-openviking-manager",
         "dsh-auto-continue",
         "@deepseek-ai/dsh-cua-bundle",
-        "dsh-ptc-lean"
+        "dsh-ptc-lean",
+        "dsh-skillopt",
+        "dsh-skill-search",
+        "dsh-darwin",
+        "dsh-skillevaluator"
       ]
     }
   },

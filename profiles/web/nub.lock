@@ -32,6 +32,9 @@ importers:
       dsh-auto-continue:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-continue
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-continue
+      dsh-darwin:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-darwin
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-darwin
       dsh-dracula-theme:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-dracula-theme
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-dracula-theme
@@ -56,6 +59,15 @@ importers:
       dsh-ptc-lean:
         specifier: link:/home/sx/projects/dsh-ptc-lean
         version: link:/home/sx/projects/dsh-ptc-lean
+      dsh-skill-search:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-search
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-search
+      dsh-skillevaluator:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillevaluator
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillevaluator
+      dsh-skillopt:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt
       dsh-task-manager:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager

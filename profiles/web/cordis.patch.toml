@@ -1205,9 +1205,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "auto-router"
-model = "auto"
-reasoningEffort = "max"
+provider = "agy-acp"
+model = "gemini-4-neon"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -1279,3 +1278,12 @@ name = "@deepseek-ai/dsh-client-ui-sidebar-documentpreview"
 
 [entry.config]
 newFilePreview = true
+
+# ── 2026-12-16 自进化插件（wave-2）───────────────────────────────────────────
+# dsh-skillopt 引擎走独立 venv（repo fork 可编辑安装，deps: openai/pyyaml/numpy/openpyxl/azure-*）
+[[entry]]
+id = "skillopt"
+
+[entry.config]
+pythonCmd = "/home/sx/.dsh/venvs/skillopt/bin/python"
+source = "dsh"
