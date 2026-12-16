@@ -1,16 +1,25 @@
 // auto-router 的 token 用量台账：把上游响应里的 usage 汇总成小时桶并落盘，
-// 供 /status 的 usageSummary 字段输出（浏览器面板顶部「用量总览」读取）。
+// 供 /status 的 usageSummary 字段输出（浏览器面板顶部「用量总览」读取：本小时/本日/本月/上月/预计与近 30 天每日曲线）。
 // 只依赖 Node 内置模块；auto-router 的 --selftest 也能直接 import。
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
-const KEEP_DAYS = 45
+// 至少保留两个自然月（本月 + 上月最多 62 天），供「上月用量」与近 30 天每日曲线使用。
+const KEEP_DAYS = 120
+const DAILY_CHART_DAYS = 30
 
 function startOfHour(ms) { return Math.floor(ms / HOUR_MS) * HOUR_MS }
 function startOfDay(ms) { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime() }
 function startOfMonth(ms) { const d = new Date(ms); d.setDate(1); d.setHours(0, 0, 0, 0); return d.getTime() }
+function startOfPrevMonth(ms) { const d = new Date(ms); d.setDate(1); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() - 1); return d.getTime() }
+function startOfNextMonth(ms) { const d = new Date(ms); d.setDate(1); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() + 1); return d.getTime() }
+function addDays(ms, delta) { const d = new Date(ms); d.setDate(d.getDate() + delta); return d.getTime() }
+function localDateKey(ms) {
+  const d = new Date(ms)
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+}
 
 function num(v) { const n = typeof v === 'number' ? v : Number(v); return Number.isFinite(n) && n > 0 ? n : 0 }
 
@@ -160,15 +169,35 @@ export function createUsageLedger(file, options = {}) {
       dirty = true
       schedule()
     },
-    /** /status 的 usageSummary：本小时 / 上小时 / 本日 / 本日预计 / 昨日 / 本月至今（tokens）。 */
+    /** /status 的 usageSummary：本小时 / 上小时 / 本日 / 本日预计 / 昨日 / 本月 / 上月 / 预计本月 / 近 30 天每日（tokens）。 */
     summary(at = clock()) {
       const hourKey = startOfHour(at)
       const dayStart = startOfDay(at)
-      const today = sumRange(dayStart, dayStart + DAY_MS)
-      const yesterday = sumRange(dayStart - DAY_MS, dayStart)
+      const today = sumRange(dayStart, addDays(dayStart, 1))
+      const yesterdayStart = addDays(dayStart, -1)
+      const yesterday = sumRange(yesterdayStart, dayStart)
       const elapsed = Math.max(60_000, at - dayStart)
       const todayForecast = today > 0 ? Math.round(today * DAY_MS / Math.min(DAY_MS, elapsed)) : 0
       const monthStart = startOfMonth(at)
+      const monthEnd = startOfNextMonth(at)
+      const prevMonthStart = startOfPrevMonth(at)
+      const month = sumRange(monthStart, monthEnd)
+      const monthLen = monthEnd - monthStart
+      const monthElapsed = Math.max(60_000, Math.min(monthLen, at - monthStart))
+      const monthForecast = month > 0 ? Math.round(month * monthLen / monthElapsed) : 0
+      // 上月只在台账确实从上个自然月开始前就统计时给数；否则返回 null，避免把半截数据当成整月。
+      const coversPrevMonth = trackingSince != null && trackingSince <= prevMonthStart
+      const prevMonth = coversPrevMonth ? sumRange(prevMonthStart, monthStart) : null
+      const trackingDayStart = trackingSince != null ? startOfDay(trackingSince) : null
+      const daily = []
+      for (let i = DAILY_CHART_DAYS - 1; i >= 0; i--) {
+        const dStart = startOfDay(addDays(dayStart, -i))
+        const dEnd = addDays(dStart, 1)
+        daily.push({
+          date: localDateKey(dStart),
+          tokens: trackingDayStart != null && dStart >= trackingDayStart ? sumRange(dStart, dEnd) : null,
+        })
+      }
       return {
         at: new Date(at).toISOString(),
         unit: 'tokens',
@@ -177,7 +206,10 @@ export function createUsageLedger(file, options = {}) {
         today,
         todayForecast,
         yesterday,
-        month: sumRange(monthStart, monthStart + 32 * DAY_MS),
+        month,
+        prevMonth,
+        monthForecast,
+        daily,
         trackingSince: trackingSince == null ? null : new Date(trackingSince).toISOString(),
       }
     },

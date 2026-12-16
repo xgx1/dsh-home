@@ -25,7 +25,8 @@ const CONFIG_PATH = process.env.AUTO_ROUTER_CONFIG || join(HERE, 'auto-router.js
 
 const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
 
-// token 用量台账：按小时累计上游 usage（输入+输出 tokens），/status 的 usageSummary 输出。
+// token 用量台账：按小时累计上游 usage（输入+输出 tokens），/status 的 usageSummary 输出
+// 本小时/本日/本月/上月/预计与近 30 天每日用量（小时桶保留 120 天）。
 // 默认落 ~/.dsh/auto-router-usage.json（可用 config.usageLedgerPath 或 AUTO_ROUTER_USAGE_LEDGER 覆盖）。
 const USAGE_LEDGER_PATH = process.env.AUTO_ROUTER_USAGE_LEDGER || config.usageLedgerPath || join(HOME, '.dsh', 'auto-router-usage.json')
 const usageLedger = createUsageLedger(USAGE_LEDGER_PATH)
@@ -1724,6 +1725,33 @@ async function selftest() {
   assert(asnap.accounts.length === allMembers.length && asnap.loginCheckIntervalMs === LOGIN_CHECK_MS, '账号接口返回全部成员与巡检间隔')
   assert(asnap.accounts.every(a => !Object.prototype.hasOwnProperty.call(a, 'key') && !Object.prototype.hasOwnProperty.call(a, 'token') && !Object.prototype.hasOwnProperty.call(a, 'cookie')), '账号接口不暴露凭据字段')
   assert(asnap.accounts.filter(a => a.loginEnabled).every(a => typeof a.loginState === 'string' && a.apiProbe && typeof a.apiProbe.cooldownMs === 'number'), '登录启用账号带状态与探活摘要')
+  // 用量台账摘要：月度口径、上月覆盖判定、预计本月与近 30 天每日序列（纯内存，不触盘）
+  {
+    let fakeNow = new Date(2027, 0, 15, 12, 0, 0).getTime()
+    const ul = createUsageLedger(null, { now: () => fakeNow })
+    ul.record(50, new Date(2026, 11, 1, 0, 0, 0).getTime())
+    ul.record(150, new Date(2026, 11, 31, 23, 0, 0).getTime())
+    ul.record(1000, new Date(2027, 0, 1, 0, 30, 0).getTime())
+    ul.record(300, new Date(2027, 0, 15, 1, 0, 0).getTime())
+    ul.record(400, fakeNow)
+    const us = ul.summary(fakeNow)
+    assert(us.month === 1700, '用量摘要：本月累计 1700')
+    assert(us.prevMonth === 200, '用量摘要：上月累计 200（台账覆盖整月）')
+    assert(us.today === 700, '用量摘要：本日 700')
+    assert(us.monthForecast === 3634, '用量摘要：预计本月按已过时间外推 3634（实际 ' + us.monthForecast + '）')
+    assert(Array.isArray(us.daily) && us.daily.length === 30, '用量摘要：每日序列 30 天')
+    assert(us.daily[0].date === '2026-12-17' && us.daily[29].date === '2027-01-15', '用量摘要：每日序列从 30 天前到今天')
+    assert(us.daily[29].tokens === 700, '用量摘要：今日每日桶 700')
+    assert(us.daily.some(d => d.date === '2027-01-01' && d.tokens === 1000), '用量摘要：元旦每日桶 1000')
+    assert(us.daily.every(d => typeof d.tokens === 'number'), '用量摘要：覆盖期内的每日桶都是数字')
+    let fakeNow2 = new Date(2027, 0, 15, 12, 0, 0).getTime()
+    const ul2 = createUsageLedger(null, { now: () => fakeNow2 })
+    ul2.record(5, new Date(2027, 0, 2, 10, 0, 0).getTime())
+    const us2 = ul2.summary(fakeNow2)
+    assert(us2.prevMonth === null, '用量摘要：统计起点晚于上月开始时，上月用量为 null')
+    assert(us2.daily.find(d => d.date === '2027-01-01').tokens === null, '用量摘要：统计起点之前的日期留空')
+    assert(us2.daily.find(d => d.date === '2027-01-02').tokens === 5, '用量摘要：统计起点当天起有数')
+  }
   console.log('selftest done')
 }
 
