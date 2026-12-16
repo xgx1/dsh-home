@@ -155,7 +155,7 @@ function extractAssistantText(events){
 }
 function needsContinue(text, lastEvent){
   const t = (text || '').trim()
-  if (!t) return { yes: true, reason: 'no-assistant-text' }
+  if (!t) return { yes: false, reason: 'no-assistant-text' }
   if (/[?？]/.test(t)) {
     const tail = t.slice(-400)
     if (/[?？]/.test(tail)) return { yes: true, reason: 'question-in-tail' }
@@ -228,7 +228,7 @@ async function auditSessions(){
       if (s.cwd === `${DIR}/test-cwd` || testIds.has(s.id) || ignoreIds.has(s.id)) continue
       if (s.origin === 'subagent') continue
       // Only auto-track sessions that already have real conversation activity (avoid hijacking a freshly-opened blank session).
-      if ((s.n || 0) > 0 && (s.lastSeq || 0) >= 0) track.add(s.id)
+      if ((s.n || 0) > 0 && (s.lastSeq || 0) > 0) track.add(s.id)
     }
     for (const id of subagentIds) track.delete(id)
     state.trackIds[env.name] = [...track]
