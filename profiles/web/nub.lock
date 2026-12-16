@@ -20,6 +20,9 @@ importers:
       '@deepseek-ai/dsh-session-persistence-turso':
         specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/session/session-persistence-turso
         version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/session/session-persistence-turso
+      '@deepseek-ai/dsh-subagent-acp':
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/subagent/subagent-acp
+        version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/subagent/subagent-acp
       '@dsh-external/dsh-blender-plugin':
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-blender-plugin
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-blender-plugin
@@ -44,6 +47,9 @@ importers:
       dsh-evalopt:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evalopt
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evalopt
+      dsh-evolution-status:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evolution-status
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evolution-status
       dsh-key-pool:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-key-pool
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-key-pool

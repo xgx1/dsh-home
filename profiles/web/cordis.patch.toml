@@ -756,6 +756,16 @@ name = "@deepseek-ai/dsh-tool-ralph"
 subagentProvider = "spawn"
 maxRounds = 64
 
+# 2026-12-16：FreeHand ACP 子 agent（仅暴露在预设 all；maxDepth 必须 provider-managed，勿开 modelSelection/agentPreset/agentOptions）
+[[entry.insert.config.plugins.config]]
+id = "tool-subagent-freehand"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.insert.config.plugins.config.config]
+provider = "freehand"
+toolName = "subagent_freehand"
+maxDepth = "provider-managed"
+
 [[entry.insert.config.plugins]]
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
@@ -1205,8 +1215,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "agy-acp"
-model = "gemini-4-neon"
+provider = "auto-router"
+model = "auto"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -1286,4 +1296,41 @@ id = "skillopt"
 
 [entry.config]
 pythonCmd = "/home/sx/.dsh/venvs/skillopt/bin/python"
+# pythonCmd -m skillopt_sleep 直接跑 venv 内 editable 包，绕过 scripts/sleep.py 自选 /usr/bin/python3 的引导（会用错解释器）
+module = "skillopt_sleep"
 source = "dsh"
+
+# ── 2026-12-16 自进化插件 wave-2 配置落地（接续）─────────────────────────────
+# dsh-evalopt：模型调用走本机 API 池 auto-router（默认 baseUrl/model 为空会要 apiKey 且打官方端点）
+[[entry]]
+id = "dsh-evalopt"
+
+[entry.config]
+baseUrl = "http://127.0.0.1:10003/v1"
+model = "auto"
+maxConcurrency = 4
+maxTimeoutMs = 14400000
+
+# dsh-skill-evolve：apiBase 指向本机 API 池；真实 run 的 evalModel/optimizerModel 按工具参数传
+# openai/auto 或 openai/auto-bg（无 profile 级默认模型字段），timeoutMs 提高到 30 分钟，上限不降低
+[[entry]]
+id = "dsh-skill-evolve"
+
+[entry.config]
+apiBase = "http://127.0.0.1:10003/v1"
+timeoutMs = 1800000
+maxTimeoutMs = 3600000
+
+# FreeHand ACP 子 agent 提供方（E3 落地；FREEHAND_HOME 必须用持久路径，勿留 ~/.dsh/tmp）
+# FREEHAND_HOME 已在 2026-12-16 迁移到 ~/.local/state/freehand-home（0700，md5 a019edeb... 不变）
+[[entry]]
+[[entry.insert]]
+id = "subagent-acp-freehand"
+name = "@deepseek-ai/dsh-subagent-acp"
+
+[entry.insert.config]
+providerName = "freehand"
+command = "/home/sx/.local/bin/freehand"
+args = ["acp"]
+permission = "reject"
+env = { FREEHAND_HOME = "/home/sx/.local/state/freehand-home" }
