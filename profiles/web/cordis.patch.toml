@@ -745,6 +745,7 @@ name = "@deepseek-ai/dsh-tool-subagent"
 provider = "spawn"
 toolName = "subagent"
 backgroundMode = "continuable"
+modelSelection = true
 
 [[entry.insert.config.plugins.config]]
 id = "tool-subagent-fork"
@@ -1102,6 +1103,7 @@ name = "@deepseek-ai/dsh-tool-subagent"
 provider = "spawn"
 toolName = "subagent"
 backgroundMode = "continuable"
+modelSelection = true
 
 [[entry.insert.config.plugins.config]]
 id = "tool-subagent-fork"
@@ -1250,8 +1252,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "deepseek-account"
-model = "deepseek-v4-pro"
+provider = "auto-router"
+model = "auto"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
