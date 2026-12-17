@@ -3,12 +3,13 @@
   "port": 10003,
   "credentials": "/home/sx/.dsh/.credentials.yaml",
   "cooldownMs": 60000,
+  "waitMs": 240000,
   "probeIntervalMs": 3600000,
   "probe": true,
   "pools": {
     "ocgo": {
       "label": "OpenCode Go（3 个 org）",
-      "maxConcurrent": 24,
+      "maxConcurrent": 60,
       "members": [
         {
           "id": "ocgo-1",
@@ -16,7 +17,7 @@
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY",
           "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 8
+          "maxConcurrent": 20
         },
         {
           "id": "ocgo-2",
@@ -24,7 +25,7 @@
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY_2",
           "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 8
+          "maxConcurrent": 20
         },
         {
           "id": "ocgo-3",
@@ -32,7 +33,7 @@
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY_3",
           "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 8
+          "maxConcurrent": 20
         }
       ]
     },
@@ -117,6 +118,18 @@
       ],
       "contextWindow": 1000000,
       "maxTokens": 384000
+    },
+    {
+      "id": "auto-low",
+      "name": "Auto-Low（自动选号·低思考档）",
+      "pools": [
+        "ocgo",
+        "odgo",
+        "sns"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 384000,
+      "forceReasoningEffort": "low"
     },
     {
       "id": "auto-bg",

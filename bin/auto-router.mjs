@@ -42,7 +42,7 @@ let upstreamDispatcher = null
 if (config.http1 !== false) {
   try {
     const { EnvHttpProxyAgent } = await import('../profiles/node_modules/undici/index.js')
-    upstreamDispatcher = new EnvHttpProxyAgent({ allowH2: false, connections: 128, pipelining: 1, keepAliveTimeout: 60_000, keepAliveMaxTimeout: 300_000, headersTimeout: 300_000, bodyTimeout: 600_000 })
+    upstreamDispatcher = new EnvHttpProxyAgent({ allowH2: false, connections: 128, pipelining: 1, connectTimeout: 20_000, keepAliveTimeout: 60_000, keepAliveMaxTimeout: 300_000, headersTimeout: 300_000, bodyTimeout: 600_000 })
     log('upstream transport: HTTP/1.1 via env proxy (undici EnvHttpProxyAgent allowH2=false)')
   } catch (err) {
     log('upstream transport: default fetch (undici unavailable: ' + (err?.message ?? err) + ')')
@@ -62,7 +62,7 @@ const LOGIN_CHECK_MS = Math.max(60_000, config.loginCheckMs ?? 3_600_000)
 const LOGIN_CHECK_ENABLED = config.loginCheck !== false
 const LOGIN_FAILURE_COOLDOWN_MS = Math.max(LOGIN_RETRY_MS, LOGIN_CHECK_MS)
 /** 池满或成员短暂冷却时排队等槽的上限：等到它就慢一点成功，而不是把 429 甩给调用方。 */
-const WAIT_MS = Math.min(Math.max(config.waitMs ?? 25_000, 0), 120_000)
+const WAIT_MS = Math.min(Math.max(config.waitMs ?? 25_000, 0), 600_000)
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
 const QUOTA_COOL_2_MS = 3 * 86_400_000  // 恢复后仍耗尽升级冷却 3d
 // SenseNova 的分钟级 TPM 桶打满（429 tpm exhausted / EndpointTPMExceeded）不是额度用光：
@@ -350,7 +350,7 @@ function noteUsage(member, chunk) {
   member.billing = { source: SOURCE_RE.exec(text)?.[1] ?? null, cost, allowance: Number(ALLOW_RE.exec(text)?.[1]) || null, at: Date.now() }
 }
 
-async function attempt(member, body, signal, inbound) {
+async function attempt(member, body, signal, inbound, modelDef) {
   const url = member.baseURL.replace(/\/+$/, '') + '/chat/completions'
   // 透明代理：除下面这几个必须由本机决定的头，其余请求头原样带给上游——
   // 上游的思考开关有一部分是按自己的私有头判定的，漏一个就静默不思考。
@@ -361,10 +361,13 @@ async function attempt(member, body, signal, inbound) {
   headers['content-type'] = 'application/json'
   headers.authorization = 'Bearer ' + member.key
   Object.assign(headers, member.headers ?? {})
+  const payload = modelDef?.forceReasoningEffort
+    ? { ...body, reasoning_effort: modelDef.forceReasoningEffort, model: member.model }
+    : { ...body, model: member.model }
   const res = await fetch(url, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ ...body, model: member.model }),
+    body: JSON.stringify(payload),
     signal,
     ...(upstreamDispatcher ? { dispatcher: upstreamDispatcher } : {}),
   })
@@ -375,6 +378,10 @@ async function forward(body, signal, inbound) {
   const modelId = body?.model
   const def = byModel.get(modelId)
   if (!def) return { error: 'unknown-model' }
+  if (def.forceReasoningEffort && !def.effortLogged) {
+    def.effortLogged = true
+    log('effort-pin ' + def.id + ' -> reasoning_effort=' + def.forceReasoningEffort)
+  }
   const prefer = def.sticky ? sessionKey(body) : null
   // opencode 的 WAF 按 session 拦并发：粘性对话按会话哈希，非粘性后台请求每次独立 session
   if (inbound) inbound['x-opencode-session'] = def.sticky
@@ -410,7 +417,7 @@ async function forward(body, signal, inbound) {
     }
     member.served++
     try {
-      let res = await attempt(member, body, signal, inbound)
+      let res = await attempt(member, body, signal, inbound, def)
       if (res.status >= 200 && res.status < 300) {
         member.lastOkAt = Date.now()
         member.lastError = null
@@ -429,7 +436,7 @@ async function forward(body, signal, inbound) {
           retries++
           log('tpm-retry ' + member.id + ' wait ' + fmtDuration(TPM_RETRY_DELAY_MS) + ' (' + retries + '/' + TPM_MAX_RETRIES + ')')
           await sleepAbortable(TPM_RETRY_DELAY_MS, signal)
-          res = await attempt(member, body, signal, inbound)
+          res = await attempt(member, body, signal, inbound, def)
           if (res.status >= 200 && res.status < 300) break
           text = await res.text()
           if (!isTpmExhausted(res.status, text)) break
@@ -871,9 +878,23 @@ async function getJson(url, opts = {}, timeoutMs = 15_000) {
 async function readOpencodeUsage(m) {
   const base = String(m.baseURL || '').replace(/\/+$/, '')
   const url = m.usageUrl || base.replace(/\/openai\/v1$/, '') + '/v1/usage'
-  const { res, text, data } = await getJson(url, { headers: { authorization: 'Bearer ' + m.key, accept: 'application/json' } })
-  if (!res.ok || !data) throw new Error('usage ' + res.status + ' ' + text.slice(0, 100))
-  return usageFromOpencode(data)
+  let lastErr
+  for (let i = 0; i < 3; i++) {
+    try {
+      const { res, text, data } = await getJson(url, { headers: { authorization: 'Bearer ' + m.key, accept: 'application/json' } })
+      if (!res.ok || !data) {
+        const err = new Error('usage ' + res.status + ' ' + text.slice(0, 100))
+        err.noRetry = true
+        throw err
+      }
+      return usageFromOpencode(data)
+    } catch (err) {
+      lastErr = err
+      if (err?.noRetry || i === 2) break
+      await new Promise(resolve => setTimeout(resolve, 500 * (i + 1)))
+    }
+  }
+  throw lastErr
 }
 
 async function openDesignWorkspaceFor(m, jar, force = false) {
