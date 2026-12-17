@@ -1,18 +1,18 @@
 # openviking-server.service —— OpenViking 上下文数据库（DSH 长期记忆后端）
 #
 # DSH 侧插件 @openviking/dsh-memory-plugin（dev home → "web" profile，link: 源码安装）
-# 默认连本机 http://127.0.0.1:1933，无鉴权（本机部署）。
+# 默认连本机 http://127.0.0.1:10006（2026-12-15 端口迁移），无鉴权（本机部署）。
 #
 # 配置：~/.openviking/ov.conf（storage / embedding / vlm），改动要重启本服务。
 #   embedding = 内置本地 GGUF（bge-small-zh-v1.5-f16，512 维，无需 key）
-#   vlm       = DSH 的本地自动路由（127.0.0.1:5099/v1, model=auto, low 思考）——池内 OpenCode Go ×3 +
+#   vlm       = DSH 的本地自动路由（127.0.0.1:10003/v1, model=auto, low 思考）——池内 OpenCode Go ×3 +
 #               OpenDesign Go ×2 自动选号、429/402 冷却换号。上游两家网关都前置 Cloudflare，
 #               非流式长请求约 100s 被切（实测 42KB 归档 90s 抽出）。路由本体无鉴权，api_key 随便填。
 # 密钥：~/.openviking/env（600），由 EnvironmentFile 注入；ov.conf 里用 ${OPEN_DESIGN_GO_API_KEY_2}。
 #
-# 排查：openviking-server doctor（在 ~/.openviking 下带 env 跑）；curl 127.0.0.1:1933/health
+# 排查：openviking-server doctor（在 ~/.openviking 下带 env 跑）；curl 127.0.0.1:10006/health
 [Unit]
-Description=OpenViking context database (DSH memory backend, :1933)
+Description=OpenViking context database (DSH memory backend, :10006; vikingbot :10007)
 After=network-online.target
 Wants=network-online.target
 
@@ -22,7 +22,8 @@ WorkingDirectory=%h/.openviking
 EnvironmentFile=%h/.openviking/env
 # all_proxy=socks5:// 会让 httpx 直接报 socksio 缺失（本机实测）：只留 http(s)_proxy
 UnsetEnvironment=all_proxy ALL_PROXY
-ExecStart=%h/.local/bin/openviking-server --host 127.0.0.1 --port 1933
+# 端口约定（docs/port-migration-2026-12-15）：本体 10006，内置 vikingbot 网关 10007。
+ExecStart=%h/.local/bin/openviking-server --host 127.0.0.1 --port 10006 --bot-port 10007
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=300

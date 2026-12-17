@@ -4,7 +4,8 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/home/sx/.local/bin/pstool doc
+# 端口约定：pstool doc 默认 7799，迁移后固定 10011（门户卡片指向它）。
+ExecStart=/home/sx/.local/bin/pstool doc --port 10011
 Restart=on-failure
 RestartSec=2
 

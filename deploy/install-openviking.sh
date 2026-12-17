@@ -11,7 +11,7 @@
 #
 # 运行时配套（不在本脚本里，见 README「OpenViking 记忆后端」）：
 #   - ov.conf 的 vlm / rules.compiler 指向 ark Agent Plan，密钥是 ~/.openviking/env 的 ARK_API_KEY；
-#   - 重排由 llama-rerank.service 提供（:8199），缺了它检索降级为纯向量分。
+#   - 重排由 llama-rerank.service 提供（:10008），缺了它检索降级为纯向量分。
 #
 # 用法：
 #   ./install-openviking.sh --check    # 只检查当前 SDK 是否支持 edit_source
@@ -57,7 +57,7 @@ uv tool install --python 3.12 --force \
 systemctl --user restart openviking-server.service
 echo "等待 openviking-server 就绪 ..."
 for _ in $(seq 1 60); do
-  if curl -sf -o /dev/null http://127.0.0.1:1933/health; then break; fi
+  if curl -sf -o /dev/null http://127.0.0.1:10006/health; then break; fi
   sleep 1
 done
 
