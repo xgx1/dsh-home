@@ -86,6 +86,9 @@ importers:
       dsh-skillopt:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt
+      dsh-scoped-input:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-scoped-input
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-scoped-input
       dsh-task-manager:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager

@@ -47,9 +47,12 @@ MAGICK = shutil.which('magick') or '/usr/bin/magick'
 XDOTOOL = shutil.which('xdotool') or '/usr/bin/xdotool'
 _PROBE_CANDIDATES = (
     os.environ.get('AGENT_SEAT_PROBE_DIR') or '',
-    os.path.join(HOME, 'projects', 'MyAI', 'repos', 'agent-seat-probe', 'target', 'debug'),
+    os.path.join(HOME, '.local', 'lib', 'agent-seat-probe', 'bin'),
+    '/usr/local/lib/agent-seat-probe/bin',
+    '/mnt/Storage/projects/System/repos/agent-seat-probe/target/release',
+    '/mnt/Video2/System/repos/agent-seat-probe/target/release',
+    '/mnt/Storage/projects/System/repos/agent-seat-probe/target/debug',
     '/mnt/Video2/System/repos/agent-seat-probe/target/debug',
-    os.path.join(HOME, 'projects', 'agent-seat-probe', 'target', 'debug'),
 )
 PROBE_DIR = next((p for p in _PROBE_CANDIDATES if p and os.path.isdir(p)), _PROBE_CANDIDATES[1])
 SCOPED_SHOT = os.path.join(PROBE_DIR, 'scoped-shot')

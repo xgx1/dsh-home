@@ -10,7 +10,11 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 WorkingDirectory=%h
-ExecStart=%h/.dsh/dsh-web-launch.sh
+# P0-1（2026-12-17）：用 env -u BASH_ENV 起 launcher。launcher 是 bash 脚本，若带着
+# Environment=BASH_ENV=agent-shell-env.sh 启动，非交互 bash 会先 source 钩子，按 WorkingDirectory=%h
+# 造出 $HOME 的 agent 桌面并把非生产 WAYLAND_DISPLAY/DISPLAY/NIRI_SOCKET 导进 dsh-web 进程。
+# 钩子改由 launcher 在固定好生产桌面环境、exec dsh web 之前自己 export（只给 tool-bash 子进程）。
+ExecStart=/usr/bin/env -u BASH_ENV %h/.dsh/dsh-web-launch.sh
 Restart=always
 RestartSec=3
 

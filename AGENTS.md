@@ -76,15 +76,17 @@
 
 ## agent 桌面
 
-每个工具会话一个嵌套 niri 桌面（生产合成器的 Wayland 客户端，走真 GPU）；钩子把每条 bash 命令的 `WAYLAND_DISPLAY`/`DISPLAY`/`NIRI_SOCKET` 指过去，**GUI 默认就在这里起**（含 UE/Unity），桌面窗口停在生产 `ue` 工作区、不抢人的焦点。
+按工作区共用一个嵌套 niri 桌面（生产合成器的 Wayland 客户端，走真 GPU）：key = 工作区根目录 md5 前 8 位（`ws-xxxxxxxx`，向上找 `.git`/`AGENTS.md`/`.dsh`；git worktree 归一到主仓根；`$HOME` 不是工作区，钩子直接 fail-closed 不建桌面）。钩子把每条 bash 命令的 `WAYLAND_DISPLAY`/`DISPLAY`/`NIRI_SOCKET` 指过去，**GUI 默认就在这里起**（含 UE/Unity），桌面窗口停在生产 `ue` 工作区、不抢人的焦点。
 
 - **例外，优先级最高：用户说「打开程序」「我来验收」「我自己看/自己点」时，一律开在生产桌面并聚焦**（2026-12-06 用户明确指示：他要的是打开到他的桌面上，不是 agent 桌面）。做法：`env -u AGENT_DESKTOP WAYLAND_DISPLAY=$PROD_WAYLAND_DISPLAY DISPLAY=$PROD_DISPLAY NIRI_SOCKET=$PROD_NIRI_SOCKET setsid nohup <命令> >日志 2>&1 &`，起来后 `prod-niri msg action move-window-to-workspace --window-id N --focus false ue` → `fullscreen-window --id N` → `focus-window --id N`，把窗口摆到用户眼前。agent 桌面只留给不需要人看的跑图/自动化/批处理。
-- 机制：`~/.config/systemd/user/dsh-web.service.d/agent-desktop.conf` 设 `BASH_ENV=~/.dsh/bin/agent-shell-env.sh`；按工作区 key（根目录 md5 前 8 位，`ws-xxxxxxxx`）找或拉起桌面，连续 30 分钟无命令也无窗口就自动收。
+- 机制（2026-12-17 P0-1 起）：`dsh-web.service` 用 `/usr/bin/env -u BASH_ENV %h/.dsh/dsh-web-launch.sh` 启动；launcher source `~/.dsh/bin/prod-desktop-env.sh` 固定生产桌面（`WAYLAND_DISPLAY=wayland-1`、`DISPLAY=:0`、活着的 `niri.wayland-1.*.sock`，缺就 fail loud 退出 3 由 systemd 重试），然后才 `export BASH_ENV=~/.dsh/bin/agent-shell-env.sh` 再 `exec dsh web`（只给 tool-bash 子进程）。旧 drop-in `~/.config/systemd/user/dsh-web.service.d/agent-desktop.conf` 已删。
+- 回收（2026-12-17 P1-6）：无窗口且 idle > 15 分钟 → 收；有窗口继续保活但最长 2 小时；LRU 软上限 16 个（只淘汰空闲 > 5 分钟且无窗口的，活跃的不杀）；死在盘上的桌面目录 24 小时后清；supervise 退出时对进程组 TERM→KILL，连带回收 `xwayland-satellite`/`niri-spawnserver`。
 - 管理：`agent-desktop.py list | up [--key K] | down [--key K|--all] | env | run -- <命令> | prune`。人的桌面用 `prod-niri` / `prod-xdo` / `prod-grim` 或 `PROD_*` 变量；`niri msg` 不带前缀 = 自己的桌面。systemd 单元与 niri `spawn-at-startup` 拉的程序仍在生产桌面。
-- **接管输入只走 agent 座位**：`scoped-target <生产窗口 id>` 钉住，再 `agent-seat-probe agent-0 click|text|keys ...`（坐标是钉住表面的千分数；中文自动 `wl-copy` + `ctrl+v`）。**别用 `wtype`**：它按注册表顺序绑最后一个 seat，哪天绑到 `seat0` 就打进人的窗口。
+- **GUI 工具（2026-12-17 起）**：`all` / `task-exec` / `task-console-global` / `task-console-project` 预设都挂 `dsh-scoped-input`（不依赖 computerUse 单例，可并发），工具：`desktop_list`、`window_list`、`window_info`、`window_shot`、`window_pin`、`window_unpin`、`seat_input`。默认 `desktop=auto` = 当前会话的 agent 桌面，`desktop=prod` 显式才碰生产（读窗口列表/截图/输入都重新校验 socket/pid，失败不回退）；不暴露 clipboard/bring_to_front/kill_app。探针稳定安装目录 `~/.local/lib/agent-seat-probe/bin`（`~/.local/bin` 有软链）。
+- **接管输入只走 agent 座位**：优先用 `seat_input`（自动先 `scoped-target` 钉住指定窗口再 `agent-seat-probe agent-0 ...`）；手工等价：`scoped-target <窗口 id>` 钉住，再 `agent-seat-probe agent-0 click|text|keys ...`（坐标是钉住表面的千分数；非 ASCII 不要靠本工具，中文自动 `wl-copy` + `ctrl+v`）。**别用 `wtype`**：它按注册表顺序绑最后一个 seat，哪天绑到 `seat0` 就打进人的窗口。
 - 需要物理 GPU 会话（VR/OpenXR 预览、独占全屏、GPU 基准）才回生产桌面：`AGENT_DESKTOP=0 <命令>`，`^UnrealEditor$` 窗口会被投到 `ue`（`Mod+U`）；其他 GPU 程序自己搬：`prod-niri msg action move-window-to-workspace --window-id N --focus false ue`。
-- 兜底与禁忌：钩子拉不起桌面时退回生产桌面并在 stderr 告警；不要用 `NIRI_SOCKET=$PROD_NIRI_SOCKET ...` 把程序塞进生产桌面；已开错桌面的窗口不会自动搬。
-- 看 `ue` 里的窗口只抓单窗（`scoped-shot <window-id> <路径>`），不要整屏 grim（会切走人的视图）；`open-focused false` 已能压掉客户端的 activation 请求，但没命中规则的窗口仍会抢焦点。
+- 兜底与禁忌：钩子拉不起桌面时 **fail-closed**——清空 `WAYLAND_DISPLAY`/`DISPLAY`/`NIRI_SOCKET` 并在 stderr 告警，绝不退回生产桌面；cwd 在工作区根是 `$HOME` 时导出 `AGENT_DESKTOP=0` 不建桌面。不要用 `NIRI_SOCKET=$PROD_NIRI_SOCKET ...` 把程序塞进生产桌面；已开错桌面的窗口不会自动搬。
+- 看 `ue` 里的窗口只抓单窗（`scoped-shot <window-id> <路径>` 或 `window_shot`），不要整屏 grim（会切走人的视图）；`open-focused false` 已能压掉客户端的 activation 请求，但没命中规则的窗口仍会抢焦点。
 
 ## 重启与会话库运维（2026-12-11）
 

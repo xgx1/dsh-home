@@ -43,7 +43,14 @@ NIRI = os.environ.get('AGENT_DESKTOP_NIRI') or '/mnt/Video2/System/repos/niri/ta
 NIRI_MSG = NIRI
 PARENT_WORKSPACE = os.environ.get('AGENT_DESKTOP_PARENT_WS') or 'ue'
 DEFAULT_SIZE = '1920x1080'
-IDLE_TIMEOUT = float(os.environ.get('AGENT_DESKTOP_IDLE') or 1800)
+# 回收策略（P1-6，2026-12-17）：无窗口且 idle 超过 15 分钟 → 收；任何情况最长活 2 小时；
+# 同时最多保留 MAX_DESKTOPS 个桌面（软上限：只淘汰空闲超过 CAP_IDLE 秒且无窗口的，活跃的不杀）。
+IDLE_TIMEOUT = float(os.environ.get('AGENT_DESKTOP_IDLE') or 900)
+MAX_LIFETIME = float(os.environ.get('AGENT_DESKTOP_MAX_LIFETIME') or 7200)
+MAX_DESKTOPS = int(os.environ.get('AGENT_DESKTOP_MAX') or 16)
+CAP_IDLE = float(os.environ.get('AGENT_DESKTOP_CAP_IDLE') or 300)
+DEAD_KEEP_HOURS = float(os.environ.get('AGENT_DESKTOP_DEAD_KEEP_HOURS') or 24)
+CHECK_INTERVAL = max(0.05, float(os.environ.get('AGENT_DESKTOP_CHECK_INTERVAL') or 30))
 KEEP_DAYS = 7.0
 NIRI_LOG_MAX = 10 * 1024 * 1024
 SIZE_RE = re.compile(r'^\d+x\d+$')
@@ -61,11 +68,13 @@ def stamp(ts=None):
 def key_for_cwd(cwd):
     """工作区根目录决定桌面：同一个仓库/项目里的所有命令共用一个桌面。"""
     d = os.path.realpath(cwd or os.getcwd())
+    home = os.path.realpath(HOME)
     root = d
     cur = d
-    home = os.path.realpath(HOME)
     while True:
         if cur == home:
+            # $HOME 不是工作区：不建/不复用桌面（dsh-web 启动曾被钩子以 /home/sx 造出一个）。
+            root = home
             break
         if any(os.path.exists(os.path.join(cur, m)) for m in WS_MARKERS):
             root = cur
@@ -74,8 +83,43 @@ def key_for_cwd(cwd):
         if parent == cur:
             break
         cur = parent
+    root = os.path.realpath(_git_common_root(root))
     digest = hashlib.md5(root.encode('utf-8')).hexdigest()[:8]
     return 'ws-' + digest, root
+
+def _git_common_root(root):
+    """git worktree 的工作区根归一到主仓根（任务台 worktree 否则每人一个桌面/显示号）。"""
+    gitpath = os.path.join(root, '.git')
+    if not os.path.isfile(gitpath):
+        return root
+    try:
+        with open(gitpath, 'r', encoding='utf-8', errors='replace') as fh:
+            first = fh.readline().strip()
+    except OSError:
+        return root
+    if not first.startswith('gitdir:'):
+        return root
+    gitdir = first[len('gitdir:'):].strip()
+    if not gitdir:
+        return root
+    if not os.path.isabs(gitdir):
+        gitdir = os.path.join(root, gitdir)
+    common = os.path.join(gitdir, 'commondir')
+    if os.path.isfile(common):
+        try:
+            with open(common, 'r', encoding='utf-8', errors='replace') as fh:
+                rel = fh.readline().strip()
+            if rel:
+                gitdir = rel if os.path.isabs(rel) else os.path.normpath(os.path.join(gitdir, rel))
+        except OSError:
+            pass
+    gitdir = os.path.normpath(gitdir)
+    if os.path.basename(gitdir) == '.git':
+        return os.path.dirname(gitdir)
+    marker = os.sep + '.git' + os.sep + 'modules' + os.sep
+    if marker in gitdir:
+        return gitdir.split(marker, 1)[0]
+    return root
 
 
 def sanitize(key):
@@ -308,12 +352,85 @@ def prune_old(root=None):
                     sp = os.path.join(path, sub)
                     if os.path.exists(sp):
                         mtime = max(mtime, os.path.getmtime(sp))
-                if now() - mtime > KEEP_DAYS * 86400:
+                # 死桌面（无 desk.json 或 pid 已死）保留 DEAD_KEEP_HOURS（默认 24h）后清掉；
+                # 以前留 KEEP_DAYS=7 天，143 个目录里只有 33 个活跃，全是死目录。
+                if now() - mtime > min(DEAD_KEEP_HOURS * 3600, KEEP_DAYS * 86400):
                     shutil.rmtree(path, ignore_errors=True)
             except OSError:
                 pass
     except OSError:
         pass
+
+def niri_windows(ipc):
+    """当前桌面上的窗口列表（niri msg -j windows）；失败返回 None。"""
+    try:
+        res = subprocess.run([NIRI_MSG, 'msg', '-j', 'windows'],
+                             env={'PATH': '/usr/bin:/bin', 'HOME': HOME,
+                                  'XDG_RUNTIME_DIR': RUNTIME, 'NIRI_SOCKET': ipc},
+                             capture_output=True, text=True, timeout=10)
+        data = json.loads(res.stdout)
+        return data if isinstance(data, list) else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def window_count(ipc):
+    ws = niri_windows(ipc)
+    return len(ws) if ws is not None else 0
+
+
+def live_desktops():
+    """活着的 agent 桌面，按最近活动时间从旧到新排。"""
+    rows = []
+    if not os.path.isdir(ROOT):
+        return rows
+    for name in os.listdir(ROOT):
+        doc = read_json(os.path.join(ROOT, name, 'desk.json'))
+        if not doc or not alive(doc.get('niri_pid')):
+            continue
+        last = float(doc.get('updated_at') or 0)
+        try:
+            last = max(last, os.path.getmtime(os.path.join(ROOT, name, 'heartbeat')))
+        except OSError:
+            pass
+        rows.append((last, doc))
+    rows.sort(key=lambda item: item[0])
+    return rows
+
+
+def enforce_cap(keep=None, quiet=False):
+    """超过 MAX_DESKTOPS 时按 LRU 停掉最久没活动的空桌面（活跃/有窗口的不杀，只告警）。"""
+    rows = live_desktops()
+    if keep is not None:
+        rows = [(ts, doc) for ts, doc in rows if doc.get('key') != keep]
+    total = len(rows) + (1 if keep is not None else 0)
+    overflow = total - MAX_DESKTOPS
+    if overflow <= 0:
+        return []
+    stopped = []
+    cutoff = now() - CAP_IDLE
+    for ts, doc in rows:
+        if len(stopped) >= overflow:
+            break
+        if ts > cutoff:
+            continue
+        ipc = doc.get('niri_socket')
+        if window_count(ipc) != 0:
+            continue
+        key = doc.get('key') or ''
+        if not key:
+            continue
+        subprocess.run(['systemctl', '--user', 'stop', unit_name(key)],
+                       capture_output=True, text=True, timeout=30)
+        stopped.append(key)
+    if not quiet:
+        left = total - len(stopped)
+        if stopped:
+            print('LRU 上限 %d：已停 %d 个空闲空桌面（%s），剩 %d 个' % (
+                MAX_DESKTOPS, len(stopped), ', '.join(stopped), left))
+        if left > MAX_DESKTOPS:
+            print('LRU 上限 %d 仍超出 %d 个，但都在活跃期或有窗口，暂不回收' % (MAX_DESKTOPS, left - MAX_DESKTOPS))
+    return stopped
 
 
 # ── supervise：真正干活的那个进程（由 systemd-run 拉起，常驻到空闲） ──────────
@@ -505,7 +622,7 @@ def cmd_supervise(args):
             env.pop(k, None)
         niri = subprocess.Popen([NIRI, '-c', config], env=env,
                                 stdout=niri_log, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL)
+                                stdin=subprocess.DEVNULL, start_new_session=True)
         wayland = wait_for(r'listening on Wayland socket: (\S+)', log_path)
         ipc = wait_for(r'IPC listening on: (\S+)', log_path)
         app_display = wait_for(r'listening on X11 socket: (:\d+)', log_path)
@@ -539,6 +656,7 @@ def cmd_supervise(args):
             stamp(), key, wayland, app_display, parent_wayland, parent_window), flush=True)
 
         last_check = now()
+        last_busy_log = 0.0
         while not stop['now']:
             time.sleep(2.0)
             if niri.poll() is not None:
@@ -547,7 +665,7 @@ def cmd_supervise(args):
                 if not stop['now']:
                     niri_crashed = True
                 break
-            if now() - last_check < 30:
+            if now() - last_check < CHECK_INTERVAL:
                 continue
             last_check = now()
             try:
@@ -560,32 +678,53 @@ def cmd_supervise(args):
                 idle = now() - os.path.getmtime(hb)
             except OSError:
                 idle = now() - start_time  # 心跳缺失时退回到创建时间，避免永久不回收
+            lifetime = now() - start_time
+            if lifetime > MAX_LIFETIME:
+                windows = window_count(ipc)
+                print('%s 达到最大生命周期 %.0f 分钟（窗口 %d 个），收工' % (
+                    stamp(), lifetime / 60.0, windows), flush=True)
+                break
             if idle <= IDLE_TIMEOUT:
                 continue
-            windows = 0
-            try:
-                res = subprocess.run([NIRI_MSG, 'msg', '-j', 'windows'],
-                                     env={'PATH': '/usr/bin:/bin', 'HOME': HOME,
-                                          'XDG_RUNTIME_DIR': RUNTIME, 'NIRI_SOCKET': ipc},
-                                     capture_output=True, text=True, timeout=10)
-                windows = len(json.loads(res.stdout))
-            except (OSError, subprocess.SubprocessError, ValueError):
-                windows = 0
+            windows = window_count(ipc)
             if windows == 0:
                 print('%s 空闲 %.0f 分钟且没有窗口，收工' % (stamp(), idle / 60.0), flush=True)
                 break
+            # 有窗口不无条件保活：每 10 分钟提示一次，到 MAX_LIFETIME 仍会收掉
+            if now() - last_busy_log > 600:
+                last_busy_log = now()
+                print('%s 空闲 %.0f 分钟但有 %d 个窗口，继续保活（最长 %.0f 分钟）' % (
+                    stamp(), idle / 60.0, windows, MAX_LIFETIME / 60.0), flush=True)
     except Exception as exc:                       # noqa: BLE001 —— 监督进程要把原因写进日志
         print('%s 失败：%s' % (stamp(), exc), flush=True)
         raise
     finally:
         stop['now'] = True
-        if niri is not None and niri.poll() is None:
+        if niri is not None:
+            # niri 以 start_new_session 起，pid 即进程组：TERM 整组（含 xwayland-satellite /
+            # niri-spawnserver 等子进程），6s 不退就 KILL 整组；以前只 terminate niri 本体，
+            # 子进程靠 unit cgroup 收尾，手工/异常退出时可能留孤儿。
             try:
-                niri.terminate()
+                os.killpg(niri.pid, signal.SIGTERM)
+            except OSError:
+                pass
+            try:
                 niri.wait(timeout=6)
             except (OSError, subprocess.TimeoutExpired):
                 try:
-                    niri.kill()
+                    os.killpg(niri.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            deadline = now() + 2.0
+            while now() < deadline:
+                try:
+                    os.killpg(niri.pid, 0)
+                except OSError:
+                    break
+                time.sleep(0.1)
+            else:
+                try:
+                    os.killpg(niri.pid, signal.SIGKILL)
                 except OSError:
                     pass
         try:
@@ -643,6 +782,7 @@ def cmd_up(args):
             print('已在运行：%s  wayland=%s  x11=%s' % (key, doc['wayland'], doc['app_display']))
         return 0
     prune_old()
+    enforce_cap(keep=key)
     os.makedirs(desk_dir(key), exist_ok=True)
     name = unit_name(key)
     subprocess.run(['systemctl', '--user', 'stop', name],
@@ -760,6 +900,7 @@ def cmd_down(args):
 def cmd_prune(args):
     removed = cleanup_stale_sockets()
     prune_old()
+    enforce_cap(quiet=args.quiet)
     if removed and not args.quiet:
         print('清掉 %d 个死 socket' % len(removed))
     return 0

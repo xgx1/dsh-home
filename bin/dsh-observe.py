@@ -34,7 +34,22 @@ NIRI = shutil.which('niri') or '/usr/local/bin/niri'
 GRIM = shutil.which('grim') or '/usr/bin/grim'
 MAGICK = shutil.which('magick') or '/usr/bin/magick'
 # fork 的 ScopedScreenshot IPC：按窗口 id 抓图，窗口在别的工作区也能抓到，且不动剪贴板。
-SCOPED_SHOT = os.path.join(HOME, 'projects', 'agent-seat-probe', 'target', 'debug', 'scoped-shot')
+def _find_probe_bin(name):
+    for d in (
+        os.path.join(HOME, '.local', 'lib', 'agent-seat-probe', 'bin'),
+        '/usr/local/lib/agent-seat-probe/bin',
+        '/mnt/Storage/projects/System/repos/agent-seat-probe/target/release',
+        '/mnt/Video2/System/repos/agent-seat-probe/target/release',
+        '/mnt/Storage/projects/System/repos/agent-seat-probe/target/debug',
+        '/mnt/Video2/System/repos/agent-seat-probe/target/debug',
+    ):
+        candidate = os.path.join(d, name)
+        if os.path.exists(candidate):
+            return candidate
+    return os.path.join(HOME, '.local', 'lib', 'agent-seat-probe', 'bin', name)
+
+
+SCOPED_SHOT = _find_probe_bin('scoped-shot')
 MAX_WINDOW_SHOTS = 16
 
 RETAIN_HOURS = 24.0          # 截图保留时长

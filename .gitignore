@@ -70,6 +70,8 @@ bin/*
 # 2026-11-06：agent 桌面（GUI 默认落点）+ 生产桌面包装脚本
 !bin/agent-desktop.py
 !bin/agent-shell-env.sh
+# 2026-12-17 P0-1：launcher source 它固定生产桌面 env，缺了 dsh-web fail loud 起不来
+!bin/prod-desktop-env.sh
 !bin/prod-niri
 !bin/prod-xdo
 !bin/prod-grim

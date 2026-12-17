@@ -855,6 +855,11 @@ name = "dsh-task-manager/tools"
 [entry.insert.config.plugins.config]
 role = "general"
 
+# 2026-12-17：受控桌面输入/观察（dsh-scoped-input，不依赖 computerUse 单例；任务台各预设与 all 都挂）。
+[[entry.insert.config.plugins]]
+id = "scoped-input"
+name = "dsh-scoped-input"
+
 # ── 任务台统一两层管理器 + 全功能执行会话（ADR-0017，2026-12-05）────────────
 # 大管理器：全局唯一路由，用 task_dispatch 派给对应项目的项目管理器。
 # 项目管理器：按项目隔离，自主用 task_refactor 重构项目编排图（功能目标圈 + 中途/最终验收圈 + 去重合并与插队重排）、拆成多执行对话并按依赖自动流转，支持按任务自动选模；步骤由官方 @deepseek-ai/dsh-timeline 管理。
@@ -901,6 +906,10 @@ name = "dsh-task-manager/tools"
 [entry.insert.config.plugins.config]
 role = "global"
 
+[[entry.insert.config.plugins]]
+id = "scoped-input"
+name = "dsh-scoped-input"
+
 [[entry.insert]]
 id = "preset-task-console-project"
 name = "@deepseek-ai/dsh-agent-preset"
@@ -941,6 +950,10 @@ name = "dsh-task-manager/tools"
 
 [entry.insert.config.plugins.config]
 role = "project"
+
+[[entry.insert.config.plugins]]
+id = "scoped-input"
+name = "dsh-scoped-input"
 
 [[entry.insert]]
 id = "preset-task-exec"
@@ -1184,6 +1197,10 @@ name = "dsh-task-manager/tools"
 [entry.insert.config.plugins.config]
 role = "exec"
 
+[[entry.insert.config.plugins]]
+id = "scoped-input"
+name = "dsh-scoped-input"
+
 # ── ego-browser（2026-10-22 用户要求：装 dsh-ego-browser，网页访问优先 ego）──────
 # 共享 profile 模式（2026-10-22 用户要求）：ego 不再用副本 profile，而是挂到用户**正在
 # 运行的日常 Helium** 上——同一个进程、同一份 ~/.config/net.imput.helium。
@@ -1233,8 +1250,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "auto-router"
-model = "auto"
+provider = "deepseek-account"
+model = "deepseek-v4-pro"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；

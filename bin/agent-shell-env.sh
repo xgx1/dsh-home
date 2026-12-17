@@ -1,12 +1,15 @@
 # ~/.dsh/bin/agent-shell-env.sh —— 让 agent 会话里的 GUI 默认落到它自己的嵌套桌面。
 #
-# 怎么生效：给 dsh-web.service 加一行
-#   Environment=BASH_ENV=%h/.dsh/bin/agent-shell-env.sh
+# 怎么生效（2026-12-17 P0-1 起）：dsh-web-launch.sh 在固定好生产桌面环境、exec dsh web 之前
+# export BASH_ENV=%h/.dsh/bin/agent-shell-env.sh（systemd unit 用 `env -u BASH_ENV` 起 launcher，
+# 所以 launcher 自身不会再被本钩子劫持；旧的 dsh-web.service.d/agent-desktop.conf 已删）。
 # 于是每条 bash 工具命令（非交互 bash）启动时都会 source 这里。
 #
 # 做什么：按当前工作区找到（必要时拉起）这个会话的 agent 桌面，导出
 #   WAYLAND_DISPLAY / DISPLAY / NIRI_SOCKET  →  新开的 GUI 全落在那个桌面里，
 # 人的桌面一个窗口都不会多。生产桌面的值另存成 PROD_*，用 prod-niri / prod-x 调。
+# 工作区根是 git worktree 时归一到主仓根（任务台 worktree 否则每个都单开一个桌面）；
+# 工作区根是 $HOME 时不建桌面（退出钩子，fail-closed）。
 #
 # 关掉：AGENT_DESKTOP=0 <命令>（单条命令不进 agent 桌面）
 
@@ -40,12 +43,13 @@ _adesk_bin="$HOME/.dsh/bin/agent-desktop.py"
 [ -f "$_adesk_bin" ] || return 0
 
 _adesk_root() {
-  local d home i
+  local d home start i
   d="$(pwd -P 2>/dev/null || pwd)"
+  start="$d"
   home="$(cd "$HOME" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' "$HOME")"
   i=0
   while [ "$i" -lt 12 ]; do
-    [ "$d" = "$home" ] && break
+    if [ "$d" = "$home" ]; then printf '%s' "$home"; return 0; fi
     if [ -e "$d/.git" ] || [ -e "$d/AGENTS.md" ] || [ -e "$d/.dsh" ]; then
       printf '%s' "$d"; return 0
     fi
@@ -53,10 +57,52 @@ _adesk_root() {
     d="$(dirname "$d")"
     i=$((i + 1))
   done
-  printf '%s' "$(pwd -P 2>/dev/null || pwd)"
+  printf '%s' "$start"
+}
+
+# git worktree（.git 是文件）归一到主仓根：读 gitdir / commondir（与 agent-desktop.py、
+# dsh-scoped-input 插件里的归一逻辑保持一致）。
+_adesk_normalize_root() {
+  local root="$1" gitdir rel main
+  if [ -f "$root/.git" ]; then
+    gitdir="$(sed -n 's/^gitdir: //p' "$root/.git" 2>/dev/null | head -n 1)"
+    if [ -n "$gitdir" ]; then
+      case "$gitdir" in /*) ;; *) gitdir="$root/$gitdir" ;; esac
+      if [ -f "$gitdir/commondir" ]; then
+        rel="$(head -n 1 "$gitdir/commondir" 2>/dev/null)"
+        case "$rel" in
+          '') ;;
+          /*) gitdir="$rel" ;;
+          *) gitdir="$gitdir/$rel" ;;
+        esac
+        gitdir="$(cd "$gitdir" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' "$gitdir")"
+      fi
+      case "$gitdir" in
+        */.git/modules/*) root="${gitdir%%/.git/modules/*}" ;;
+        *)
+          if [ "$(basename "$gitdir")" = ".git" ]; then
+            root="$(dirname "$gitdir")"
+          fi ;;
+      esac
+    fi
+  fi
+  main="$(cd "$root" 2>/dev/null && pwd -P 2>/dev/null)"
+  printf '%s' "${main:-$root}"
 }
 
 _adesk_ws="$(_adesk_root)"
+_adesk_ws="$(_adesk_normalize_root "$_adesk_ws")"
+_adesk_home="$(cd "$HOME" 2>/dev/null && pwd -P 2>/dev/null || printf '%s' "$HOME")"
+
+# $HOME 不是工作区：不建桌面（dsh-web 启动曾被钩子以 /home/sx 造出 ws-35ee529f），fail-closed。
+if [ -z "$_adesk_ws" ] || [ "$_adesk_ws" = "$_adesk_home" ]; then
+  unset WAYLAND_DISPLAY DISPLAY NIRI_SOCKET AGENT_DESKTOP_KEY AGENT_DESKTOP_WORKSPACE \
+        AGENT_DESKTOP_NIRI_SOCKET AGENT_DESKTOP_NIRI_PID AGENT_DESKTOP_WAYLAND \
+        AGENT_DESKTOP_DISPLAY AGENT_DESKTOP_PARENT_WAYLAND AGENT_DESKTOP_PARENT_WINDOW
+  export AGENT_DESKTOP=0 AGENT_DESKTOP_SKIP_HOME=1
+  return 0
+fi
+
 _adesk_key="ws-$(printf '%s' "$_adesk_ws" | md5sum | cut -c1-8)"
 _adesk_dir="$HOME/.dsh/agent-desktops/$_adesk_key"
 
