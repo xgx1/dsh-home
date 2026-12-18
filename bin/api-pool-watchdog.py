@@ -410,7 +410,8 @@ def e2e_probe(t, res, findings):
                                           'Authorization': 'Bearer watchdog-local'})
     t0 = time.time()
     try:
-        with urllib.request.urlopen(req, timeout=150) as r:
+        # router 自己在池满时最多排队 waitMs（当前 240s），再等上游出 16 token；客户端超时要比它宽
+        with urllib.request.urlopen(req, timeout=300) as r:
             body = r.read().decode('utf-8', 'replace')
             status = r.status
         dt = round(time.time() - t0, 2)
@@ -448,7 +449,7 @@ def e2e_probe(t, res, findings):
     except Exception as e:
         dt = round(time.time() - t0, 2)
         add_finding(findings, t['key'], 'e2e-timeout:%s' % t['key'], 'warning',
-                    '模型 %s 的 /v1 E2E 未在 150s 内返回：%s: %s（%.1fs）' % (choice, type(e).__name__, short_err(str(e), 140), dt),
+                    '模型 %s 的 /v1 E2E 未在 300s 内返回：%s: %s（%.1fs）' % (choice, type(e).__name__, short_err(str(e), 140), dt),
                     '看 journal 的 slow 行：免费池上游慢是常态；持续出现再查网络/代理')
         return {'model': choice, 'dt': dt, 'ok': False, 'error': '%s: %s' % (type(e).__name__, str(e)[:160])}
 

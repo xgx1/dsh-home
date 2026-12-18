@@ -7,6 +7,6 @@ Type=oneshot
 ExecStart=/usr/bin/python3 /home/sx/.dsh/bin/api-pool-watchdog.py check
 Nice=10
 IOSchedulingClass=idle
-TimeoutStartSec=420
+TimeoutStartSec=900
 StandardOutput=journal
 StandardError=journal
