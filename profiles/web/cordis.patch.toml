@@ -401,11 +401,14 @@ supportsDeveloperRole = false
 maxTokensField = "max_tokens"
 supportsReasoningEffort = true
 
+# 2026-12-18 能力分流（不按免费/付费分池，付费池 ocgo/odgo/sns 与免费池一起参与选路）：
+# auto = AA≥30 且上下文≥500K；auto-low = 上下文<500K 或 AA<30（ctx<200K 不进任何池）。
+# auto 上下文窗口 500K；auto-low 200K；两者都强制最高思考档位。
 [[entry.config.providers.auto-router.models]]
 id = "auto"
-name = "Auto"
-contextWindow = 1000000
-maxTokens = 384000
+name = "Auto（AA≥30 且上下文≥500K）"
+contextWindow = 500000
+maxTokens = 65536
 input = [ "text", "image" ]
 
 [entry.config.providers.auto-router.models.reasoningEfforts]
@@ -413,13 +416,12 @@ low = "low"
 high = "high"
 max = "max"
 
-# 2026-12-17 思考档位分流：子 agent 默认走 auto-low（路由侧强制 reasoning_effort=low），
-# 主会话仍用 auto（max），减少并发槽被低优先级子任务长时间占用。
+# auto-low 是能力更低的模型池（ctx<500K 或 AA<30），不是低思考池：路由侧同样强制 reasoning_effort=max。
 [[entry.config.providers.auto-router.models]]
 id = "auto-low"
-name = "Auto-Low（低思考档）"
-contextWindow = 1000000
-maxTokens = 384000
+name = "Auto-Low（上下文<500K 或 AA<30）"
+contextWindow = 200000
+maxTokens = 65536
 input = [ "text", "image" ]
 
 [entry.config.providers.auto-router.models.reasoningEfforts]
@@ -720,9 +722,9 @@ name = "@deepseek-ai/dsh-compaction-basic"
 
 [entry.insert.config.plugins.config.config]
 auto = true
-# 2026-12-14：用户要求「250K 到了就压缩」。阈值 = floor(contextWindow × thresholdRatio)，
-# 本机 llm-pi-ai 的 contextWindow 是 1000000 → 0.25 = 250000（原 0.4 是 400000）。
-thresholdRatio = 0.25
+# 2026-12-18：用户要求「占用到 80% 就自动压缩」。阈值 = contextWindow × thresholdRatio：
+# auto（500K）→ 400K 触发；auto-low（200K）→ 160K 触发。
+thresholdRatio = 0.8
 retainRatio = 0.05
 
 [[entry.insert.config.plugins.config]]
@@ -897,7 +899,7 @@ name = "@deepseek-ai/dsh-compaction-basic"
 
 [entry.insert.config.plugins.config.config]
 auto = true
-thresholdRatio = 0.4
+thresholdRatio = 0.8
 retainRatio = 0.05
 
 [[entry.insert.config.plugins]]
@@ -942,7 +944,7 @@ name = "@deepseek-ai/dsh-compaction-basic"
 
 [entry.insert.config.plugins.config.config]
 auto = true
-thresholdRatio = 0.4
+thresholdRatio = 0.8
 retainRatio = 0.05
 
 [[entry.insert.config.plugins]]
@@ -1080,7 +1082,7 @@ name = "@deepseek-ai/dsh-compaction-basic"
 
 [entry.insert.config.plugins.config.config]
 auto = true
-thresholdRatio = 0.4
+thresholdRatio = 0.8
 retainRatio = 0.05
 
 [[entry.insert.config.plugins.config]]

@@ -13,7 +13,7 @@
  */
 import { createServer } from 'node:http'
 import { execFile, spawn } from 'node:child_process'
-import { readFileSync, existsSync, writeFileSync, chmodSync } from 'node:fs'
+import { readFileSync, existsSync, writeFileSync, chmodSync, renameSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,6 +24,22 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const CONFIG_PATH = process.env.AUTO_ROUTER_CONFIG || join(HERE, 'auto-router.json')
 
 const config = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'))
+// 外部生成的 API 池（免费供应商目录）：与基础配置合并。pools 按 id 追加；models 同 id 覆盖字段。
+const EXTRA_CONFIG_PATH = process.env.AUTO_ROUTER_EXTRA || join(HERE, 'auto-router.pools.json')
+if (existsSync(EXTRA_CONFIG_PATH)) {
+  try {
+    const extra = JSON.parse(readFileSync(EXTRA_CONFIG_PATH, 'utf8'))
+    config.pools = { ...(config.pools ?? {}), ...(extra.pools ?? {}) }
+    config.models = [...(config.models ?? [])]
+    for (const em of extra.models ?? []) {
+      const i = config.models.findIndex(m => m.id === em.id)
+      if (i >= 0) config.models[i] = { ...config.models[i], ...em }
+      else config.models.push(em)
+    }
+  } catch (err) {
+    log('extra config ignored: ' + (err?.message ?? err))
+  }
+}
 
 // token 用量台账：按小时累计上游 usage（输入+输出 tokens），/status 的 usageSummary 输出
 // 本小时/本日/本月/上月/预计与近 30 天每日用量（小时桶保留 120 天）。
@@ -63,6 +79,11 @@ const LOGIN_CHECK_ENABLED = config.loginCheck !== false
 const LOGIN_FAILURE_COOLDOWN_MS = Math.max(LOGIN_RETRY_MS, LOGIN_CHECK_MS)
 /** 池满或成员短暂冷却时排队等槽的上限：等到它就慢一点成功，而不是把 429 甩给调用方。 */
 const WAIT_MS = Math.min(Math.max(config.waitMs ?? 25_000, 0), 600_000)
+/** 单次上游尝试（含等待响应头与读错误体）的总时限：上游挂死时把并发槽收回来，
+ *  否则几个僵死请求就能把后台模型的有限并发槽占满（表现为一直 429 model-busy）。0 = 关闭。 */
+const REQUEST_TIMEOUT_MS = Math.max(0, config.requestTimeoutMs ?? 600_000)
+/** 超过这个耗时的请求在完成时补一条 slow 日志，方便看是哪个上游把槽占久。 */
+const SLOW_LOG_MS = Math.max(0, config.slowLogMs ?? 60_000)
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
 const QUOTA_COOL_2_MS = 3 * 86_400_000  // 恢复后仍耗尽升级冷却 3d
 // SenseNova 的分钟级 TPM 桶打满（429 tpm exhausted / EndpointTPMExceeded）不是额度用光：
@@ -115,6 +136,15 @@ function loadCredentials(path) {
 }
 
 const credentials = loadCredentials(config.credentials || join(HOME, '.dsh/.credentials.yaml'))
+// API 池自动接入的密钥单独存（0600），不改 DSH 自己的 .credentials.yaml。
+const EXTRA_CREDENTIALS_PATH = process.env.AUTO_ROUTER_EXTRA_CREDENTIALS || join(HERE, '..', 'api-pool', 'credentials.json')
+if (existsSync(EXTRA_CREDENTIALS_PATH)) {
+  try {
+    const x = JSON.parse(readFileSync(EXTRA_CREDENTIALS_PATH, 'utf8'))
+    for (const [k, v] of Object.entries(x.refs ?? {})) if (typeof v === 'string') credentials[k] = v
+  } catch (err) { log('extra credentials ignored: ' + (err?.message ?? err)) }
+}
+const hasAuth = m => m.noAuth === true || Boolean(m.key)
 
 /** 运行时状态与配置分开：inflight/冷却只活在内存里。 */
 const pools = Object.entries(config.pools).map(([id, pool]) => {
@@ -132,6 +162,11 @@ const pools = Object.entries(config.pools).map(([id, pool]) => {
     netFails: null,
     /** 连续流量/额度耗尽档位（0=正常，1=已冷 3h，2+=已冷 3d）。shortcut: 仅存内存，重启后从 1 档 3h 重算。 */
     quotaStrikes: 0,
+    /** 连续非额度失败档位：指数退避（5m→10m→20m→40m→1h），成功一次清零。 */
+    failStrikes: 0,
+    /** 累计错误次数与最后一次错误时间，/status 可看，便于判断哪把 key 在持续报错。 */
+    errorTotal: 0,
+    lastErrorAt: 0,
     /** 本 key 累计花费（上游 usage.opencode.list_cost 求和）与最近一次读数。 */
     spent: 0,
     billing: null,
@@ -184,22 +219,57 @@ function sessionKey(body) {
   return Math.abs(h)
 }
 
-/** 会话 → 成员的粘性表。shortcut: 只在内存、按插入序淘汰最旧的，重启后每个会话重新分配一次（丢一次 prompt cache）。 */
+/** 会话 → 成员的粘性表：优先命中同一 key 吃上游 prompt cache；落盘避免路由重启后满盘重洗。 */
 const pins = new Map()
 const PIN_MAX = 5000
+const PINS_PATH = process.env.AUTO_ROUTER_PINS || config.pinsPath || join(HOME, '.dsh', 'api-pool', 'pins.json')
+const PINS_SAVE_DEBOUNCE_MS = Math.max(0, config.pinsSaveDebounceMs ?? 3000)
+let pinsSaveTimer = null
+function loadPins() {
+  try {
+    if (!existsSync(PINS_PATH)) return
+    const raw = JSON.parse(readFileSync(PINS_PATH, 'utf8'))
+    let n = 0
+    for (const [sid, v] of Object.entries(raw?.pins ?? {})) {
+      const poolId = Array.isArray(v) ? v[0] : v?.poolId
+      const memberId = Array.isArray(v) ? v[1] : v?.memberId
+      const pool = poolsById.get(poolId)
+      const m = pool?.members.find(x => x.id === memberId)
+      if (pool && m) { pins.set(Number(sid), m); n++ }
+    }
+    log('pins loaded: ' + n)
+  } catch (err) { log('pins load ignored: ' + (err?.message ?? err)) }
+}
+function savePinsNow() {
+  try {
+    const out = { version: 1, updatedAt: new Date().toISOString(), pins: {} }
+    for (const [sid, m] of pins) out.pins[sid] = [m.poolId, m.id]
+    writeFileSync(PINS_PATH + '.tmp', JSON.stringify(out), { mode: 0o600 })
+    chmodSync(PINS_PATH + '.tmp', 0o600)
+    renameSync(PINS_PATH + '.tmp', PINS_PATH)
+  } catch (err) { log('pins save failed: ' + (err?.message ?? err)) }
+}
+function schedulePinsSave() {
+  if (pinsSaveTimer) return
+  pinsSaveTimer = setTimeout(() => { pinsSaveTimer = null; savePinsNow() }, PINS_SAVE_DEBOUNCE_MS)
+  pinsSaveTimer.unref?.()
+}
+loadPins()
+process.once('exit', () => { if (pinsSaveTimer) { clearTimeout(pinsSaveTimer); pinsSaveTimer = null; savePinsNow() } })
 const cap = m => m.maxConcurrent ?? 5
 
 /** 并发闸门只数真实在飞请求；会话粘性由 pins 软偏好承担，不再 1h 硬锁物理槽位。 */
-const usable = (pool, m, now) => Boolean(m.key) && m.cooldownUntil <= now
+const usable = (pool, m, now) => hasAuth(m) && m.cooldownUntil <= now
   && m.inflight < cap(m) && pool.inflight < pool.maxConcurrent
 
 /** 仅在请求拿到 2xx 后才落盘粘性，避免新会话先钉死到故障 key；原钉只是暂满借用时保留原钉。 */
 function pinSession(def, sid, member, now = Date.now()) {
   if (!def.sticky || sid == null) return
   const cur = pins.get(sid)
-  if (cur && cur !== member && cur.key && cur.cooldownUntil <= now && def.pools.includes(cur.poolId)) return
+  if (cur && cur !== member && hasAuth(cur) && cur.cooldownUntil <= now && def.pools.includes(cur.poolId)) return
   pins.delete(sid); pins.set(sid, member)
   if (pins.size > PIN_MAX) pins.delete(pins.keys().next().value)
+  schedulePinsSave()
 }
 
 /**
@@ -235,7 +305,7 @@ function pickAny(modelId, sid, exclude) {
     if (def.priority && best) break
   }
   if (!best) {
-    const hasUntried = candidates.some(p => p.members.some(m => m.key && m.cooldownUntil <= now + 3000 && (!exclude || !exclude.has(m))))
+    const hasUntried = candidates.some(p => p.members.some(m => hasAuth(m) && m.cooldownUntil <= now + 3000 && (!exclude || !exclude.has(m))))
     return { reason: hasUntried ? 'all-busy' : 'exhausted' }
   }
   return { member: best.member, pool: best.pool, def }
@@ -246,7 +316,7 @@ function earliestFreeIn(def, exclude) {
   const now = Date.now()
   let min = Infinity
   for (const pool of poolFor(def)) for (const m of pool.members) {
-    if (!m.key || (exclude && exclude.has(m))) continue
+    if (!hasAuth(m) || (exclude && exclude.has(m))) continue
     if (usable(pool, m, now)) return 0
     if (m.cooldownUntil > now) min = Math.min(min, m.cooldownUntil - now)
   }
@@ -295,7 +365,12 @@ function applyFailureCooldown(member, res, status, text = '', now = Date.now()) 
     member.cooldownUntil = now + cd
     return cd
   }
-  const cd = cooldownFor(res, status)
+  // 非额度失败也做指数退避：同一成员反复 5xx/401/422 时越冷越久，避免每 5 分钟反复撞墙
+  member.failStrikes = (member.failStrikes ?? 0) + 1
+  member.errorTotal = (member.errorTotal ?? 0) + 1
+  member.lastErrorAt = now
+  const base = cooldownFor(res, status)
+  const cd = Math.min(Math.max(base, base * 2 ** Math.min(4, member.failStrikes - 1)), 3_600_000)
   member.cooldownUntil = now + cd
   return cd
 }
@@ -309,6 +384,9 @@ function shouldSwitch(status, text) {
   // key 的 403 原样透传给调用方（2026-12-12 实测 ocgo-3 被拦后并发请求全 403）。
   if (status === 403 && /quota|limit|exhaust|cloudflare|access denied|<!doctype html/i.test(text)) return true
   if (status === 401) return true
+  // 上游内容安全/审核拒绝（NVIDIA 实测 422 input rejected by content safety screening）：
+  // 换一个模型/账号往往能过，别把 422 原样甩给调用方。
+  if (status === 422 && /content safety|content filter|moderation|safety|policy/i.test(text)) return true
   // 524（Cloudflare 源站超时）与其它 5xx 是上游过载，换号比原样透传给调用方更有用
   if (status === 524 || status >= 500) return true
   return false
@@ -328,6 +406,8 @@ function noteNetError(member, err) {
   const code = String(base + (cause?.message && cause.message !== base ? ' ' + cause.message : '')).slice(0, 300)
   member.lastError = code
   const now = Date.now()
+  member.errorTotal = (member.errorTotal ?? 0) + 1
+  member.lastErrorAt = now
   if (!member.netFails || now - member.netFails.since > NET_WINDOW_MS) member.netFails = { count: 0, since: now }
   member.netFails.count++
   if (member.netFails.count < NET_FAIL_LIMIT) return { cooled: false, code }
@@ -359,11 +439,20 @@ async function attempt(member, body, signal, inbound, modelDef) {
     delete headers[drop]
   }
   headers['content-type'] = 'application/json'
-  headers.authorization = 'Bearer ' + member.key
+  if (hasAuth(member)) headers.authorization = 'Bearer ' + (member.key || 'anonymous')
   Object.assign(headers, member.headers ?? {})
-  const payload = modelDef?.forceReasoningEffort
-    ? { ...body, reasoning_effort: modelDef.forceReasoningEffort, model: member.model }
-    : { ...body, model: member.model }
+  // 默认最高思考档位：路由模型可以强制；成员可用 reasoningEffort 单独覆盖（只在验证过的上游才写）。
+  const effort = member.reasoningEffort ?? modelDef?.forceReasoningEffort
+  const payload = { ...body, model: member.model }
+  // 上游的思考参数名不统一（reasoning_effort / reasoning 等）：API 池导出的 reasoningParam 优先。
+  if (effort) payload[member.reasoningParam || 'reasoning_effort'] = effort
+  // 输出上限收紧（与 DSH 模型配置一致），上下文上限由 DSH 侧 contextWindow 控制。
+  const outCap = member.maxTokens ?? modelDef?.maxTokens
+  if (outCap) {
+    if (Number(payload.max_tokens) > outCap) payload.max_tokens = outCap
+    if (Number(payload.max_completion_tokens) > outCap) payload.max_completion_tokens = outCap
+  }
+  if (member.extraBody && typeof member.extraBody === 'object') Object.assign(payload, member.extraBody)
   const res = await fetch(url, {
     method: 'POST',
     headers,
@@ -393,6 +482,7 @@ async function forward(body, signal, inbound) {
   const tried = new Set()
   const maxTries = Math.max(1, poolFor(def).reduce((n, p) => n + p.members.length, 0)) + NET_RETRIES
   let netFailures = 0
+  let timeouts = 0
   for (let i = 0; i < maxTries; i++) {
     let hit = pickAny(modelId, prefer, tried)
     while (!hit.member && hit.reason !== 'unknown-model' && Date.now() < deadline && !signal?.aborted) {
@@ -402,11 +492,17 @@ async function forward(body, signal, inbound) {
       await new Promise(resolve => setTimeout(resolve, Math.min(250, Math.max(50, soon))))
       hit = pickAny(modelId, prefer, tried)
     }
-    if (!hit.member) return { error: tried.size ? 'exhausted' : (netFailures ? 'network' : hit.reason), tried: tried.size, netFailures }
+    if (!hit.member) return {
+      error: timeouts && !netFailures ? 'timeout' : (tried.size ? 'exhausted' : (netFailures ? 'network' : hit.reason)),
+      tried: tried.size,
+      netFailures,
+      timeouts,
+    }
     const { member, pool } = hit
     member.inflight++
     pool.inflight++
     def.inflight++
+    const startedAt = Date.now()
     let released = false
     const release = () => {
       if (released) return
@@ -414,14 +510,32 @@ async function forward(body, signal, inbound) {
       member.inflight--
       pool.inflight--
       def.inflight--
+      const age = Date.now() - startedAt
+      if (age >= SLOW_LOG_MS) log('slow ' + member.id + ' ' + fmtDuration(age) + ' model=' + modelId + ' msgs=' + (body?.messages?.length ?? 0))
     }
     member.served++
+    // 单次尝试超时：客户端断开（外层 signal）保持 AbortError 语义；超时则按换号处理，把槽让出来。
+    const attemptCtl = new AbortController()
+    let timedOut = false
+    const onOuterAbort = () => attemptCtl.abort(signal?.reason)
+    if (signal) {
+      if (signal.aborted) attemptCtl.abort(signal.reason)
+      else signal.addEventListener('abort', onOuterAbort, { once: true })
+    }
+    const attemptTimer = REQUEST_TIMEOUT_MS
+      ? setTimeout(() => { timedOut = true; attemptCtl.abort(new Error('upstream timeout')) }, REQUEST_TIMEOUT_MS)
+      : null
+    const cleanupAttempt = () => {
+      if (attemptTimer) clearTimeout(attemptTimer)
+      signal?.removeEventListener?.('abort', onOuterAbort)
+    }
     try {
-      let res = await attempt(member, body, signal, inbound, def)
+      let res = await attempt(member, body, attemptCtl.signal, inbound, def)
       if (res.status >= 200 && res.status < 300) {
         member.lastOkAt = Date.now()
         member.lastError = null
         member.quotaStrikes = 0
+        member.failStrikes = 0
         member.netFails = null
         pinSession(def, prefer, member)
         return { res, member, pool, release }
@@ -435,8 +549,8 @@ async function forward(body, signal, inbound) {
         while (retries < TPM_MAX_RETRIES) {
           retries++
           log('tpm-retry ' + member.id + ' wait ' + fmtDuration(TPM_RETRY_DELAY_MS) + ' (' + retries + '/' + TPM_MAX_RETRIES + ')')
-          await sleepAbortable(TPM_RETRY_DELAY_MS, signal)
-          res = await attempt(member, body, signal, inbound, def)
+          await sleepAbortable(TPM_RETRY_DELAY_MS, attemptCtl.signal)
+          res = await attempt(member, body, attemptCtl.signal, inbound, def)
           if (res.status >= 200 && res.status < 300) break
           text = await res.text()
           if (!isTpmExhausted(res.status, text)) break
@@ -446,6 +560,7 @@ async function forward(body, signal, inbound) {
           member.lastOkAt = Date.now()
           member.lastError = null
           member.quotaStrikes = 0
+          member.failStrikes = 0
           member.netFails = null
           pinSession(def, prefer, member)
           return { res, member, pool, release }
@@ -466,14 +581,30 @@ async function forward(body, signal, inbound) {
       log('switch ' + member.id + ' -> ' + res.status + ' cool ' + fmtDuration(cd) + (isQuotaExhausted(res.status, text) ? ' (quota#' + member.quotaStrikes + ')' : ''))
     } catch (err) {
       release()
-      if (err?.name === 'AbortError' || signal?.aborted) throw err
+      if (signal?.aborted) throw err
+      if (timedOut) {
+        member.lastError = 'timeout ' + fmtDuration(REQUEST_TIMEOUT_MS)
+        member.cooldownUntil = Math.max(member.cooldownUntil, Date.now() + NET_COOL_MS)
+        tried.add(member)
+        timeouts++
+        log('switch ' + member.id + ' -> timeout cool ' + fmtDuration(NET_COOL_MS) + ' (' + fmtDuration(REQUEST_TIMEOUT_MS) + ')')
+        continue
+      }
+      if (err?.name === 'AbortError') throw err
       netFailures++
       const { cooled, code } = noteNetError(member, err)
       log('switch ' + member.id + ' -> net-error ' + (cooled ? 'cool ' + fmtDuration(NET_COOL_MS) : 'retry') + ' (' + netFailures + '/' + NET_RETRIES + '): ' + code)
-      if (i + 1 < maxTries) await sleepAbortable(Math.min(NET_BACKOFF_MS * netFailures, 2_000), signal)
+      if (i + 1 < maxTries) await sleepAbortable(Math.min(NET_BACKOFF_MS * netFailures, 2_000), attemptCtl.signal)
+    } finally {
+      cleanupAttempt()
     }
   }
-  return { error: netFailures && !tried.size ? 'network' : 'exhausted', tried: tried.size, netFailures }
+  return {
+    error: timeouts && !netFailures ? 'timeout' : (netFailures && !tried.size ? 'network' : 'exhausted'),
+    tried: tried.size,
+    netFailures,
+    timeouts,
+  }
 }
 
 function jsonResponse(status, text) {
@@ -516,7 +647,13 @@ function snapshot() {
         usageOnly: Boolean(m.usageOnly),
         cooldownMs: Math.max(0, m.cooldownUntil - now),
         quotaStrikes: m.quotaStrikes,
-        keyLoaded: Boolean(m.key),
+        failStrikes: m.failStrikes ?? 0,
+        errorTotal: m.errorTotal ?? 0,
+        lastErrorAt: m.lastErrorAt ? new Date(m.lastErrorAt).toISOString() : null,
+        keyLoaded: hasAuth(m),
+        noAuth: m.noAuth === true,
+        aaScore: m.aaScore ?? null,
+        contextWindow: m.contextWindow ?? null,
         lastOkAt: m.lastOkAt ? new Date(m.lastOkAt).toISOString() : null,
         lastProbeAt: m.lastProbeAt ? new Date(m.lastProbeAt).toISOString() : null,
         lastError: m.lastError,
@@ -540,6 +677,9 @@ function snapshot() {
       pools: m.pools,
       inflight: m.inflight,
       maxConcurrent: m.maxConcurrent === Infinity ? null : m.maxConcurrent,
+      contextWindow: m.contextWindow ?? null,
+      maxTokens: m.maxTokens ?? null,
+      forceReasoningEffort: m.forceReasoningEffort ?? null,
     })),
   }
 }
@@ -550,7 +690,7 @@ async function probeAll() {
   const jobs = []
   const now = Date.now()
   for (const m of allMembers) {
-    if (!m.key) continue
+    if (!hasAuth(m)) continue
     // 仍在耗尽冷却期（3h / 3d）的 key 不提前探活，免得提前升档或反复撞墙
     if (shouldSkipProbe(m, now)) continue
     jobs.push((async () => {
@@ -558,12 +698,13 @@ async function probeAll() {
       const timer = setTimeout(() => ctl.abort(), 30_000)
       try {
         // opencode 不带 session 头直接回 400 MissingSessionID
-        const res = await attempt(m, { messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }, ctl.signal, { 'x-opencode-session': 'ses_ar_probe_' + m.id })
+        const res = await attempt(m, { messages: [{ role: 'user', content: 'ping' }], max_tokens: 8, stream: false }, ctl.signal, { 'x-opencode-session': 'ses_ar_probe_' + m.id })
         m.lastProbeAt = Date.now()
         if (res.status >= 200 && res.status < 300) {
           m.cooldownUntil = 0
           m.lastError = null
           m.quotaStrikes = 0
+          m.failStrikes = 0
           // 非流式响应把计费读数放在 usage.opencode 里（billing_source / list_cost / allowance）
           const data = await res.json().catch(() => null)
           const bill = data?.usage?.opencode
@@ -1476,6 +1617,10 @@ const server = createServer(async (req, res) => {
         if (out.error === 'network') {
           log('502 upstream-network model=' + body?.model + ' tried=' + out.tried + ' netFailures=' + out.netFailures)
           return sendError(res, 502, '上游连接失败（网络错误，已自动重试），请稍后重试')
+        }
+        if (out.error === 'timeout') {
+          log('504 upstream-timeout model=' + body?.model + ' tried=' + out.tried + ' timeouts=' + (out.timeouts ?? 0))
+          return sendError(res, 504, '上游响应超时（已自动换号重试），请稍后重试')
         }
         log('429 ' + out.error + ' model=' + body?.model + ' tried=' + (out.tried ?? 0) + ' netFailures=' + (out.netFailures ?? 0) + ' ' + pools.map(p => p.id + ' ' + p.inflight + '/' + p.maxConcurrent).join(' '))
         return sendError(res, 429, '现在 API Key 吃紧：池内并发或额度已满，稍后重试')

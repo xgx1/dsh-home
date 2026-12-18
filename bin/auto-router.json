@@ -17,7 +17,9 @@
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY",
           "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 20
+          "maxConcurrent": 20,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
         },
         {
           "id": "ocgo-2",
@@ -25,7 +27,9 @@
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY_2",
           "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 20
+          "maxConcurrent": 20,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
         },
         {
           "id": "ocgo-3",
@@ -33,7 +37,9 @@
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY_3",
           "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 20
+          "maxConcurrent": 20,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
         }
       ]
     },
@@ -53,7 +59,9 @@
             "kind": "opendesign-google",
             "emailRef": "OPEN_DESIGN_ACCOUNT_1_EMAIL",
             "cookieSourcePort": 9222
-          }
+          },
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
         },
         {
           "id": "odgo-2",
@@ -67,7 +75,9 @@
             "kind": "opendesign-google",
             "emailRef": "OPEN_DESIGN_ACCOUNT_2_EMAIL",
             "cookieSourcePort": 9222
-          }
+          },
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
         }
       ]
     },
@@ -90,7 +100,9 @@
               "db": "/home/sx/.local/share/dsh-secrets.kdbx",
               "entryRef": "SENSENOVA_LOGIN_KEEPASS_ENTRY"
             }
-          }
+          },
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1048576
         }
       ]
     },
@@ -110,38 +122,42 @@
   "models": [
     {
       "id": "auto",
-      "name": "Auto（池内自动选号）",
+      "name": "Auto（AA≥30 且上下文≥500K）",
       "pools": [
         "ocgo",
         "odgo",
-        "sns"
+        "sns",
+        "free-high"
       ],
-      "contextWindow": 1000000,
-      "maxTokens": 384000
+      "contextWindow": 500000,
+      "maxTokens": 65536,
+      "forceReasoningEffort": "max"
     },
     {
       "id": "auto-low",
-      "name": "Auto-Low（自动选号·低思考档）",
+      "name": "Auto-Low（上下文<500K 或 AA<30）",
       "pools": [
-        "ocgo",
-        "odgo",
-        "sns"
+        "free-low"
       ],
-      "contextWindow": 1000000,
-      "maxTokens": 384000,
-      "forceReasoningEffort": "low"
+      "contextWindow": 200000,
+      "maxTokens": 65536,
+      "forceReasoningEffort": "max"
     },
     {
       "id": "auto-bg",
-      "name": "Auto-BG（后台低并发：优先 odgo，回落 ocgo）",
+      "name": "Auto-BG（后台，200K，最高思考）",
       "pools": [
-        "odgo",
+        "free-low",
+        "free-high",
         "ocgo",
+        "odgo",
         "sns"
       ],
-      "priority": true,
-      "sticky": false,
-      "maxConcurrent": 3
+      "sticky": true,
+      "maxConcurrent": 8,
+      "contextWindow": 200000,
+      "maxTokens": 65536,
+      "forceReasoningEffort": "max"
     }
   ],
   "usagePollMs": 600000,
