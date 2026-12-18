@@ -1,0 +1,12 @@
+[Unit]
+Description=api-pool-watchdog: hourly health check of auto-router key pools (10003/10004)
+Documentation=file:///home/sx/.dsh/AGENTS.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/sx/.dsh/bin/api-pool-watchdog.py check
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=420
+StandardOutput=journal
+StandardError=journal

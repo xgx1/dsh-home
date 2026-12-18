@@ -102,6 +102,7 @@ cp ~/.dsh/keys.example.yaml ~/.dsh/.credentials.yaml && chmod 600 ~/.dsh/.creden
 |---|---|
 | `dsh-web.service` | DSH 生产实例（10001），同时**拉起全部 MCP 子进程**；本机服务总入口 http://127.0.0.1:10000/ |
 | `dsh-auto-router.service` | 本地模型路由（10003），池成员额度每 10 分钟轮询一次，并每小时巡检登录态；失败时调用 `bin/dsh-login.mjs` 自动重登 |
+| `api-pool-watchdog.timer` → `.service` | 每小时巡检 10003 / 10004 两个 router 的 key 池、journal 错误与 /v1 E2E；能自动修的就修（拉起挂掉的 router / 代理端口），修不了发桌面通知 |
 | `dsh-login-sensenova.service` | 无头 Helium（CDP 9224），保存 SenseNova 登录态 |
 | `dsh-login-opendesign1.service` / `dsh-login-opendesign2.service` | 无头 Helium（CDP 9225 / 9226），分别保存两个 OpenDesign 账号的 Google 登录态 |
 
@@ -123,6 +124,20 @@ auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录
 - 本机接口：`GET /api/accounts` 返回账号状态与下次巡检时间；`POST /api/login/check`（JSON）触发巡检；`POST /api/accounts/<id>/relogin`（JSON）强制单账号重登。三个接口都只监听 `127.0.0.1:10003`，不新增 token 或公网入口。
 - 自动重登失败会调用 `pstool-desktop --notice` 弹一次桌面通知；同一故障周期只通知一次，账号恢复在线后再次失败才重新通知。
 - `pstool-desktop` 左侧「系统与监控 → 账号自登录」（Ctrl+0）每 2 秒刷新 `GET /api/accounts`；切走页面暂停、切回立即刷新；服务不可达时显示错误条并禁用检查/重登按钮，恢复后自动恢复。
+
+### API key 池每小时巡检（2026-12-19 新增）
+
+- `bin/api-pool-watchdog.py`（systemd `api-pool-watchdog.timer`，每小时 + 开机 5 分钟）：
+  `check` 巡检 10003（dsh）/ 10004（lizi）两个 auto-router —— unit 状态与 `/status`、每模型与每池可用
+  key 数（冷却/无凭据/余额不足/登录失败）、上次巡检以来的 journal（未捕获异常、ECONNREFUSED、全忙/耗尽）、
+  有容量时一次 16-token `/v1` E2E。
+- 能自动修：router 挂了先在预算内 `systemctl --user restart`（失败会记录并在下次不再空转）；Clash 代理端口
+  拒绝连接（7890/7898）按已记录的方式拉起；修不了或属于账号层的（402 余额不足、403 登录失效、429 全忙）
+  记 finding 并发 `notify-send`，同一问题 critical 6h / high 12h 冷却，恢复时发一次「已恢复」。
+- 状态与记录（不入库，`.gitignore` 的 `api-pool/`）：`~/.dsh/api-pool/watchdog/{state.json,history.jsonl,findings.jsonl,latest.md}`；
+  `latest.md` 是最近一轮快照，`history.jsonl` 每轮一行（含修过的动作与 E2E 结果）。
+- 手动：`python3 ~/.dsh/bin/api-pool-watchdog.py check`（可加 `--no-notify --no-restart --no-e2e` 只读出快照）；
+  `status` 看最近一轮；`report -m 1440` 看天级统计。存证据/回归测试脚本在 `bin/api-pool-test.py`（`--header` 可加自定义头）。
 
 ## MCP 前置依赖（配置同步 ≠ 那台设备能用）
 

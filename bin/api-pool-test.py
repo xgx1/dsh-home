@@ -28,9 +28,10 @@ def load_key(ref):
     except Exception: pass
     return None
 
-def req_chat(base, key, payload, stream=False, timeout=120, retries=2):
+def req_chat(base, key, payload, stream=False, timeout=120, retries=2, extra_headers=None):
     headers={"Content-Type":"application/json","User-Agent":"DSH-API-Pool/1.0"}
     if key: headers["Authorization"]="Bearer "+key
+    if extra_headers: headers.update(extra_headers)
     body=json.dumps(payload).encode()
     t0=time.time()
     for attempt in range(retries+1):
@@ -64,7 +65,7 @@ def must_json(content):
         try: return json.loads(m.group(0).replace("'",'"'))
         except Exception: return None
 
-def run_one(provider, model, base, key, effort, timeout, record=True):
+def run_one(provider, model, base, key, effort, timeout, record=True, extra_headers=None):
     out={"provider":provider,"model":model,"base":base,"effort":effort,"tests":{},"ok":False,"at":datetime.now(timezone.utc).isoformat()}
     if not base or not model:
         out["error"]="missing base/model"; return out
@@ -76,7 +77,7 @@ def run_one(provider, model, base, key, effort, timeout, record=True):
     # 1. non-stream basic exact-answer（必须用请求的思考档位通过，不降档）
     ev=effort or None
     try:
-        r,dt=req_chat(base,key,payload([{"role":"user","content":"What is 17*23? Reply with just the number."}],2048,False,ev),timeout=timeout)
+        r,dt=req_chat(base,key,payload([{"role":"user","content":"What is 17*23? Reply with just the number."}],2048,False,ev),timeout=timeout,extra_headers=extra_headers)
         d,c,rc=parse_nonstream(r.read().decode(errors="replace"))
         ok=("391" in c)
         out["tests"]["basic"]={"ok":ok,"http":r.status,"dt":round(dt,2),"content":c[:200],"reasoning_len":len(rc),"usage":d.get("usage"),"effort_sent":ev}
@@ -86,7 +87,7 @@ def run_one(provider, model, base, key, effort, timeout, record=True):
     # 2. JSON/normal processing
     try:
         ev=out.get("effort_accepted") or effort
-        r,dt=req_chat(base,key,payload([{"role":"user","content":"Return only a JSON object with keys sum (17*23) and ok (boolean true). No prose."}],2048,False,ev),timeout=timeout)
+        r,dt=req_chat(base,key,payload([{"role":"user","content":"Return only a JSON object with keys sum (17*23) and ok (boolean true). No prose."}],2048,False,ev),timeout=timeout,extra_headers=extra_headers)
         d,c,rc=parse_nonstream(r.read().decode(errors="replace"))
         j=must_json(c)
         s_val=str(j.get("sum")) if isinstance(j,dict) else ""
@@ -97,7 +98,7 @@ def run_one(provider, model, base, key, effort, timeout, record=True):
     # 3. streaming
     try:
         ev=out.get("effort_accepted") or effort
-        r,dt=req_chat(base,key,payload([{"role":"user","content":"Reply with exactly OK."}],2048,True,ev),timeout=timeout)
+        r,dt=req_chat(base,key,payload([{"role":"user","content":"Reply with exactly OK."}],2048,True,ev),timeout=timeout,extra_headers=extra_headers)
         got_content=""; chunks=0; saw_done=False; saw_reason=False
         for rawline in r:
             line=rawline.decode(errors="replace").strip()
@@ -146,6 +147,7 @@ def main():
     ap.add_argument("--provider",required=True); ap.add_argument("--model",required=True); ap.add_argument("--base",required=True)
     ap.add_argument("--key-ref"); ap.add_argument("--effort",default="max"); ap.add_argument("--timeout",type=int,default=240)
     ap.add_argument("--no-record",action="store_true")
+    ap.add_argument("--header",action="append",default=[],help="extra HTTP header as 'Name: value'; repeatable")
     a=ap.parse_args()
     # provider 必须先在 api-pool-cli.py add-provider 登记，否则记录会静默落空/无法导出
     try:
@@ -157,7 +159,16 @@ def main():
         print(json.dumps({"ok":False,"error":"db error: "+str(e)},ensure_ascii=False)); sys.exit(2)
     key=load_key(a.key_ref) if a.key_ref else None
     if a.key_ref and not key: print(json.dumps({"ok":False,"error":"missing key ref "+a.key_ref})); sys.exit(2)
-    out=run_one(a.provider,a.model,a.base,key,a.effort,a.timeout,record=not a.no_record)
+    extra_headers={}
+    for raw in a.header:
+        if ":" not in raw:
+            print(json.dumps({"ok":False,"error":"bad --header: "+raw})); sys.exit(2)
+        name,value=raw.split(":",1)
+        name=name.strip(); value=value.strip()
+        if not name or not value:
+            print(json.dumps({"ok":False,"error":"bad --header: "+raw})); sys.exit(2)
+        extra_headers[name]=value
+    out=run_one(a.provider,a.model,a.base,key,a.effort,a.timeout,record=not a.no_record,extra_headers=extra_headers)
     print(json.dumps(out,ensure_ascii=False))
     sys.exit(0 if out["ok"] else 1)
 if __name__=="__main__": main()
