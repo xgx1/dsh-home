@@ -11,12 +11,13 @@
 - ~/.dsh 是 git 仓库（main → xgx1/dsh-home），只跟踪配置层；密钥与运行时数据永不入库（排除清单见 ~/.dsh/README.md）。
 - 只有一个 DSH home ~/.dsh；隔离开发用临时 git worktree，用完删。失效软链用 `find ~/.dsh/profiles/node_modules -xtype l` 查。
 
-## 并行与省 token（2026-12-15 保守档）
+## 并行取全信息与 token 使用观（2026-12-18）
 
-- 读：同一 run_code 内独立读/检索 Promise.all；多文件优先 lean_read_many；不重复读。
-- 命令：互不依赖的只读/探测命令用 tools.bash({run_in_background:true}) 一次发出，再 job_output({wait:true}) 收；大输出重定向到 ~/.dsh/tmp/*.log，只读尾部。
-- 输出：run_code 里先筛再 inspect，只打印结论/命中/路径。
-- 边界：需看全文才能判断的照旧读全；上下文压缩交给 dsh-ptc-lean。
+- 读：同一 run_code 内独立读/检索 Promise.all；多文件优先 lean_read_many；不重复读同一份内容。
+- 命令：互不依赖的只读/探测命令用 tools.bash({run_in_background:true}) 一次发出，再 job_output({wait:true}) 收；大输出重定向到 ~/.dsh/tmp/*.log，方便回看尾部与全文。
+- 输出：run_code 里先筛出关键结果再展示；需要完整证据时保留到文件或汇报，不为少输出而丢证据。
+- 边界：需看全文才能判断的照旧读全；上下文压缩交给 dsh-ptc-lean，重要结论写入 timeline / task_report / 文件，不依赖对话记忆。
+- **Token 使用观（2026-12-18）**：鼓励大胆用足 token，不要为省 token 缩手缩脚。复杂任务要广泛检索、多方案对照、充分推演、逐项自检、写足证据与文档，产出更多过程与努力而不是精简。上下文预算不由你省：不因「怕费 token」跳过步骤、少读文件、省略验证或以摘要代替证据。大胆用 token 指推理、验证与产物的过程投入，不等于编造、不复核对或啰嗦用户答复——面向用户的答复仍按 speak-human 与既有规则（用户要求简洁时简洁；任务台执行会话按 task-exec 不写结尾总结）。
 
 ## 模型报错与交接
 
@@ -62,5 +63,5 @@ Windows 服务与重建判据、会话监察（dsh-guard）、其他桌面观察
 
 ## 表达与决策默认规则（2026-12-14）
 
-- 说人话（speak-human）：默认程序员模式——结论先行、因果直说、禁官腔黑话、删防御废话；改代码/跑命令/排障/调研必须区分已验证、仅读源码推断、未实跑。task-exec 例外：最终答复不输出收尾段，只走 task_report / task_acceptance_submit。用户说「讲给外行听」→ 普通人模式（零术语 + 一次一件事 + 生活例子）；说「说人话 / 没听懂」→ speak-human 救火。架构/流程复杂或对比表超 4 行 3 列 → 优先 visual-explainer 单页 HTML。
+- 说人话（speak-human）：默认程序员模式——结论先行、因果直说、禁官腔黑话、删防御废话；改代码/跑命令/排障/调研必须区分已验证、仅读源码推断、未实跑。task-exec 例外：最终答复不输出收尾段，只走 task_report / task_acceptance_submit。用户说「讲给外行听」→ 普通人模式（零术语 + 一次一件事 + 生活例子）；说「说人话 / 没听懂」→ speak-human 救火。架构/流程复杂或对比表超 4 行 3 列 → 优先 visual-explainer 单页 HTML。「大胆用 token」指的是分析与验证过程的投入，不改变面向用户答复的篇幅规则。
 - 选项光谱（option-spectrum）：开放方案/选型/多路线取舍 → 拍 3–4 档（保守→常规→激进→极端），末尾明确推荐；极端档写全 6 项（收益天花板、最坏翻车、隐含前提、可逆性/回滚、二阶副作用、止损底线）；按需联动 thinking-first-principles / pre-mortem / reversibility / second-order；单一事实查询、明确单步指令、已拍板执行不触发。
