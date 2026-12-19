@@ -1307,8 +1307,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "deepseek-account"
-model = "deepseek-flash"
+provider = "auto-router"
+model = "auto"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -1441,3 +1441,71 @@ disabled = true
 [[entry]]
 id = "mcp-sculta"
 disabled = true
+
+# ── 2026-12-19 上下文清洗 第2批（临时；恢复＝删本段并重启）────────────────────
+# ① OpenViking 注入压缩（不禁用）：画像预算 10000→1500（画像占一半、其余给记忆列表），
+#    技能目录预算 1200→300；召回总预算 2000→600，单次 1600→600，单条内容 500→250
+[[entry]]
+id = "openviking-memory-runtime"
+
+[entry.config]
+profileTokenBudget = 1500
+skillCatalogTokenBudget = 300
+recallTokenBudget = 600
+recallMaxTokens = 600
+recallMaxContentChars = 250
+
+# ② 技能系插件全部禁用（9 个宿主插件；技能目录 tool-skill 不动）
+[[entry]]
+id = "skillopt"
+disabled = true
+
+[[entry]]
+id = "skill-search"
+disabled = true
+
+[[entry]]
+id = "dsh-darwin"
+disabled = true
+
+[[entry]]
+id = "dsh-skillevaluator"
+disabled = true
+
+[[entry]]
+id = "dsh-skilllens"
+disabled = true
+
+[[entry]]
+id = "dsh-evalopt"
+disabled = true
+
+[[entry]]
+id = "dsh-skill-evolve"
+disabled = true
+
+[[entry]]
+id = "dsh-evolution-status"
+disabled = true
+
+[[entry]]
+id = "dsh-auto-evolution"
+disabled = true
+
+# ③ 工具级 deny 名单（dsh-tool-mask，软链在 profiles/web/node_modules）：先砍 ego 里少用的 8 个
+[[entry]]
+[[entry.insert]]
+id = "tool-mask"
+name = "dsh-tool-mask"
+
+[entry.insert.config]
+deny = [
+  "ego_login_import",
+  "ego_auth_flush",
+  "ego_cdp",
+  "ego_cli",
+  "ego_script",
+  "ego_doctor",
+  "ego_http",
+  "ego_dialog",
+]
