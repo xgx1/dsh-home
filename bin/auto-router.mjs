@@ -439,7 +439,9 @@ async function attempt(member, body, signal, inbound, modelDef) {
     delete headers[drop]
   }
   headers['content-type'] = 'application/json'
-  if (hasAuth(member)) headers.authorization = 'Bearer ' + (member.key || 'anonymous')
+  // noAuth 成员默认带 'Bearer anonymous'（kilo 等要）；omitAuth 成员（OVHcloud 匿名端口）带任何
+  // Authorization 都 403，干脆不发这个头。
+  if (hasAuth(member) && !member.omitAuth) headers.authorization = 'Bearer ' + (member.key || 'anonymous')
   Object.assign(headers, member.headers ?? {})
   // 默认最高思考档位：路由模型可以强制；成员可用 reasoningEffort 单独覆盖（只在验证过的上游才写）。
   const effort = member.reasoningEffort ?? modelDef?.forceReasoningEffort

@@ -208,7 +208,7 @@ def cmd_export(a):
                     existing.add(((m["baseURL"] or "").rstrip("/"), m["model"], m.get("keyRef") or None))
     except Exception:
         pass
-    q="""SELECT m.*, p.name AS pname, p.api_base, p.key_ref, p.status FROM models m JOIN providers p ON p.id=m.provider_id
+    q="""SELECT m.*, p.name AS pname, p.api_base, p.key_ref, p.status, p.auth_type FROM models m JOIN providers p ON p.id=m.provider_id
          WHERE m.verified=1 AND m.aa_score>=? AND COALESCE(m.context_window,0)>=? AND p.status IN ('verified','active')
          ORDER BY m.aa_score DESC"""
     for r in c.execute(q, (LOW_MIN_AA, MIN_CTX)).fetchall():
@@ -218,7 +218,9 @@ def cmd_export(a):
               "aaScore": r["aa_score"], "contextWindow": r["context_window"], "maxConcurrent": a.default_concurrency,
               "reasoningEffort": r["reasoning_mode"] or "max"}
         if r["key_ref"]: item["keyRef"]=r["key_ref"]
-        else: item["noAuth"]=True
+        else:
+            item["noAuth"]=True
+            if r["auth_type"]=="none": item["omitAuth"]=True  # 匿名端口带 Authorization 会 403
         if r["reasoning_param"]: item["reasoningParam"]=r["reasoning_param"]
         if model_tier(r["aa_score"], r["context_window"])=="auto": high.append(item)
         else: low.append(item)
