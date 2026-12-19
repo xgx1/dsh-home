@@ -446,6 +446,8 @@ async function attempt(member, body, signal, inbound, modelDef) {
   // 默认最高思考档位：路由模型可以强制；成员可用 reasoningEffort 单独覆盖（只在验证过的上游才写）。
   const effort = member.reasoningEffort ?? modelDef?.forceReasoningEffort
   const payload = { ...body, model: member.model }
+  // 上游不认的请求体字段（例：Gemini OpenAI 兼容层拒绝 "store"）：成员可列 dropBody 显式剔除。
+  if (Array.isArray(member.dropBody)) for (const k of member.dropBody) delete payload[k]
   // 上游的思考参数名不统一（reasoning_effort / reasoning 等）：API 池导出的 reasoningParam 优先。
   if (effort) payload[member.reasoningParam || 'reasoning_effort'] = effort
   // 输出上限收紧（与 DSH 模型配置一致），上下文上限由 DSH 侧 contextWindow 控制。
