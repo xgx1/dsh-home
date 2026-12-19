@@ -614,6 +614,7 @@ name = "@deepseek-ai/dsh-persona"
 [entry.insert.config.plugins.config]
 prefix = "只使用当前会话工具目录里列出的工具：没列出的（包括任何 MCP 工具）就不要假设它存在。"
 
+
 [[entry.insert.config.plugins]]
 id = "agent-instructions"
 name = "@deepseek-ai/dsh-agent-instructions"
@@ -621,23 +622,28 @@ name = "@deepseek-ai/dsh-agent-instructions"
 [entry.insert.config.plugins.config]
 maxBytes = 65536
 
+
 [[entry.insert.config.plugins]]
 id = "tool-bash"
 name = "@deepseek-ai/dsh-tool-bash"
 disabled = "js:process.platform === 'win32'"
+
 
 [[entry.insert.config.plugins]]
 id = "tool-pwsh"
 name = "@deepseek-ai/dsh-tool-pwsh"
 disabled = "js:process.platform !== 'win32'"
 
+
 [[entry.insert.config.plugins]]
 id = "tool-fs"
 name = "@deepseek-ai/dsh-tool-fs"
 
+
 [[entry.insert.config.plugins]]
 id = "tool-jobs"
 name = "@deepseek-ai/dsh-tool-jobs"
+
 
 [[entry.insert.config.plugins]]
 id = "skill-filesystem"
@@ -649,6 +655,7 @@ name = "@deepseek-ai/dsh-skill-filesystem"
 # skill-filter 后，这里写 false + 指向不存在的 profiles/web/skills，等于一个技能
 # 都扫不到（461 个本地技能集体消失，只剩插件自带的 office/blender）。
 includeDefaultRoots = true
+
 
 [[entry.insert.config.plugins]]
 id = "tool-skill"
@@ -700,13 +707,16 @@ excludedSkills = [
   "refactoring-code",
 ]
 
+
 [[entry.insert.config.plugins]]
 id = "command-goal"
 name = "@deepseek-ai/dsh-command-goal"
 
+
 [[entry.insert.config.plugins]]
 id = "tool-goal"
 name = "@deepseek-ai/dsh-tool-goal"
+
 [[entry.insert.config.plugins]]
 id = "compaction"
 name = "cordis:group"
@@ -715,6 +725,7 @@ group = true
 [entry.insert.config.plugins.isolate]
 compaction = true
 toolResultPruner = true
+
 
 [[entry.insert.config.plugins.config]]
 id = "compaction-basic"
@@ -738,6 +749,7 @@ group = true
 
 [entry.insert.config.plugins.isolate]
 workflowEngine = true
+
 
 [[entry.insert.config.plugins.config]]
 id = "tool-subagent"
@@ -790,6 +802,7 @@ maxDepth = "provider-managed"
 [[entry.insert.config.plugins]]
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
+
 [[entry.insert.config.plugins]]
 id = "tool-web"
 name = "@deepseek-ai/dsh-tool-web"
@@ -798,12 +811,14 @@ name = "@deepseek-ai/dsh-tool-web"
 fetch = false
 searchTimeoutMs = 60000
 
+
 [[entry.insert.config.plugins]]
 id = "tool-presentation"
 name = "@deepseek-ai/dsh-agent-tool-presentation"
 
 [entry.insert.config.plugins.config]
 mode = "ptc"
+
 
 [[entry.insert.config.plugins]]
 id = "mcp-ue"
@@ -822,9 +837,11 @@ initialDelayMs = 2000
 maxDelayMs = 30000
 maxAttempts = 200000
 
+
 [[entry.insert.config.plugins]]
 id = "mcp-unity"
 name = "@deepseek-ai/dsh-mcp-client"
+disabled = true
 
 [entry.insert.config.plugins.config]
 serverName = "unity"
@@ -841,15 +858,19 @@ initialDelayMs = 5000
 maxDelayMs = 60000
 maxAttempts = 100000
 
+
 [[entry.insert.config.plugins]]
 id = "blender"
 name = "@dsh-external/dsh-blender-plugin"
+
+disabled = true
 
 [[entry.insert.config.plugins]]
 id = "cua"
 name = "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native"
 # Windows 改用 dsh-cua-bundle 的 cua-windows；旧 cua-driver-native 再挂会和它重复注册（already registered）
-disabled = "js:process.platform === 'win32'"
+disabled = true
+
 
 [[entry.insert.config.plugins]]
 id = "task-manager-general-tools"
@@ -859,6 +880,7 @@ name = "dsh-task-manager/tools"
 role = "general"
 
 # 2026-12-17：受控桌面输入/观察（dsh-scoped-input，不依赖 computerUse 单例；任务台各预设与 all 都挂）。
+
 [[entry.insert.config.plugins]]
 id = "scoped-input"
 name = "dsh-scoped-input"
@@ -867,6 +889,7 @@ name = "dsh-scoped-input"
 # 大管理器：全局唯一路由，用 task_dispatch 派给对应项目的项目管理器。
 # 项目管理器：按项目隔离，自主用 task_refactor 重构项目编排图（功能目标圈 + 中途/最终验收圈 + 去重合并与插队重排）、拆成多执行对话并按依赖自动流转，支持按任务自动选模；步骤由官方 @deepseek-ai/dsh-timeline 管理。
 # 执行会话：挂载与 preset-all 完整等价的全部工作工具 + 执行面任务工具（role = exec）。
+
 [[entry]]
 [[entry.insert]]
 id = "preset-task-console-global"
@@ -884,6 +907,7 @@ name = "@deepseek-ai/dsh-persona"
 [entry.insert.config.plugins.config]
 prefix = "你是任务台的大管理器：只做路由——根据任务描述和已知工作区判断所属项目绝对路径，调用 task_dispatch 派发给对应项目的项目管理器。不自己改代码、不直接执行任务。若路径无法判断，直接简短回复询问用户，不要瞎猜。"
 
+
 [[entry.insert.config.plugins]]
 id = "compaction"
 name = "cordis:group"
@@ -892,6 +916,7 @@ group = true
 [entry.insert.config.plugins.isolate]
 compaction = true
 toolResultPruner = true
+
 
 [[entry.insert.config.plugins.config]]
 id = "compaction-basic"
@@ -909,9 +934,11 @@ name = "dsh-task-manager/tools"
 [entry.insert.config.plugins.config]
 role = "global"
 
+
 [[entry.insert.config.plugins]]
 id = "scoped-input"
 name = "dsh-scoped-input"
+
 
 [[entry.insert]]
 id = "preset-task-console-project"
@@ -929,6 +956,7 @@ name = "@deepseek-ai/dsh-persona"
 [entry.insert.config.plugins.config]
 prefix = "你是这个项目的项目管理器：只负责拆单、自主重构编排图与验收收敛，严禁开终端、读写仓库文件、跑脚本或替代执行会话干活（任务台只维护任务清单与目标/验收图，会话内步骤由官方 @deepseek-ai/dsh-timeline 管理）。收到新一批需求或重构请求时：1）先调用 task_list 查看现有任务、编排图（graphs）与可用模型（availableModels/routing）；2）调用 task_refactor 自主识别跨批次重复/重叠并 mergeTasks 合并、调整先后依赖与插队顺序、按功能点建立目标圆圈（goals，含 batch/dependsOn/finalized）和中途软验收圈/最终硬门控验收圈（gates），把一批功能拆成多个关联执行任务而非塞进一个对话，并在 aiAutoSelect 开启时按任务复杂度挑选合适模型（避开不可用的 open-design-go 订阅）；3）重构后引擎会自动按依赖链拉起就绪任务（并发最多 3 路自动隔离 worktree），若首卡未自动拉起则调一次 task_start 后立即结束本轮，不要轮询，执行会话完成后会自动 task_report 回告你；4）任务与目标标题只写事项本身，严禁追加「（已完成）」「（进行中）」等状态后缀（界面已自动渲染实时状态徽章）；5）仅当需求本身有真实歧义或冲突时调用 task_question（阻塞后续时传 blocking=true）询问用户。"
 
+
 [[entry.insert.config.plugins]]
 id = "compaction"
 name = "cordis:group"
@@ -937,6 +965,7 @@ group = true
 [entry.insert.config.plugins.isolate]
 compaction = true
 toolResultPruner = true
+
 
 [[entry.insert.config.plugins.config]]
 id = "compaction-basic"
@@ -954,9 +983,11 @@ name = "dsh-task-manager/tools"
 [entry.insert.config.plugins.config]
 role = "project"
 
+
 [[entry.insert.config.plugins]]
 id = "scoped-input"
 name = "dsh-scoped-input"
+
 
 [[entry.insert]]
 id = "preset-task-exec"
@@ -974,6 +1005,7 @@ name = "@deepseek-ai/dsh-persona"
 [entry.insert.config.plugins.config]
 prefix = "你是任务台的执行会话：拥有完整的命令执行、文件读写、技能与工具能力。请严格按简报把活干完并自测验证；多步骤计划与进度请使用官方 @deepseek-ai/dsh-timeline（timeline_tree / timeline_tasks）管理，任务台只维护任务清单；遇到必须人拍板或出错导致无法继续的问题时，调用 task_question 挂到卡片上（阻塞当前与后续依赖时传 blocking=true）；若本轮属于验收打回后的升级模型返工交接，请结合完整会话历史彻底修复；完成后必须调用 task_report 把 Markdown 汇报与证据路径写回卡片（status=done 或 failed）；task_report 支持多次/再次汇报，每次处理完用户答复、追问或返工后都必须再次调用 task_report，把最新答复与汇报同步展示到任务管理面板。**最终答复一律不要写「结论」「总结」「回顾」「结尾语」之类的收尾段落或客套句；任务结果只通过 task_report 写回任务卡片，对话正文非必要不输出文字，需要时只作极简的一句说明。**"
 
+
 [[entry.insert.config.plugins]]
 id = "agent-instructions"
 name = "@deepseek-ai/dsh-agent-instructions"
@@ -981,23 +1013,28 @@ name = "@deepseek-ai/dsh-agent-instructions"
 [entry.insert.config.plugins.config]
 maxBytes = 65536
 
+
 [[entry.insert.config.plugins]]
 id = "tool-bash"
 name = "@deepseek-ai/dsh-tool-bash"
 disabled = "js:process.platform === 'win32'"
+
 
 [[entry.insert.config.plugins]]
 id = "tool-pwsh"
 name = "@deepseek-ai/dsh-tool-pwsh"
 disabled = "js:process.platform !== 'win32'"
 
+
 [[entry.insert.config.plugins]]
 id = "tool-fs"
 name = "@deepseek-ai/dsh-tool-fs"
 
+
 [[entry.insert.config.plugins]]
 id = "tool-jobs"
 name = "@deepseek-ai/dsh-tool-jobs"
+
 
 [[entry.insert.config.plugins]]
 id = "skill-filesystem"
@@ -1009,6 +1046,7 @@ name = "@deepseek-ai/dsh-skill-filesystem"
 # skill-filter 后，这里写 false + 指向不存在的 profiles/web/skills，等于一个技能
 # 都扫不到（461 个本地技能集体消失，只剩插件自带的 office/blender）。
 includeDefaultRoots = true
+
 
 [[entry.insert.config.plugins]]
 id = "tool-skill"
@@ -1060,13 +1098,16 @@ excludedSkills = [
   "refactoring-code",
 ]
 
+
 [[entry.insert.config.plugins]]
 id = "command-goal"
 name = "@deepseek-ai/dsh-command-goal"
 
+
 [[entry.insert.config.plugins]]
 id = "tool-goal"
 name = "@deepseek-ai/dsh-tool-goal"
+
 [[entry.insert.config.plugins]]
 id = "compaction"
 name = "cordis:group"
@@ -1075,6 +1116,7 @@ group = true
 [entry.insert.config.plugins.isolate]
 compaction = true
 toolResultPruner = true
+
 
 [[entry.insert.config.plugins.config]]
 id = "compaction-basic"
@@ -1096,6 +1138,7 @@ group = true
 
 [entry.insert.config.plugins.isolate]
 workflowEngine = true
+
 
 [[entry.insert.config.plugins.config]]
 id = "tool-subagent"
@@ -1138,6 +1181,7 @@ maxRounds = 64
 [[entry.insert.config.plugins]]
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
+
 [[entry.insert.config.plugins]]
 id = "tool-web"
 name = "@deepseek-ai/dsh-tool-web"
@@ -1146,12 +1190,14 @@ name = "@deepseek-ai/dsh-tool-web"
 fetch = false
 searchTimeoutMs = 60000
 
+
 [[entry.insert.config.plugins]]
 id = "tool-presentation"
 name = "@deepseek-ai/dsh-agent-tool-presentation"
 
 [entry.insert.config.plugins.config]
 mode = "ptc"
+
 
 [[entry.insert.config.plugins]]
 id = "mcp-ue"
@@ -1170,9 +1216,11 @@ initialDelayMs = 2000
 maxDelayMs = 30000
 maxAttempts = 200000
 
+
 [[entry.insert.config.plugins]]
 id = "mcp-unity"
 name = "@deepseek-ai/dsh-mcp-client"
+disabled = true
 
 [entry.insert.config.plugins.config]
 serverName = "unity"
@@ -1189,17 +1237,21 @@ initialDelayMs = 5000
 maxDelayMs = 60000
 maxAttempts = 100000
 
+
 [[entry.insert.config.plugins]]
 id = "blender"
 name = "@dsh-external/dsh-blender-plugin"
 
 # 注：cua-driver-native 注册宿主级单实例 provider，多执行会话并发挂载会报 already registered，故不挂入 task-exec
+disabled = true
+
 [[entry.insert.config.plugins]]
 id = "task-exec-tools"
 name = "dsh-task-manager/tools"
 
 [entry.insert.config.plugins.config]
 role = "exec"
+
 
 [[entry.insert.config.plugins]]
 id = "scoped-input"
@@ -1216,6 +1268,7 @@ name = "dsh-scoped-input"
 #  · idleTimeoutMin: 0 —— 共享模式下不能让插件的空闲回收去关用户自己的浏览器。
 #  · chromePath/chromeArgs 只在「挂不上、需自起」时生效；Chrome 137+ 忽略
 #    --load-extension，所以内核必须留 Helium。
+
 [[entry]]
 id = "ego-browser"
 
@@ -1254,8 +1307,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "auto-router"
-model = "auto"
+provider = "deepseek-account"
+model = "deepseek-flash"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -1373,3 +1426,18 @@ command = "/home/sx/.local/bin/freehand"
 args = ["acp"]
 permission = "reject"
 env = { FREEHAND_HOME = "/home/sx/.local/state/freehand-home" }
+
+# ── 2026-12-19 临时禁用（上下文注入大清洗；恢复：删除本段 + 把 preset 里 inserted disabled=true 删掉）──
+# 宿主级 MCP：rea / rustgis / sculta（所有自定义模式共享）
+
+[[entry]]
+id = "mcp-rea"
+disabled = true
+
+[[entry]]
+id = "mcp-rustgis"
+disabled = true
+
+[[entry]]
+id = "mcp-sculta"
+disabled = true
