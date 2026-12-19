@@ -282,3 +282,40 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
   `homePatchPath()`（写死 `cordis.patch.yml`）。所以 `arkcli helper` 之类写出来的
   `~/.dsh/cordis.patch.yml` 在**真实启动时不生效**（只在 dump-config 里看得见），
   要改 home 层就改 `cordis.patch.toml`。
+
+
+## 运维备忘（从 AGENTS.md 挪入，2026-12-19）
+
+### Windows：自动路由与重建判据
+
+- Windows 计划任务：`dsh-web`（3080）与 `dsh-auto-router`（10003）；重装/修复 `deploy\windows\install-dsh-auto-router-task.ps1`；体检 `curl http://127.0.0.1:10003/status`；配置 `bin/auto-router.json`（Linux）/`bin/auto-router.windows.json`；日志 `~/.dsh/logs/auto-router.log`。脚本与计划任务一律 `pwsh.exe`（PowerShell 7），不用 `powershell.exe`（5.1 卸载不掉，只保证没有东西去调它）。
+- Windows 重建 harness 后必须重启 dsh-web，判据是「宿主代次 == 磁盘产物」：用 `~/.dsh/bin/build-and-restart-web.ps1`（`-SkipBuild` / `-NoRestart` / `-VerifyOnly`）；不要只 `nub run build`；「3080 有响应 / 页面能开」不是判据。完整取证见 `~/.dsh/HANDOVER-2026-12-13-web-build-release-drift.md`。
+
+### 会话监察（dsh-guard）
+
+本机同时跑多个会话（GUI 里开着的、后台 teammate）。`~/.dsh/bin/dsh-guard.py` 每分钟由 `dsh-guard.timer` 扫 `~/.dsh/sessions/*` 的新 tool call 与主机状态，命中就追加 `~/.dsh/guard/findings.jsonl` 并给桌面发 critical 通知；**只读**：不写会话、不杀进程、不改别人的东西。
+
+- 规则表就是脚本里的 `RULES` 与 `prod_repo_actions()`（改规则改那里，别在别处拷贝）：生产检出里的 git 写与构建/测试（编辑文件与 `nub install` 放行）、重启/停 `dsh-web`/`niri`/`waybar`、`pkill -f`、`kill -9 -1`、`pacman` 动 niri、`hyprctl`、往 `~/.dsh/skills` 写实体文件、碰 `.credentials.yaml`；主机侧盯 `dsh-web`/`niri` 的 MainPID、waybar 实例数、niri socket 数、niri 包与 `/usr/bin/niri` 是否回来。
+- 读法：`dsh-guard.py status | report -m <分钟> | since -m <分钟>`，或 `journalctl --user -u dsh-guard -f`。命中 ≠ 违规，按 severity 人判；用户批准的动作也会被记录（带 session id），别当成别人的错。
+
+### 其他桌面观察（dsh-desktops + dsh-view）
+
+`~/.dsh/bin/dsh-desktops.py` 发现并盯着「别的桌面」，`dsh-view.py` 在 http://127.0.0.1:10005/ 展示（看进度、可直接接手）；由 `deploy/install-systemd-units.sh` 装成 `dsh-view.service` 与 `dsh-observe.timer`（每分钟）。
+
+- 三类：① agent 桌面（`~/.dsh/agent-desktops/<key>/`，label 取 `desk.json` 的 workspace）；② 别的嵌套环境（靠 pid 自己的 socket 认）；③ 裸 `Xvfb :N`（本机已无 Xvfb，容器里的不算）。
+- 每个桌面从自己 IPC socket 名认 wayland（`niri.wayland-3.<pid>.sock` → `wayland-3`）；不能取进程环境里的 `WAYLAND_DISPLAY`（嵌套 niri 的那项指向生产合成器）。
+- 采集：整屏 grim 到 `~/.dsh/watch/desktops/<key>/shots/`，每窗用 fork 的 scoped-shot 单独抓；索引 `watch/desktops.json`，截图超 1 GiB 自动裁。
+- 接手：`dsh-desktops.py action <桌面> focus-window|type|key|click ...`；agent 桌面走 agent 座位，嵌套回归环境只看不控，裸 X 走那台 X 自己的 XTEST。
+- 只读边界：除面板上明确的按钮外，采集侧不改任何桌面状态；别人的会话、窗口、剪贴板一律不碰。
+
+### 磁盘回收
+
+- 工具：`~/.dsh/bin/dsh-disk-gc.mjs`（默认 dry-run；`--apply` 才删；`--tmp-days N` 默认 7，`--min-age-hours N` 默认 2）；定时 `dsh-disk-gc.timer` 每周日 04:30（`Persistent=true`）。unit 源在 `~/.dsh/deploy/systemd-user/`，用 `deploy/install-systemd-units.sh` 部署。
+- 附件是内容寻址且上游没有 GC：按「剩余会话 events 里还提不提得到这个 sha256」判孤儿，且要求 mtime 早于 2h；任一 home 的 `sessions.db` 读不出来就整体 fail closed。
+- `~/.dsh/tmp` 按 mtime 过期即可；`dsh-web-launch.sh` 另有一条只清 `dsh-workspace-changes-*` 的人工伤规则。
+
+### 模型目录
+
+- 所有模型（任何项目/工具加载的）一律存放在 `~/.model/<工具或项目名>/`；工具或项目原本的位置只留软链接指回 `~/.model`，实体不入库、不重复拷贝；同一模型的不同量化/版本只保留实际在用的一份（以运行进程、`/proc/<pid>/cwd` 与配置里的引用为准，不靠猜）。
+- 例外（迁不动）：zvec-grep 嵌入模型在 `~/.zvec-grep/models/`；fcitx vinput 的 sherpa-onnx ASR 在 `~/.local/share/vinput/models/`。
+- 本机当前没有本地大模型（2026-10-15 弃用并清空配置）。要重用得先重下权重按上面约定落 `~/.model/`，再往 profile 的 `llm-pi-ai` provider 表加条目。
