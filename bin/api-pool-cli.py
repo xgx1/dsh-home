@@ -196,11 +196,24 @@ def cmd_status(a):
 def cmd_export(a):
     c=conn()
     high=[]; low=[]
+    # 基础配置（auto-router.json）里已有的 (baseURL, model, keyRef) 不重复导出：
+    # 同一账号/模型重复进池会把并发上限翻倍（例：sensenova 的 sns 池并发 1）。
+    base_path=os.environ.get("AUTO_ROUTER_CONFIG") or os.path.join(HOME,".dsh","bin","auto-router.json")
+    existing=set()
+    try:
+        base=json.load(open(base_path))
+        for p in (base.get("pools") or {}).values():
+            for m in (p.get("members") or []):
+                if m.get("baseURL") and m.get("model"):
+                    existing.add(((m["baseURL"] or "").rstrip("/"), m["model"], m.get("keyRef") or None))
+    except Exception:
+        pass
     q="""SELECT m.*, p.name AS pname, p.api_base, p.key_ref, p.status FROM models m JOIN providers p ON p.id=m.provider_id
          WHERE m.verified=1 AND m.aa_score>=? AND COALESCE(m.context_window,0)>=? AND p.status IN ('verified','active')
          ORDER BY m.aa_score DESC"""
     for r in c.execute(q, (LOW_MIN_AA, MIN_CTX)).fetchall():
         if not r["api_base"]: continue
+        if (r["api_base"].rstrip("/"), r["model_id"], r["key_ref"] or None) in existing: continue
         item={"id": (r["provider_id"]+"--"+sanitize(r["model_id"])).lower(), "label": r["pname"] or r["provider_id"], "baseURL": r["api_base"], "model": r["model_id"],
               "aaScore": r["aa_score"], "contextWindow": r["context_window"], "maxConcurrent": a.default_concurrency,
               "reasoningEffort": r["reasoning_mode"] or "max"}

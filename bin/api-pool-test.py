@@ -65,7 +65,7 @@ def must_json(content):
         try: return json.loads(m.group(0).replace("'",'"'))
         except Exception: return None
 
-def run_one(provider, model, base, key, effort, timeout, record=True, extra_headers=None):
+def run_one(provider, model, base, key, effort, timeout, record=True, extra_headers=None, extra_body=None):
     out={"provider":provider,"model":model,"base":base,"effort":effort,"tests":{},"ok":False,"at":datetime.now(timezone.utc).isoformat()}
     if not base or not model:
         out["error"]="missing base/model"; return out
@@ -73,6 +73,7 @@ def run_one(provider, model, base, key, effort, timeout, record=True, extra_head
         p={"model":model,"messages":msgs,"stream":stream,"max_tokens":max_tokens,"temperature":0}
         ev=effort_value if effort_value is not None else effort
         if ev: p["reasoning_effort"]=ev
+        if extra_body: p.update(extra_body)
         return p
     # 1. non-stream basic exact-answer（必须用请求的思考档位通过，不降档）
     ev=effort or None
@@ -148,6 +149,7 @@ def main():
     ap.add_argument("--key-ref"); ap.add_argument("--effort",default="max"); ap.add_argument("--timeout",type=int,default=240)
     ap.add_argument("--no-record",action="store_true")
     ap.add_argument("--header",action="append",default=[],help="extra HTTP header as 'Name: value'; repeatable")
+    ap.add_argument("--extra-body",default="",help="JSON object merged into every request payload")
     a=ap.parse_args()
     # provider 必须先在 api-pool-cli.py add-provider 登记，否则记录会静默落空/无法导出
     try:
@@ -168,7 +170,8 @@ def main():
         if not name or not value:
             print(json.dumps({"ok":False,"error":"bad --header: "+raw})); sys.exit(2)
         extra_headers[name]=value
-    out=run_one(a.provider,a.model,a.base,key,a.effort,a.timeout,record=not a.no_record,extra_headers=extra_headers)
+    extra_body=json.loads(a.extra_body) if a.extra_body else None
+    out=run_one(a.provider,a.model,a.base,key,a.effort,a.timeout,record=not a.no_record,extra_headers=extra_headers,extra_body=extra_body)
     print(json.dumps(out,ensure_ascii=False))
     sys.exit(0 if out["ok"] else 1)
 if __name__=="__main__": main()
