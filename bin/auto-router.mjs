@@ -47,6 +47,10 @@ if (existsSync(EXTRA_CONFIG_PATH)) {
 const USAGE_LEDGER_PATH = process.env.AUTO_ROUTER_USAGE_LEDGER || config.usageLedgerPath || join(HOME, '.dsh', 'auto-router-usage.json')
 const usageLedger = createUsageLedger(USAGE_LEDGER_PATH)
 process.once('exit', () => { try { usageLedger.flush() } catch {} })
+// --selftest 也走 forward 路径，但测试请求不能写进生产台账。
+const TELEMETRY_ENABLED = !process.argv.includes('--selftest')
+function recordRequestMetric(event) { if (TELEMETRY_ENABLED) usageLedger.recordRequest(event) }
+function recordUpstreamAttemptMetric(event) { if (TELEMETRY_ENABLED) usageLedger.recordUpstreamAttempt(event) }
 
 // ── 上游传输：走环境代理 + 强制 HTTP/1.1 ───────────────────────────────────
 // Node 26 内置 fetch 默认读 env 代理（https_proxy=127.0.0.1:7897），但对支持 h2 的上游会协商
@@ -537,6 +541,20 @@ function sanitizeRequestBody(body) {
 }
 
 async function forward(rawBody, signal, inbound) {
+  const metrics = { keySwitched: false, modelSwitched: false }
+  let out
+  try {
+    out = await forwardInner(rawBody, signal, inbound, metrics)
+  } catch (err) {
+    recordRequestMetric({ failed: !signal?.aborted, keySwitched: metrics.keySwitched, modelSwitched: metrics.modelSwitched })
+    throw err
+  }
+  recordRequestMetric({ failed: Boolean(out?.error) || (out?.res?.status ?? 0) >= 400, keySwitched: metrics.keySwitched, modelSwitched: metrics.modelSwitched })
+  out.metrics = metrics
+  return out
+}
+
+async function forwardInner(rawBody, signal, inbound, metrics) {
   const modelId = rawBody?.model
   const def = byModel.get(modelId)
   if (!def) return { error: 'unknown-model' }
@@ -560,6 +578,27 @@ async function forward(rawBody, signal, inbound) {
   const maxTries = Math.max(1, poolFor(def).reduce((n, p) => n + p.members.length, 0)) + NET_RETRIES
   let netFailures = 0
   let timeouts = 0
+  let prevMember = null
+  const keyOf = (m) => m.key || m.id
+  const modelOf = (m) => m.model ?? modelId
+  const notePick = (m) => {
+    if (prevMember) {
+      if (keyOf(prevMember) !== keyOf(m)) metrics.keySwitched = true
+      if (modelOf(prevMember) !== modelOf(m)) metrics.modelSwitched = true
+    }
+    prevMember = m
+  }
+  const callAttempt = async (target, attemptSignal) => {
+    let res
+    try {
+      res = await attempt(target, body, attemptSignal, inbound, def)
+    } catch (err) {
+      recordUpstreamAttemptMetric({ failed: !signal?.aborted })
+      throw err
+    }
+    recordUpstreamAttemptMetric({ failed: !(res.status >= 200 && res.status < 300) })
+    return res
+  }
   for (let i = 0; i < maxTries; i++) {
     let hit = pickAny(modelId, prefer, tried)
     while (!hit.member && hit.reason !== 'unknown-model' && Date.now() < deadline && !signal?.aborted) {
@@ -576,6 +615,7 @@ async function forward(rawBody, signal, inbound) {
       timeouts,
     }
     const { member, pool } = hit
+    notePick(member)
     member.inflight++
     pool.inflight++
     def.inflight++
@@ -607,7 +647,7 @@ async function forward(rawBody, signal, inbound) {
       signal?.removeEventListener?.('abort', onOuterAbort)
     }
     try {
-      let res = await attempt(member, body, attemptCtl.signal, inbound, def)
+      let res = await callAttempt(member, attemptCtl.signal)
       if (res.status >= 200 && res.status < 300) {
         member.lastOkAt = Date.now()
         member.lastError = null
@@ -627,7 +667,7 @@ async function forward(rawBody, signal, inbound) {
           retries++
           log('tpm-retry ' + member.id + ' wait ' + fmtDuration(TPM_RETRY_DELAY_MS) + ' (' + retries + '/' + TPM_MAX_RETRIES + ')')
           await sleepAbortable(TPM_RETRY_DELAY_MS, attemptCtl.signal)
-          res = await attempt(member, body, attemptCtl.signal, inbound, def)
+          res = await callAttempt(member, attemptCtl.signal)
           if (res.status >= 200 && res.status < 300) break
           text = await res.text()
           if (!isTpmExhausted(res.status, text)) break
@@ -787,7 +827,7 @@ async function probeAll() {
           const data = await res.json().catch(() => null)
           const bill = data?.usage?.opencode
           const used = normalizeUsage(data?.usage)
-          if (used) usageLedger.record(used.total, Date.now())
+          if (used) usageLedger.record(used, Date.now())
           if (bill) {
             m.billing = { source: bill.billing_source ?? null, cost: bill.list_cost ?? null, allowance: bill.allowance ?? null, at: Date.now() }
             if (Number.isFinite(bill.list_cost)) m.spent += bill.list_cost
@@ -1724,7 +1764,7 @@ const server = createServer(async (req, res) => {
             res.write(chunk)
           }
           const used = tap.finish()
-          if (used) usageLedger.record(used.total, Date.now())
+          if (used) usageLedger.record(used, Date.now())
           res.end()
         } catch (err) {
           if (!ctl.signal.aborted) {
@@ -1738,6 +1778,7 @@ const server = createServer(async (req, res) => {
       }
       return
     }
+
     sendError(res, 404, 'not found')
   } catch (err) {
     const status = Number(err?.status) || 500
@@ -1951,6 +1992,7 @@ async function selftest() {
     const netOut = await forward({ model: 'auto', messages: [{ role: 'user', content: 'net-retry-selftest' }] }, undefined, {})
     assert(!netOut.error && netOut.member === m0 && seenAuth.length === 3, '网络错不占 tried：同号退避重试直至成功（' + seenAuth.length + ' 次）')
     assert(new Set(seenAuth).size === 1, '重试仍用同一把 key')
+    assert(netOut.metrics && netOut.metrics.keySwitched === false && netOut.metrics.modelSwitched === false, '同号重试不计换 key/换模型')
     assert(m0.lastError === null && m0.inflight === 1, '重试成功后清掉 lastError，交还前仍占着 1 个槽')
     netOut.release?.()
     assert(m0.inflight === 0, '交还后并发槽归零')
@@ -1958,6 +2000,26 @@ async function selftest() {
     assert(m0.inflight === 0, '重复 release 不重复扣减')
   } catch (e) { assert(false, '网络错重试自检抛错: ' + e?.message) }
   finally { globalThis.fetch = realFetch; reset() }
+  // 换号：首个上游 500 触发换 key/换模型，forward 返回本次请求的转移标记
+  reset()
+  {
+    const realFetch2 = globalThis.fetch
+    const seen = []
+    globalThis.fetch = async (_url, init) => {
+      const b = JSON.parse(init.body)
+      seen.push({ auth: init.headers.authorization, model: b.model })
+      if (seen.length === 1) return new Response('{"error":"boom"}', { status: 500, headers: { 'content-type': 'application/json' } })
+      return new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } })
+    }
+    try {
+      const swOut = await forward({ model: 'auto', messages: [{ role: 'user', content: 'switch-selftest' }] }, undefined, {})
+      assert(!swOut.error && seen.length === 2, '500 触发换号重试成功')
+      assert(swOut.metrics.keySwitched === (seen[0].auth !== seen[1].auth), '换 key 标记与实际上游 key 变化一致')
+      assert(swOut.metrics.modelSwitched === (seen[0].model !== seen[1].model), '换模型标记与实际上游模型变化一致')
+      swOut.release?.()
+    } catch (e) { assert(false, '换号转移自检抛错: ' + e?.message) }
+    finally { globalThis.fetch = realFetch2; reset() }
+  }
   // 登录巡检：文案、状态初值与账号接口结构（纯函数，不触网/不起浏览器）
   assert(loginReasonMessage('no_session').includes('未登录'), '登录检查文案：未登录')
   assert(loginReasonMessage('expired') === '登录态已失效', '登录检查文案：过期')
@@ -2009,6 +2071,24 @@ async function selftest() {
     const us4 = ul4.summary(fakeNow3)
     assert(us4.trackingSince === new Date(2027, 0, 14, 0, 0, 0).toISOString(), '用量摘要：回填 since 晚于最早桶时覆盖起点取最早桶（实际 ' + us4.trackingSince + '）')
     assert(us4.monthForecast === 10333, '用量摘要：回填后按最早桶起的 1.5 天覆盖外推 10333（实际 ' + us4.monthForecast + '）')
+    const nu = normalizeUsage({ prompt_tokens: 1000, completion_tokens: 200, prompt_tokens_details: { cached_tokens: 600 } })
+    assert(nu.input === 1000 && nu.output === 200 && nu.cacheRead === 600 && nu.cacheWrite === 0 && nu.total === 1200, '用量归一：OpenAI 形状拆出输入/输出/缓存命中')
+    const nuA = normalizeUsage({ input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 300, cache_creation_input_tokens: 20 })
+    assert(nuA.input === 420 && nuA.output === 50 && nuA.cacheRead === 300 && nuA.cacheWrite === 20 && nuA.total === 470, '用量归一：Anthropic 缓存读写并入输入')
+    const um = createUsageLedger(null, { now: () => fakeNow })
+    um.record({ input: 1000, output: 200, cacheRead: 600, cacheWrite: 0, total: 1200 }, fakeNow)
+    um.recordRequest({ failed: false, keySwitched: true, modelSwitched: false }, fakeNow)
+    um.recordRequest({ failed: true, keySwitched: false, modelSwitched: true }, fakeNow)
+    um.recordUpstreamAttempt({ failed: true }, fakeNow)
+    um.recordUpstreamAttempt({ failed: false }, fakeNow)
+    const ums = um.summary(fakeNow).metrics.today
+    assert(ums.inputTokens === 1000 && ums.outputTokens === 200 && ums.cacheReadTokens === 600 && ums.cacheHitRate === 0.6, '用量摘要：输入/输出/缓存命中率')
+    assert(ums.requests === 2 && ums.failedRequests === 1 && ums.accessFailureRate === 0.5, '用量摘要：访问失败率')
+    assert(ums.keySwitches === 1 && ums.keySwitchRate === 0.5 && ums.modelSwitches === 1 && ums.modelSwitchRate === 0.5, '用量摘要：换 key/换模型转移率')
+    assert(ums.upstreamAttempts === 2 && ums.upstreamFailures === 1 && ums.upstreamFailureRate === 0.5, '用量摘要：上游访问失败率')
+    const oldUl = createUsageLedger(null, { now: () => fakeNow })
+    oldUl.replaceBuckets({ [new Date(2027, 0, 15, 1, 0, 0).getTime()]: 10 }, fakeNow)
+    assert(oldUl.summary(fakeNow).metrics.today.requests === 0 && oldUl.summary(fakeNow).metrics.today.upstreamFailureRate === null, '用量摘要：旧台账兼容，无指标时计数 0、比率为 null')
   }
   // 请求体字符串清洗：剔除字面 NUL、规范化孤立 UTF-16 代理项，保留合法控制符与 emoji，干净对象零拷贝
   {

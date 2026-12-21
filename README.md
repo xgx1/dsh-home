@@ -114,6 +114,11 @@ unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`�
 auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录浏览器的 CDP 端口，`login` 指定失效时怎么恢复。
 `usagePollMs` 默认 10 分钟一轮；单个成员抓取出现瞬时网络错误时 60 秒后重试。页面在 http://127.0.0.1:10003/ ，JSON 在 `/status`。
 
+### 用量台账与调用指标（2026-12-21）
+
+`/status` 的 `usageSummary` 除 token 汇总外带 `metrics`（`hour/today/month` 三段），字段：`inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheHitRate, requests, failedRequests, accessFailureRate, keySwitches, keySwitchRate, modelSwitches, modelSwitchRate, upstreamAttempts, upstreamFailures, upstreamFailureRate`。计数与 token 同桶落在 `~/.dsh/auto-router-usage.json`（`stats` 字段；旧版只有 `hours` 的文件兼容读取，指标从 0 起算）；`--selftest` 不写生产台账。
+口径：输入/输出取上游 usage 拆分（输入含缓存命中；Anthropic 形状把 cache_read/cache_creation 并入输入），缓存命中率 = 缓存命中 token / 输入 token；换 key / 换模型转移率 = 单次请求内曾切换过的请求 / 总请求；访问失败率 = 最终返回 4xx/5xx 的请求 / 总请求；上游访问失败率 = 非 2xx、网络错或超时的上游尝试 / 上游尝试（消费者主动断开不计）。分母为 0 时对应比率为 `null`。
+
 - SenseNova：`login.kind=sensenova-password`，用户名从配置或 KeePass 读，密码由 `KEEPASS_MASTER_PASSWORD` 解锁 `~/.local/share/dsh-secrets.kdbx` 后读取，不落日志。登录页默认停在「手机号登录 / 注册」标签，脚本会先点「账号密码登录」切到用户名+密码表单（等密码框真的出现，点击被丢掉会重试）；页面 14 秒内没载入就重开一次。
 - OpenDesign：`login.kind=opendesign-google`，必须给 `email`；在独立 profile 里复用 Google 登录态，在账号选择页点对应邮箱。Google 登录态过期时若配置了 `cookieSourcePort: 9222`，会先尝试从日常 Helium 复制 Google Cookie 再登录。
 - 手动恢复：`node ~/.dsh/bin/dsh-login.mjs --member <成员id>`。新增 OpenDesign 账号只需多开一个 `dsh-login-opendesignN` 浏览器 profile、在 `auto-router.json` 里填 `browserPort` 和 `email`。
