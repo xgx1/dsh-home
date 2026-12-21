@@ -118,6 +118,8 @@ auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录
 
 `/status` 的 `usageSummary` 除 token 汇总外带 `metrics`（`hour/today/month` 三段），字段：`inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheHitRate, requests, failedRequests, accessFailureRate, keySwitches, keySwitchRate, modelSwitches, modelSwitchRate, upstreamAttempts, upstreamFailures, upstreamFailureRate`。计数与 token 同桶落在 `~/.dsh/auto-router-usage.json`（`stats` 字段；旧版只有 `hours` 的文件兼容读取，指标从 0 起算）；`--selftest` 不写生产台账。
 口径：输入/输出取上游 usage 拆分（输入含缓存命中；Anthropic 形状把 cache_read/cache_creation 并入输入），缓存命中率 = 缓存命中 token / 输入 token；换 key / 换模型转移率 = 单次请求内曾切换过的请求 / 总请求；访问失败率 = 最终返回 4xx/5xx 的请求 / 总请求；上游访问失败率 = 非 2xx、网络错或超时的上游尝试 / 上游尝试（消费者主动断开不计）。分母为 0 时对应比率为 `null`。
+- 2026-12-21 失败治理与逐模型明细：`metrics.hour` / `metrics.prevHour` 新增 `byPool` / `byModel`，每项含 token 拆分、缓存上报/缺失计数、上游尝试/失败、网络错/超时/其他失败、换号次数、状态码分布（`byStatus`）及 `failureRate` / `cacheHitRate` / `cacheReportedRate`；逐池/模型明细落盘保留 72 小时，旧台账兼容读取且明细从 0 起算。`/status` 的 `quarantine` 列出配置隔离的模型/成员。`bin/auto-router.json` 当前隔离 `nvidia/nemotron-3-ultra-550b-a55b:free`；DEGRADED function / missing thought_signature 类 400 走定向换号，其余 400 原样透传；网络错误只换号重试，不再冷却 key。
+- DSH 内置计划任务「每小时巡检 API 池缓存与失败率」每小时只读检查上述逐模型/逐池指标、`quarantine`、成员状态与 journal，给出缓存命中率和失败率诊断及改进建议，不改生产配置、不重启服务；需要改配置的由用户决定。
 
 - SenseNova：`login.kind=sensenova-password`，用户名从配置或 KeePass 读，密码由 `KEEPASS_MASTER_PASSWORD` 解锁 `~/.local/share/dsh-secrets.kdbx` 后读取，不落日志。登录页默认停在「手机号登录 / 注册」标签，脚本会先点「账号密码登录」切到用户名+密码表单（等密码框真的出现，点击被丢掉会重试）；页面 14 秒内没载入就重开一次。
 - OpenDesign：`login.kind=opendesign-google`，必须给 `email`；在独立 profile 里复用 Google 登录态，在账号选择页点对应邮箱。Google 登录态过期时若配置了 `cookieSourcePort: 9222`，会先尝试从日常 Helium 复制 Google Cookie 再登录。

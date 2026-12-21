@@ -9,6 +9,8 @@ const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
 // 至少保留两个自然月（本月 + 上月最多 62 天），供「上月用量」与近 30 天每日曲线使用。
 const KEEP_DAYS = 120
+// 逐池/逐模型明细只留最近 72 小时，避免 /status 与落盘 JSON 无限膨胀。
+const KEEP_DETAIL_HOURS = 72
 const DAILY_CHART_DAYS = 30
 
 function startOfHour(ms) { return Math.floor(ms / HOUR_MS) * HOUR_MS }
@@ -31,6 +33,12 @@ function firstNum(...vals) {
   }
   return 0
 }
+function numericField(v) {
+  if (v == null || v === '') return null
+  const n = typeof v === 'number' ? v : Number(v)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+function anyNumeric(...vals) { return vals.some(v => numericField(v) !== null) }
 
 /** 从上游 usage（OpenAI chat-completions / Responses / 简易 input-output 形状）取「输入+输出」token 总数。 */
 export function normalizeUsage(usage) {
@@ -39,7 +47,7 @@ export function normalizeUsage(usage) {
   const output = num(usage.completion_tokens ?? usage.output_tokens ?? usage.completionTokens ?? usage.outputTokens)
   // 缓存命中字段各家名字不一：OpenAI prompt/input details.cached_tokens、DeepSeek prompt_cache_hit_tokens、
   // Anthropic cache_read_input_tokens（其 input_tokens 不含缓存，需并入输入总数）。
-  const cacheRead = firstNum(
+  const cacheReadVals = [
     usage.prompt_tokens_details && usage.prompt_tokens_details.cached_tokens,
     usage.input_tokens_details && usage.input_tokens_details.cached_tokens,
     usage.cache_read_input_tokens,
@@ -48,13 +56,16 @@ export function normalizeUsage(usage) {
     usage.cacheReadTokens,
     usage.cache_read_tokens,
     usage.cache_hit_tokens,
-  )
-  const cacheWrite = firstNum(
+  ]
+  const cacheWriteVals = [
     usage.cache_creation_input_tokens,
     usage.cache_write_tokens,
     usage.cacheWriteTokens,
     usage.cache_creation_tokens,
-  )
+  ]
+  const cacheRead = firstNum(...cacheReadVals)
+  const cacheWrite = firstNum(...cacheWriteVals)
+  const cacheReported = anyNumeric(...cacheReadVals) || anyNumeric(...cacheWriteVals)
   const anthropicStyle = usage.cache_read_input_tokens != null || usage.cache_creation_input_tokens != null
   if (anthropicStyle) input += cacheRead + cacheWrite
   if (!input && cacheRead) input = cacheRead
@@ -62,11 +73,11 @@ export function normalizeUsage(usage) {
     // 某些实现只给 total_tokens / totalTokens
     const totalOnly = num(usage.total_tokens ?? usage.totalTokens)
     if (!totalOnly) return null
-    return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: Math.round(totalOnly) }
+    return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: Math.round(totalOnly), cacheReported }
   }
   const total = Math.round(input + output)
   if (!total) return null
-  return { input: Math.round(input), output: Math.round(output), cacheRead: Math.round(cacheRead), cacheWrite: Math.round(cacheWrite), total }
+  return { input: Math.round(input), output: Math.round(output), cacheRead: Math.round(cacheRead), cacheWrite: Math.round(cacheWrite), total, cacheReported }
 }
 
 /** 每个响应一个捕获器：逐 chunk 解析 SSE 的 data: 行或非流式 JSON，记住最后一次非空 usage。 */
@@ -122,7 +133,7 @@ export function createUsageTap(contentType = '') {
 }
 
 /** 持久化小时桶台账：{ hours: { '<startOfHourMs>': tokens } }；record 后 2 秒防抖落盘。 */
-function emptyStat() { return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, requests: 0, failedRequests: 0, keySwitches: 0, modelSwitches: 0, upstreamAttempts: 0, upstreamFailures: 0 } }
+function emptyStat() { return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheReportedResponses: 0, cacheMissingResponses: 0, requests: 0, failedRequests: 0, keySwitches: 0, modelSwitches: 0, upstreamAttempts: 0, upstreamFailures: 0 } }
 const STAT_KEYS = Object.keys(emptyStat())
 function rateOrNull(n, d) { return d > 0 ? Math.min(1, Math.max(0, n / d)) : null }
 function metricView(s) {
@@ -132,6 +143,9 @@ function metricView(s) {
     cacheReadTokens: s.cacheRead,
     cacheWriteTokens: s.cacheWrite,
     cacheHitRate: rateOrNull(s.cacheRead, s.input),
+    cacheReportedResponses: s.cacheReportedResponses,
+    cacheMissingResponses: s.cacheMissingResponses,
+    cacheReportedRate: rateOrNull(s.cacheReportedResponses, s.cacheReportedResponses + s.cacheMissingResponses),
     requests: s.requests,
     failedRequests: s.failedRequests,
     accessFailureRate: rateOrNull(s.failedRequests, s.requests),
@@ -145,11 +159,57 @@ function metricView(s) {
   }
 }
 
+function emptyDetail() {
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheReportedResponses: 0, cacheMissingResponses: 0, attempts: 0, failedAttempts: 0, netErrors: 0, timeouts: 0, otherFailures: 0, switches: 0, byStatus: {} }
+}
+const DETAIL_NUM_KEYS = Object.keys(emptyDetail()).filter(k => k !== 'byStatus')
+function detailBucket(hour, kind, id) {
+  const group = hour[kind]
+  if (!group[id]) group[id] = emptyDetail()
+  return group[id]
+}
+function detailContext(event) {
+  if (!event || typeof event !== 'object') return []
+  const ctx = []
+  if (typeof event.poolId === 'string' && event.poolId) ctx.push(['pools', event.poolId])
+  if (typeof event.model === 'string' && event.model) ctx.push(['models', event.model])
+  return ctx
+}
+function addDetail(dst, src) {
+  for (const f of DETAIL_NUM_KEYS) dst[f] += num(src[f])
+  const byStatus = src.byStatus && typeof src.byStatus === 'object' ? src.byStatus : {}
+  for (const [status, count] of Object.entries(byStatus)) {
+    const n = Math.round(num(count))
+    if (n > 0) dst.byStatus[status] = (dst.byStatus[status] || 0) + n
+  }
+}
+function detailView(d) {
+  const out = { ...d, byStatus: { ...d.byStatus } }
+  out.cacheHitRate = rateOrNull(d.cacheRead, d.input)
+  out.cacheReportedRate = rateOrNull(d.cacheReportedResponses, d.cacheReportedResponses + d.cacheMissingResponses)
+  out.failureRate = rateOrNull(d.failedAttempts, d.attempts)
+  return out
+}
+function detailMapView(group) {
+  const out = {}
+  for (const [id, d] of Object.entries(group)) out[id] = detailView(d)
+  return out
+}
+function compactDetail(d) {
+  const o = {}
+  for (const f of DETAIL_NUM_KEYS) if (d[f] > 0) o[f] = d[f]
+  const byStatus = {}
+  for (const [status, count] of Object.entries(d.byStatus)) if (count > 0) byStatus[status] = count
+  if (Object.keys(byStatus).length) o.byStatus = byStatus
+  return Object.keys(o).length ? o : null
+}
+
 /** 持久化小时桶台账：{ hours: { '<startOfHourMs>': tokens }, stats: { '<startOfHourMs>': {...} } }；record 后 2 秒防抖落盘。 */
 export function createUsageLedger(file, options = {}) {
   const clock = typeof options.now === 'function' ? options.now : Date.now
   const hours = new Map()
   const stats = new Map()
+  const breakdown = new Map()
   let trackingSince = null
   let timer = null
   let dirty = false
@@ -180,6 +240,19 @@ export function createUsageLedger(file, options = {}) {
           }
           if (any) stats.set(key, s)
         }
+        const rawBreakdown = data.breakdown && typeof data.breakdown === 'object' ? data.breakdown : {}
+        for (const [k, v] of Object.entries(rawBreakdown)) {
+          const key = Number(k)
+          if (!Number.isFinite(key) || !v || typeof v !== 'object') continue
+          for (const kind of ['pools', 'models']) {
+            const group = v[kind]
+            if (!group || typeof group !== 'object' || Array.isArray(group)) continue
+            for (const [id, raw] of Object.entries(group)) {
+              if (!id || !raw || typeof raw !== 'object') continue
+              addDetail(detailBucket(detailHour(key), kind, id), raw)
+            }
+          }
+        }
         // 覆盖起点必须与已有的桶对齐：旧文件的 trackingSince 可能是回填/重启时刻，
         // 晚于最早一小时桶时以最早桶为准，否则预计会把几小时的量摊成整月。
         trackingSince = coverageStart(trackingSince)
@@ -193,6 +266,25 @@ export function createUsageLedger(file, options = {}) {
     const cutoff = startOfDay(nowMs) - KEEP_DAYS * DAY_MS
     for (const key of [...hours.keys()]) if (key < cutoff) hours.delete(key)
     for (const key of [...stats.keys()]) if (key < cutoff) stats.delete(key)
+    const detailCutoff = startOfHour(nowMs) - KEEP_DETAIL_HOURS * HOUR_MS
+    for (const key of [...breakdown.keys()]) if (key < detailCutoff) breakdown.delete(key)
+  }
+
+  function detailHour(key) {
+    let h = breakdown.get(key)
+    if (!h) { h = { pools: {}, models: {} }; breakdown.set(key, h) }
+    return h
+  }
+
+  function detailRange(lo, hi) {
+    const out = { pools: {}, models: {} }
+    for (const [key, h] of breakdown) {
+      if (key < lo || key >= hi) continue
+      for (const kind of ['pools', 'models']) {
+        for (const [id, d] of Object.entries(h[kind])) addDetail(detailBucket(out, kind, id), d)
+      }
+    }
+    return out
   }
 
   // 台账实际覆盖起点：trackingSince 与最早小时桶取较早者；trackingSince 落在最早桶内
@@ -219,12 +311,26 @@ export function createUsageLedger(file, options = {}) {
         if (Object.keys(o).length) statsOut[key] = o
       }
       const out = {
-        version: 2,
+        version: 3,
         trackingSince: trackingSince == null ? null : new Date(trackingSince).toISOString(),
         updatedAt: new Date(clock()).toISOString(),
         hours: Object.fromEntries([...hours.entries()].sort((a, b) => a[0] - b[0])),
         stats: statsOut,
       }
+      const breakdownOut = {}
+      for (const [key, h] of [...breakdown.entries()].sort((a, b) => a[0] - b[0])) {
+        const groups = {}
+        for (const kind of ['pools', 'models']) {
+          const gm = {}
+          for (const [id, d] of Object.entries(h[kind])) {
+            const compact = compactDetail(d)
+            if (compact) gm[id] = compact
+          }
+          if (Object.keys(gm).length) groups[kind] = gm
+        }
+        if (Object.keys(groups).length) breakdownOut[key] = groups
+      }
+      out.breakdown = breakdownOut
       const tmp = file + '.tmp-' + process.pid
       writeFileSync(tmp, JSON.stringify(out) + '\n')
       renameSync(tmp, file)
@@ -271,7 +377,7 @@ export function createUsageLedger(file, options = {}) {
   return {
     file,
     /** 记一次响应的 token 用量：传数字按旧口径只累计总量；传 normalizeUsage 结果时同时拆分输入/输出/缓存。 */
-    record(tokens, at = clock()) {
+    record(tokens, at = clock(), context = {}) {
       if (tokens && typeof tokens === 'object') {
         const nInput = Math.round(num(tokens.input))
         const nOutput = Math.round(num(tokens.output))
@@ -287,6 +393,21 @@ export function createUsageLedger(file, options = {}) {
         s.output += nOutput
         s.cacheRead += nCacheRead
         s.cacheWrite += nCacheWrite
+        if (tokens.cacheReported === true) s.cacheReportedResponses += 1
+        else if (tokens.cacheReported === false) s.cacheMissingResponses += 1
+        const ctx = detailContext(context)
+        if (ctx.length) {
+          const hour = detailHour(startOfHour(ts))
+          for (const [kind, id] of ctx) {
+            const d = detailBucket(hour, kind, id)
+            d.input += nInput
+            d.output += nOutput
+            d.cacheRead += nCacheRead
+            d.cacheWrite += nCacheWrite
+            if (tokens.cacheReported === true) d.cacheReportedResponses += 1
+            else if (tokens.cacheReported === false) d.cacheMissingResponses += 1
+          }
+        }
         touched(ts)
         return
       }
@@ -313,6 +434,34 @@ export function createUsageLedger(file, options = {}) {
       const s = statAt(ts)
       s.upstreamAttempts += 1
       if (event.failed) s.upstreamFailures += 1
+      const ctx = detailContext(event)
+      if (ctx.length) {
+        const failed = Boolean(event.failed)
+        const status = Number(event.status)
+        const kind = event.outcome ?? event.kind
+        const hour = detailHour(startOfHour(ts))
+        for (const [groupKind, id] of ctx) {
+          const d = detailBucket(hour, groupKind, id)
+          d.attempts += 1
+          if (!failed) continue
+          d.failedAttempts += 1
+          if (Number.isInteger(status) && status >= 100 && status < 600) {
+            const sk = String(status)
+            d.byStatus[sk] = (d.byStatus[sk] || 0) + 1
+          } else if (kind === 'timeout') d.timeouts += 1
+          else if (kind === 'network') d.netErrors += 1
+          else d.otherFailures += 1
+        }
+      }
+      touched(ts)
+    },
+    /** 记一次触发换号的上游失败归属（按池/模型统计，不是消费者请求维度）。 */
+    recordSwitch(event = {}, at = clock()) {
+      const ctx = detailContext(event)
+      if (!ctx.length) return
+      const ts = Number.isFinite(at) ? at : clock()
+      const hour = detailHour(startOfHour(ts))
+      for (const [kind, id] of ctx) detailBucket(hour, kind, id).switches += 1
       touched(ts)
     },
     /** /status 的 usageSummary：本小时 / 上小时 / 本日 / 本日预计 / 昨日 / 本月 / 上月 / 预计本月 / 近 30 天每日（tokens）。 */
@@ -364,7 +513,16 @@ export function createUsageLedger(file, options = {}) {
         trackingSince: coverStart == null ? null : new Date(coverStart).toISOString(),
         // 调用指标：本小时 / 本日 / 本月。rate 字段在分母为 0 时为 null。
         metrics: {
-          hour: metricView(rangeStats(hourKey, hourKey + HOUR_MS)),
+          hour: {
+            ...metricView(rangeStats(hourKey, hourKey + HOUR_MS)),
+            byPool: detailMapView(detailRange(hourKey, hourKey + HOUR_MS).pools),
+            byModel: detailMapView(detailRange(hourKey, hourKey + HOUR_MS).models),
+          },
+          prevHour: {
+            ...metricView(rangeStats(hourKey - HOUR_MS, hourKey)),
+            byPool: detailMapView(detailRange(hourKey - HOUR_MS, hourKey).pools),
+            byModel: detailMapView(detailRange(hourKey - HOUR_MS, hourKey).models),
+          },
           today: metricView(rangeStats(dayStart, addDays(dayStart, 1))),
           month: metricView(rangeStats(monthStart, monthEnd)),
         },
@@ -375,6 +533,7 @@ export function createUsageLedger(file, options = {}) {
     replaceBuckets(next, since) {
       hours.clear()
       stats.clear()
+      breakdown.clear()
       for (const [k, v] of Object.entries(next || {})) {
         const key = Number(k), val = Number(v)
         if (Number.isFinite(key) && Number.isFinite(val) && val > 0) hours.set(key, val)

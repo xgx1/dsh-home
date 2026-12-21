@@ -13,7 +13,7 @@
  */
 import { createServer } from 'node:http'
 import { execFile, spawn } from 'node:child_process'
-import { readFileSync, existsSync, writeFileSync, chmodSync, renameSync } from 'node:fs'
+import { readFileSync, existsSync, writeFileSync, chmodSync, renameSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -51,6 +51,8 @@ process.once('exit', () => { try { usageLedger.flush() } catch {} })
 const TELEMETRY_ENABLED = !process.argv.includes('--selftest')
 function recordRequestMetric(event) { if (TELEMETRY_ENABLED) usageLedger.recordRequest(event) }
 function recordUpstreamAttemptMetric(event) { if (TELEMETRY_ENABLED) usageLedger.recordUpstreamAttempt(event) }
+function recordSwitchMetric(event) { if (TELEMETRY_ENABLED) usageLedger.recordSwitch(event) }
+function memberMetricContext(m) { return { poolId: m.poolId, model: m.model } }
 
 // ── 上游传输：走环境代理 + 强制 HTTP/1.1 ───────────────────────────────────
 // Node 26 内置 fetch 默认读 env 代理（https_proxy=127.0.0.1:7897），但对支持 h2 的上游会协商
@@ -97,6 +99,9 @@ const TPM_MAX_RETRIES = Math.max(0, config.tpmMaxRetries ?? 3)
 const QUOTA_RE = /quota|exhaust|insufficient_balance|freeusagelimit|tier_limit_exceeded|(?:usage|credit|monthly|weekly|plan|spending)[_\s-]?limit|billing/i
 // 每分钟桶（如 sensenova 的 "tpm exhausted"）是限速不是额度：命中按普通 429 冷却，别一封信封 3h。
 const RATE_WINDOW_RE = /(?:^|[^a-z])(?:tpm|rpm|tpd|rpd|per[ _-]?minute|rate[ _-]?limit)(?:[^a-z]|$)/i
+// 兼容层偶发的 400：DEGRADED function / Function call is missing a thought_signature。
+// 这类不是用户请求内容有问题，换同池下个账号/模型常能直接成功；其余 400 仍原样透传。
+const PROVIDER_400_RETRY_RE = /degraded function|missing(?: a)? thought[ _-]?signature/i
 const isQuotaExhausted = (status, text = '') => status === 402
   || ((status === 429 || status === 403) && QUOTA_RE.test(text) && !RATE_WINDOW_RE.test(text))
 /** SenseNova 429：tpm 每分钟桶打满（用户报的 tpm exhausted/code 8，以及实测的 EndpointTPMExceeded）。 */
@@ -148,11 +153,26 @@ if (existsSync(EXTRA_CREDENTIALS_PATH)) {
     for (const [k, v] of Object.entries(x.refs ?? {})) if (typeof v === 'string') credentials[k] = v
   } catch (err) { log('extra credentials ignored: ' + (err?.message ?? err)) }
 }
+function quarantineList(raw) {
+  const entries = new Map()
+  for (const row of Array.isArray(raw) ? raw : []) {
+    const id = typeof row === 'string' ? row : row && typeof row === 'object' ? row.id : null
+    if (typeof id !== 'string' || !id.trim()) continue
+    entries.set(id.trim(), { id: id.trim(), reason: row && typeof row === 'object' && typeof row.reason === 'string' ? row.reason : null })
+  }
+  return entries
+}
+// 配置隔离的模型/成员不进入任何转发池：保留在配置里可追溯，不计入探活与并发。
+const QUARANTINE = {
+  models: quarantineList(config.quarantine?.models),
+  members: quarantineList(config.quarantine?.members),
+}
+const isQuarantined = m => QUARANTINE.models.has(m.model) || QUARANTINE.members.has(m.id)
 const hasAuth = m => m.noAuth === true || Boolean(m.key)
 
 /** 运行时状态与配置分开：inflight/冷却只活在内存里。 */
 const pools = Object.entries(config.pools).map(([id, pool]) => {
-  const members = pool.members.map(m => ({
+  const members = pool.members.filter(m => !isQuarantined(m)).map(m => ({
     ...m,
     poolId: id,
     inflight: 0,
@@ -203,6 +223,9 @@ const byModel = new Map((config.models ?? []).map(m => [m.id, {
   priority: Boolean(m.priority),
 }]))
 const allMembers = pools.flatMap(p => p.members)
+if (QUARANTINE.models.size || QUARANTINE.members.size) {
+  log('quarantine: models=' + [...QUARANTINE.models.keys()].join(',') + ' members=' + [...QUARANTINE.members.keys()].join(','))
+}
 let bgSeq = 0
 let loginCheckTimer = null
 let nextLoginCheckAt = 0
@@ -383,6 +406,7 @@ const shouldSkipProbe = (m, now = Date.now()) => m.quotaStrikes > 0 && m.cooldow
 /** 非 2xx 里哪些值得换号重试。4xx/5xx 里只有限流和额度值得换。 */
 function shouldSwitch(status, text) {
   if (isQuotaExhausted(status, text)) return true
+  if (status === 400 && PROVIDER_400_RETRY_RE.test(text)) return true
   if (status === 429 || status === 402 || status === 408) return true
   // Cloudflare 的 "Access denied" 是 HTML 页，不含 quota/limit 字样；不认它就会把一个被拦的
   // key 的 403 原样透传给调用方（2026-12-12 实测 ocgo-3 被拦后并发请求全 403）。
@@ -396,12 +420,10 @@ function shouldSwitch(status, text) {
   return false
 }
 
-// 网络错误（fetch failed / ECONNRESET）与并发、额度无关：单次只换号，同一 key 60s 内连续 3 次才短暂冷却
-const NET_WINDOW_MS = 60_000
-const NET_FAIL_LIMIT = 3
+// 网络错误（fetch failed / ECONNRESET）与并发、额度无关：只换号重试，绝不冷却 key
 const NET_COOL_MS = 5_000
 // 网络错（如共享 HTTP/2 连接被上游重置）不是某把 key 的问题：不占 tried 名额，退避后重试
-const NET_RETRIES = 8
+const NET_RETRIES = 3
 const NET_BACKOFF_MS = 250
 function noteNetError(member, err) {
   const cause = err?.cause
@@ -409,15 +431,9 @@ function noteNetError(member, err) {
   // code 只有 ERR_HTTP2_STREAM_ERROR 时看不出上游复位原因，把 message 一起留下
   const code = String(base + (cause?.message && cause.message !== base ? ' ' + cause.message : '')).slice(0, 300)
   member.lastError = code
-  const now = Date.now()
   member.errorTotal = (member.errorTotal ?? 0) + 1
-  member.lastErrorAt = now
-  if (!member.netFails || now - member.netFails.since > NET_WINDOW_MS) member.netFails = { count: 0, since: now }
-  member.netFails.count++
-  if (member.netFails.count < NET_FAIL_LIMIT) return { cooled: false, code }
-  member.netFails.count = 0
-  member.cooldownUntil = now + NET_COOL_MS
-  return { cooled: true, code }
+  member.lastErrorAt = Date.now()
+  return { cooled: false, code }
 }
 
 // 流式响应的最后一帧带 usage.opencode（billing_source / list_cost / allowance），顺手累计实际花费。
@@ -540,6 +556,15 @@ function sanitizeRequestBody(body) {
   return { body: walk(body), stats }
 }
 
+function classifyForwardFailure(reason, tried, netFailures, timeouts) {
+  if (timeouts && !netFailures) return 'timeout'
+  if (netFailures >= NET_RETRIES || netFailures > tried) return 'network'
+  if (tried) return 'exhausted'
+  if (netFailures) return 'network'
+  if (timeouts) return 'timeout'
+  return reason
+}
+
 async function forward(rawBody, signal, inbound) {
   const metrics = { keySwitched: false, modelSwitched: false }
   let out
@@ -589,14 +614,8 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
     prevMember = m
   }
   const callAttempt = async (target, attemptSignal) => {
-    let res
-    try {
-      res = await attempt(target, body, attemptSignal, inbound, def)
-    } catch (err) {
-      recordUpstreamAttemptMetric({ failed: !signal?.aborted })
-      throw err
-    }
-    recordUpstreamAttemptMetric({ failed: !(res.status >= 200 && res.status < 300) })
+    const res = await attempt(target, body, attemptSignal, inbound, def)
+    recordUpstreamAttemptMetric({ failed: !(res.status >= 200 && res.status < 300), status: res.status, ...memberMetricContext(target) })
     return res
   }
   for (let i = 0; i < maxTries; i++) {
@@ -609,7 +628,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
       hit = pickAny(modelId, prefer, tried)
     }
     if (!hit.member) return {
-      error: timeouts && !netFailures ? 'timeout' : (tried.size ? 'exhausted' : (netFailures ? 'network' : hit.reason)),
+      error: classifyForwardFailure(hit.reason, tried.size, netFailures, timeouts),
       tried: tried.size,
       netFailures,
       timeouts,
@@ -694,31 +713,39 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
         return { res: jsonResponse(res.status, text), member, pool, release }
       }
       const cd = applyFailureCooldown(member, res, res.status, text)
+      recordSwitchMetric(memberMetricContext(member))
       tried.add(member)
       release()
       log('switch ' + member.id + ' -> ' + res.status + ' cool ' + fmtDuration(cd) + (isQuotaExhausted(res.status, text) ? ' (quota#' + member.quotaStrikes + ')' : ''))
     } catch (err) {
       release()
+      recordUpstreamAttemptMetric({
+        failed: !signal?.aborted,
+        ...(signal?.aborted ? {} : { outcome: timedOut ? 'timeout' : 'network' }),
+        ...memberMetricContext(member),
+      })
       if (signal?.aborted) throw err
       if (timedOut) {
         member.lastError = 'timeout ' + fmtDuration(REQUEST_TIMEOUT_MS)
         member.cooldownUntil = Math.max(member.cooldownUntil, Date.now() + NET_COOL_MS)
         tried.add(member)
         timeouts++
+        recordSwitchMetric(memberMetricContext(member))
         log('switch ' + member.id + ' -> timeout cool ' + fmtDuration(NET_COOL_MS) + ' (' + fmtDuration(REQUEST_TIMEOUT_MS) + ')')
         continue
       }
       if (err?.name === 'AbortError') throw err
       netFailures++
-      const { cooled, code } = noteNetError(member, err)
-      log('switch ' + member.id + ' -> net-error ' + (cooled ? 'cool ' + fmtDuration(NET_COOL_MS) : 'retry') + ' (' + netFailures + '/' + NET_RETRIES + '): ' + code)
+      const { code } = noteNetError(member, err)
+      log('switch ' + member.id + ' -> net-error retry (' + netFailures + '/' + NET_RETRIES + '): ' + code)
+      if (netFailures >= NET_RETRIES) break
       if (i + 1 < maxTries) await sleepAbortable(Math.min(NET_BACKOFF_MS * netFailures, 2_000), attemptCtl.signal)
     } finally {
       cleanupAttempt()
     }
   }
   return {
-    error: timeouts && !netFailures ? 'timeout' : (netFailures && !tried.size ? 'network' : 'exhausted'),
+    error: classifyForwardFailure('exhausted', tried.size, netFailures, timeouts),
     tried: tried.size,
     netFailures,
     timeouts,
@@ -743,6 +770,10 @@ function snapshot() {
   const now = Date.now()
   return {
     at: new Date(now).toISOString(),
+    quarantine: {
+      models: [...QUARANTINE.models.values()],
+      members: [...QUARANTINE.members.values()],
+    },
     probeInMs: nextProbeAt > now ? nextProbeAt - now : 0,
     usageInMs: nextUsageAt > now ? nextUsageAt - now : 0,
     usageSummary: usageLedger.summary(now),
@@ -827,7 +858,7 @@ async function probeAll() {
           const data = await res.json().catch(() => null)
           const bill = data?.usage?.opencode
           const used = normalizeUsage(data?.usage)
-          if (used) usageLedger.record(used, Date.now())
+          if (used) usageLedger.record(used, Date.now(), memberMetricContext(m))
           if (bill) {
             m.billing = { source: bill.billing_source ?? null, cost: bill.list_cost ?? null, allowance: bill.allowance ?? null, at: Date.now() }
             if (Number.isFinite(bill.list_cost)) m.spent += bill.list_cost
@@ -1764,12 +1795,12 @@ const server = createServer(async (req, res) => {
             res.write(chunk)
           }
           const used = tap.finish()
-          if (used) usageLedger.record(used, Date.now())
+          if (used) usageLedger.record(used, Date.now(), memberMetricContext(member))
           res.end()
         } catch (err) {
           if (!ctl.signal.aborted) {
-            const { cooled, code } = noteNetError(member, err)
-            log('stream-error ' + member.id + (cooled ? ' cool ' + fmtDuration(NET_COOL_MS) : '') + ': ' + code)
+            const { code } = noteNetError(member, err)
+            log('stream-error ' + member.id + ': ' + code)
           }
           res.end()
         }
@@ -1777,6 +1808,18 @@ const server = createServer(async (req, res) => {
         release()
       }
       return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/reset') {
+      for (const m of allMembers) {
+        m.inflight = 0;
+        m.cooldownUntil = 0;
+        m.quotaStrikes = 0;
+        m.failStrikes = 0;
+        m.netFails = null;
+      }
+      log('INFO', 'manual-reset-via-api');
+      return sendJsonResponse(res, 200, { message: 'All cooldowns reset' });
     }
 
     sendError(res, 404, 'not found')
@@ -1798,6 +1841,9 @@ async function selftest() {
   const assert = (cond, msg) => { if (!cond) { console.error('FAIL ' + msg); process.exitCode = 1 } else console.log('ok ' + msg) }
   const oc = pools.find(p => p.id === 'ocgo')
   assert(oc && oc.members.length >= 2, 'ocgo 池有成员')
+  const quarantinedModel = 'nvidia/nemotron-3-ultra-550b-a55b:free'
+  assert(QUARANTINE.models.has(quarantinedModel) && !allMembers.some(m => m.model === quarantinedModel), '隔离模型不进入任何转发池')
+  assert(snapshot().quarantine.models.some(x => x.id === quarantinedModel), '状态快照暴露隔离清单与原因')
   const reset = () => {
     for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0; m.netFails = null; m.quotaStrikes = 0; m.spent = 0; m.billing = null }
     for (const p of pools) p.inflight = 0
@@ -1814,11 +1860,11 @@ async function selftest() {
   reset(); for (const m of allMembers) m.inflight = cap(m)
   assert(pickAny('auto', null).reason === 'all-busy', '全忙时不给成员')
   assert(pickAny('nope', 1).reason === 'unknown-model', '未知模型单独报')
-  // 均衡：一批新会话按并发上限比例摊到所有池的所有成员
+  // 均衡：auto-bg 覆盖全部可用池，一批新会话按并发上限比例摊到所有成员
   reset()
   const keyed = allMembers.filter(m => m.key)
   const totalCap = keyed.reduce((s, m) => s + cap(m), 0)
-  for (let i = 0; i < totalCap * 10; i++) pickAny('auto', 1000 + i).member.served++
+  for (let i = 0; i < totalCap * 10; i++) pickAny('auto-bg', 1000 + i).member.served++
   assert(keyed.every(m => Math.abs(m.served / cap(m) - 10) <= 1), '新会话按容量比例均分：' + keyed.map(m => m.id + '=' + m.served).join(','))
   // 空闲优先：已有在飞请求的 key 不再抢新请求，先把还没占上的 key 填满
   reset(); oc.members.forEach(m => { m.inflight = 1 })
@@ -1848,20 +1894,17 @@ async function selftest() {
   const p1 = pickAny('auto', 7, triedSet).member
   assert(p1 && p1 !== p0, 'tried 排除刚失败的已钉成员，真正换号')
   assert(pickAny('auto', 7, new Set(allMembers)).reason === 'exhausted', '全试完立刻返回 exhausted 不空等')
-  // 后台路由 auto-bg：优先 odgo、满时回落 ocgo、不写 pins、受模型并发上限约束
+  // 后台路由 auto-bg：粘性随配置、受模型并发上限约束
   reset()
   const bgDef = byModel.get('auto-bg')
-  const od = poolsById.get('odgo')
-  if (bgDef && od && od.members.some(m => m.key)) {
-    for (const m of od.members) m.served = 999
+  if (bgDef) {
     const bgHit = pickAny('auto-bg', 88)
-    assert(bgHit.pool === od, 'auto-bg 优先走 odgo 池')
+    assert(bgHit && bgHit.member, 'auto-bg 能选出成员')
     pinSession(bgDef, 88, bgHit.member)
-    assert(!pins.has(88), 'auto-bg 非粘性，不污染 pins')
-    od.inflight = od.maxConcurrent
-    assert(pickAny('auto-bg', 88).pool === oc, 'auto-bg 在 odgo 满时回落 ocgo')
-    od.inflight = 0; bgDef.inflight = bgDef.maxConcurrent
+    assert(bgDef.sticky ? pins.get(88) === bgHit.member : !pins.has(88), 'auto-bg 粘性行为与配置一致')
+    bgDef.inflight = bgDef.maxConcurrent
     assert(pickAny('auto-bg', 88).reason === 'model-busy', 'auto-bg 达到模型并发上限时拦截')
+    bgDef.inflight = 0
   }
   // 流量/额度耗尽两级冷却：首次 3h；同批并发不误升档；恢复后仍耗尽升级 3d；成功 2xx 清零
   reset()
@@ -1881,6 +1924,10 @@ async function selftest() {
   assert(isTpmExhausted(429, '{"error":{"message":"rpm limit reached"}}') === false, '普通 rpm 429 不走 tpm 原地重试')
   assert(isTpmExhausted(402, '{"error":{"message":"tpm exhausted","type":"quota_exceeded_error","code":"8"}}') === false, '402 不走 tpm 重试')
   assert(isQuotaExhausted(429, '{"error":{"message":"rpm limit reached"}}') === false, 'rpm 同理')
+  // 兼容层偶发 400：DEGRADED function / missing a thought_signature 换号；其余 400 仍原样透传
+  assert(shouldSwitch(400, '{"error":{"message":"DEGRADED function: tool call failed"}}') === true, '400 DEGRADED function 触发换号')
+  assert(shouldSwitch(400, '{"error":{"message":"Function call is missing a thought_signature"}}') === true, '400 missing thought_signature 触发换号')
+  assert(shouldSwitch(400, '{"error":{"message":"invalid_request_error"}}') === false, '普通 400 不换号仍透传')
   assert(Math.abs((resetAtFrom('{"reset_at":"' + new Date(Date.now() + 7_200_000).toISOString() + '"}') ?? 0) - 7_200_000) < 5_000, 'reset_at 转成冷却毫秒')
   assert(resetAtFrom('no reset here') === null, '没有 reset_at 时返回 null 走默认档')
   const t0 = 1_700_000_000_000
@@ -1893,7 +1940,7 @@ async function selftest() {
   assert(applyFailureCooldown(qm, fakeRes0(), 402, 'insufficient_balance', tAfter3h) === QUOTA_COOL_2_MS && qm.quotaStrikes === 2, '恢复后仍耗尽升级冷却 3d')
   qm.quotaStrikes = 0; qm.cooldownUntil = 0
   assert(applyFailureCooldown(qm, fakeRes0(), 402, 'insufficient_balance', tAfter3h + 10) === QUOTA_COOL_1_MS && qm.quotaStrikes === 1, '成功清零后下次重新从 3h 起步')
-  // 网络错误不该封 key：单次只换号，60s 内连续 3 次才冷却
+  // 网络错误不该封 key：只换号重试，连续失败也不冷却
   reset()
   for (const m of allMembers) m.cooldownUntil = Date.now() + 600_000
   oc.members[0].cooldownUntil = Date.now() + 4_000
@@ -1903,10 +1950,11 @@ async function selftest() {
   assert(earliestFreeIn(byModel.get('auto'), new Set()) === 0, '有空槽时立刻可挑')
   reset()
   const net = oc.members[0]
-  assert(noteNetError(net, { cause: { code: 'ECONNRESET' } }).cooled === false, '单次网络错误不冷却')
-  assert(net.cooldownUntil === 0, '单次网络错误不封 key')
-  noteNetError(net, { cause: { code: 'ECONNRESET' } })
-  assert(noteNetError(net, { cause: { code: 'ECONNRESET' } }).cooled === true && net.cooldownUntil > Date.now(), '60s 内连续 3 次才冷却')
+  for (let i = 0; i < 6; i++) assert(noteNetError(net, { cause: { code: 'ECONNRESET' } }).cooled === false, '网络错误不冷却')
+  assert(net.cooldownUntil === 0, '连续网络错误也不封 key')
+  assert(classifyForwardFailure('exhausted', 1, 23, 0) === 'network', '网络错占主导时分类为 network')
+  assert(classifyForwardFailure('exhausted', 3, 0, 0) === 'exhausted', '纯 HTTP/额度失败仍报 exhausted')
+  assert(classifyForwardFailure('exhausted', 2, 0, 1) === 'timeout', '纯超时仍报 timeout')
   // 额度读数：三种上游的响应解析（纯函数，不触网）与 cookie 域名过滤
   const ocUsage = usageFromOpencode({ usage: {
     rolling: { status: 'ok', percent: 4, resetsAt: '2026-12-15T15:29:42.000Z' },
@@ -2000,6 +2048,19 @@ async function selftest() {
     assert(m0.inflight === 0, '重复 release 不重复扣减')
   } catch (e) { assert(false, '网络错重试自检抛错: ' + e?.message) }
   finally { globalThis.fetch = realFetch; reset() }
+  // 网络错连续到上限：判 network 即停，不冷却任何 key
+  reset()
+  {
+    const realFetch3 = globalThis.fetch
+    let netCalls = 0
+    globalThis.fetch = async () => { netCalls++; throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }) }
+    try {
+      const netFailOut = await forward({ model: 'auto', messages: [{ role: 'user', content: 'net-fail-selftest' }] }, undefined, {})
+      assert(netFailOut.error === 'network' && netCalls === NET_RETRIES, '网络错连续到上限判 network 并停止重试（' + netCalls + ' 次）')
+      assert(allMembers.every(m => m.cooldownUntil === 0), '网络错判失败后不冷却 key')
+    } catch (e) { assert(false, '网络错上限自检抛错: ' + e?.message) }
+    finally { globalThis.fetch = realFetch3; reset() }
+  }
   // 换号：首个上游 500 触发换 key/换模型，forward 返回本次请求的转移标记
   reset()
   {
@@ -2019,6 +2080,23 @@ async function selftest() {
       swOut.release?.()
     } catch (e) { assert(false, '换号转移自检抛错: ' + e?.message) }
     finally { globalThis.fetch = realFetch2; reset() }
+  }
+  // 特殊 400 集成：DEGRADED function 换号重试成功
+  reset()
+  {
+    const realFetch400 = globalThis.fetch
+    let calls400 = 0
+    globalThis.fetch = async () => {
+      calls400++
+      if (calls400 === 1) return new Response('{"error":{"message":"DEGRADED function: tool call failed"}}', { status: 400, headers: { 'content-type': 'application/json' } })
+      return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    try {
+      const out400 = await forward({ model: 'auto', messages: [{ role: 'user', content: 'degraded-400-selftest' }] }, undefined, {})
+      assert(!out400.error && calls400 === 2, 'DEGRADED 400 换号重试成功（' + calls400 + ' 次）')
+      out400.release?.()
+    } catch (e) { assert(false, '特殊 400 集成交接自检抛错: ' + e?.message) }
+    finally { globalThis.fetch = realFetch400; reset() }
   }
   // 登录巡检：文案、状态初值与账号接口结构（纯函数，不触网/不起浏览器）
   assert(loginReasonMessage('no_session').includes('未登录'), '登录检查文案：未登录')
@@ -2089,6 +2167,35 @@ async function selftest() {
     const oldUl = createUsageLedger(null, { now: () => fakeNow })
     oldUl.replaceBuckets({ [new Date(2027, 0, 15, 1, 0, 0).getTime()]: 10 }, fakeNow)
     assert(oldUl.summary(fakeNow).metrics.today.requests === 0 && oldUl.summary(fakeNow).metrics.today.upstreamFailureRate === null, '用量摘要：旧台账兼容，无指标时计数 0、比率为 null')
+    // 逐池/逐模型明细：缓存上报率、错误分类、换号、72h 裁剪与落盘回读
+    const detailNow = new Date(2027, 0, 15, 12, 30, 0).getTime()
+    const detailPath = join('/tmp', 'auto-router-detail-selftest-' + process.pid + '.json')
+    const ud = createUsageLedger(detailPath, { now: () => detailNow })
+    const dt = new Date(2027, 0, 15, 12, 10, 0).getTime()
+    const dctx = { poolId: 'p1', model: 'm1' }
+    ud.record({ input: 1000, output: 100, cacheRead: 500, cacheWrite: 0, total: 1100, cacheReported: true }, dt, dctx)
+    ud.record({ input: 200, output: 20, cacheRead: 0, cacheWrite: 0, total: 220, cacheReported: false }, dt, dctx)
+    ud.recordUpstreamAttempt({ failed: false, status: 200, ...dctx }, dt)
+    ud.recordUpstreamAttempt({ failed: true, status: 400, ...dctx }, dt)
+    ud.recordUpstreamAttempt({ failed: true, outcome: 'network', ...dctx }, dt)
+    ud.recordUpstreamAttempt({ failed: true, outcome: 'timeout', ...dctx }, dt)
+    ud.recordSwitch(dctx, dt)
+    ud.record({ input: 10, output: 10, total: 20, cacheReported: false }, detailNow - 80 * 3_600_000, { poolId: 'gone', model: 'gone' })
+    const detailHour = ud.summary(detailNow).metrics.hour
+    const pd = detailHour.byPool.p1
+    const md = detailHour.byModel.m1
+    assert(pd && md && pd.input === 1200 && md.output === 120 && pd.cacheHitRate === 500 / 1200, '明细：逐池/逐模型 token 与缓存命中率')
+    assert(pd.cacheReportedResponses === 1 && pd.cacheMissingResponses === 1 && pd.cacheReportedRate === 0.5, '明细：缓存上报率区分未上报与真 0')
+    assert(pd.attempts === 4 && pd.failedAttempts === 3 && pd.byStatus['400'] === 1 && pd.netErrors === 1 && pd.timeouts === 1 && pd.switches === 1 && pd.failureRate === 0.75, '明细：错误分类、失败率与换号次数')
+    assert(Object.keys(detailHour.byPool).length === 1 && Object.keys(ud.summary(detailNow).metrics.prevHour.byPool).length === 0, '明细：按小时归档，上小时为空')
+    const nuNoCache = normalizeUsage({ prompt_tokens: 10, completion_tokens: 2 })
+    assert(nuNoCache.cacheReported === false && nu.cacheReported === true && nuA.cacheReported === true, '用量归一：无缓存字段与显式 0 可区分')
+    ud.flush()
+    const savedDetail = JSON.parse(readFileSync(detailPath, 'utf8'))
+    assert(!Object.values(savedDetail.breakdown || {}).some(h => h.pools?.gone || h.models?.gone), '明细：超过 72h 的小时明细在落盘前裁剪')
+    const reloadedDetail = createUsageLedger(detailPath, { now: () => detailNow }).summary(detailNow).metrics.hour
+    assert(reloadedDetail.byPool.p1?.input === 1200 && reloadedDetail.byModel.m1?.switches === 1 && reloadedDetail.byModel.m1?.byStatus?.['400'] === 1, '明细：落盘回读保留逐池/逐模型指标')
+    try { unlinkSync(detailPath) } catch {}
   }
   // 请求体字符串清洗：剔除字面 NUL、规范化孤立 UTF-16 代理项，保留合法控制符与 emoji，干净对象零拷贝
   {

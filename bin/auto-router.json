@@ -6,6 +6,15 @@
   "waitMs": 240000,
   "probeIntervalMs": 3600000,
   "probe": true,
+  "quarantine": {
+    "models": [
+      {
+        "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "reason": "2026-12-21 实测 44/44 上游尝试失败（36 次 400 DEGRADED function，8 次 429 无可用号），暂不参与转发与探活"
+      }
+    ],
+    "members": []
+  },
   "pools": {
     "ocgo": {
       "label": "OpenCode Go（3 个 org）",
