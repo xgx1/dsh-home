@@ -293,6 +293,12 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
 
 ## 运维备忘（从 AGENTS.md 挪入，2026-12-19）
 
+### opencode 美国出口（oc-useu，7898）
+
+- 生成器：`python3 ~/.dsh/bin/oc-useu-regen.py` 从 Clash Verge 运行配置抽取 `🇺🇸` 节点，写 `~/.config/oc-useu/config.yaml`（0600）。`~/.config/oc-useu/backup-nodes.yaml` 是本地不入库的备用节点列表（mihomo 代理 YAML，0600）；当前主用 `fqdaisuki.com` 的 4 个 AnyTLS 中转节点，备用为 `qos.onl` 的 2 个 VMess 节点。换订阅或改备用后重生成，再 `systemctl --user restart oc-useu-proxy.service`，或通过 `~/.config/oc-useu/mihomo.sock` 发 `PUT /configs?force=true` 热重载。
+- 结构：`US-PRIMARY`（主节点 load-balance round-robin）→ `US-BACKUP`（独立备用）→ `US`（fallback）。三组都用 `https://opencode.ai/` 做健康检查（`interval: 30`、`timeout: 10000`、`max-failed-times: 1`、`lazy: false`）；死节点会被 round-robin 跳过，主组不可用时 fallback 自动切到备用组。
+- 2026-12-21 事故：主池无健康检查，轮询到长期失败的 V3 流媒体中转仍继续重试（`failed to create session`），把网络错误带到 auto-router；补健康检查并增加独立备用后连续 10 次 `https://opencode.ai/` 请求 10/10 HTTP 200，且健康检查显示 `US-PRIMARY`/`US-BACKUP` 均 alive。
+
 ### Windows：自动路由与重建判据
 
 - Windows 计划任务：`dsh-web`（3080）与 `dsh-auto-router`（10003）；重装/修复 `deploy\windows\install-dsh-auto-router-task.ps1`；体检 `curl http://127.0.0.1:10003/status`；配置 `bin/auto-router.json`（Linux）/`bin/auto-router.windows.json`；日志 `~/.dsh/logs/auto-router.log`。脚本与计划任务一律 `pwsh.exe`（PowerShell 7），不用 `powershell.exe`（5.1 卸载不掉，只保证没有东西去调它）。
