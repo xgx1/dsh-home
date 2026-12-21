@@ -71,6 +71,9 @@ importers:
       dsh-ptc-lean:
         specifier: link:/home/sx/projects/dsh-ptc-lean
         version: link:/home/sx/projects/dsh-ptc-lean
+      dsh-scoped-input:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-scoped-input
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-scoped-input
       dsh-skill-evolve:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-evolve
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-evolve
@@ -86,15 +89,15 @@ importers:
       dsh-skillopt:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt
-      dsh-scoped-input:
-        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-scoped-input
-        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-scoped-input
       dsh-task-manager:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
       dsh-view-panel:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel
+      dsh-voice-target:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-voice-target
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-voice-target
 
 packages:
 
