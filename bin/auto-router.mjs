@@ -467,10 +467,83 @@ async function attempt(member, body, signal, inbound, modelDef) {
   return res
 }
 
-async function forward(body, signal, inbound) {
-  const modelId = body?.model
+const LONE_SURROGATE_TEST_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+
+/** 清洗字符串中的字面 NUL（\u0000）与孤立 UTF-16 代理项：NVIDIA 等上游遇 NUL 直接 400 Invalid request，遇孤立代理项 422 content safety。 */
+function sanitizeStringValue(s, stats) {
+  const hasNul = s.includes('\u0000')
+  const malformed = typeof s.isWellFormed === 'function' ? !s.isWellFormed() : LONE_SURROGATE_TEST_RE.test(s)
+  if (!hasNul && !malformed) return s
+  let out = s
+  // 先规范化孤立代理项再剥离 NUL，避免 \uD800\u0000\uDC00 剥离后误拼成合法代理对
+  if (malformed) {
+    const matches = out.match(LONE_SURROGATE_RE)
+    stats.surrogates += matches ? matches.length : 1
+    out = typeof out.toWellFormed === 'function' ? out.toWellFormed() : out.replace(LONE_SURROGATE_RE, '\uFFFD')
+  }
+  if (hasNul) {
+    let n = 0
+    for (let i = out.indexOf('\u0000'); i !== -1; i = out.indexOf('\u0000', i + 1)) n++
+    stats.nuls += n
+    out = out.replaceAll('\u0000', '')
+  }
+  return out
+}
+
+/** 写时复制递归清洗请求体 JSON 字符串：干净分支零拷贝返回原引用，脏字符串按需净化并统计计数。 */
+function sanitizeRequestBody(body) {
+  const stats = { nuls: 0, surrogates: 0 }
+  const setProp = (obj, key, val) => {
+    if (key === '__proto__') Object.defineProperty(obj, key, { value: val, enumerable: true, writable: true, configurable: true })
+    else obj[key] = val
+  }
+  const walk = (v) => {
+    if (typeof v === 'string') return sanitizeStringValue(v, stats)
+    if (Array.isArray(v)) {
+      let next = null
+      for (let i = 0; i < v.length; i++) {
+        const nv = walk(v[i])
+        if (nv !== v[i]) {
+          if (!next) next = v.slice()
+          next[i] = nv
+        }
+      }
+      return next ?? v
+    }
+    if (v && typeof v === 'object') {
+      let next = null
+      const keys = Object.keys(v)
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]
+        const nk = sanitizeStringValue(k, stats)
+        const val = v[k]
+        const nv = walk(val)
+        if (nk !== k || nv !== val) {
+          if (!next) {
+            next = {}
+            for (let j = 0; j < i; j++) setProp(next, keys[j], v[keys[j]])
+          }
+          setProp(next, nk, nv)
+        } else if (next) {
+          setProp(next, k, val)
+        }
+      }
+      return next ?? v
+    }
+    return v
+  }
+  return { body: walk(body), stats }
+}
+
+async function forward(rawBody, signal, inbound) {
+  const modelId = rawBody?.model
   const def = byModel.get(modelId)
   if (!def) return { error: 'unknown-model' }
+  const { body, stats: sanitized } = sanitizeRequestBody(rawBody)
+  if (sanitized.nuls > 0 || sanitized.surrogates > 0) {
+    log('sanitize model=' + def.id + ' nuls=' + sanitized.nuls + ' surrogates=' + sanitized.surrogates)
+  }
   if (def.forceReasoningEffort && !def.effortLogged) {
     def.effortLogged = true
     log('effort-pin ' + def.id + ' -> reasoning_effort=' + def.forceReasoningEffort)
@@ -577,6 +650,7 @@ async function forward(body, signal, inbound) {
       }
       member.lastError = res.status + ' ' + text.slice(0, 240)
       if (!shouldSwitch(res.status, text)) {
+        log('passthrough ' + member.id + ' -> ' + res.status + ' ' + text.replace(/\s+/g, ' ').slice(0, 200))
         return { res: jsonResponse(res.status, text), member, pool, release }
       }
       const cd = applyFailureCooldown(member, res, res.status, text)
@@ -1935,6 +2009,55 @@ async function selftest() {
     const us4 = ul4.summary(fakeNow3)
     assert(us4.trackingSince === new Date(2027, 0, 14, 0, 0, 0).toISOString(), '用量摘要：回填 since 晚于最早桶时覆盖起点取最早桶（实际 ' + us4.trackingSince + '）')
     assert(us4.monthForecast === 10333, '用量摘要：回填后按最早桶起的 1.5 天覆盖外推 10333（实际 ' + us4.monthForecast + '）')
+  }
+  // 请求体字符串清洗：剔除字面 NUL、规范化孤立 UTF-16 代理项，保留合法控制符与 emoji，干净对象零拷贝
+  {
+    const cleanReq = { model: 'auto', messages: [{ role: 'user', content: 'ok\t\n\r\u001b[31mred\u001b[0m😀🙈\\u0000' }] }
+    const rClean = sanitizeRequestBody(cleanReq)
+    assert(rClean.body === cleanReq && rClean.stats.nuls === 0 && rClean.stats.surrogates === 0, '请求清洗：干净对象零拷贝且保留合法控制符/emoji/转义字面量')
+    const dirtyReq = {
+      model: 'auto',
+      messages: [
+        { role: 'user', content: 'hi 😀' },
+        { role: 'tool', tool_call_id: 'tc_1', content: [{ type: 'text', text: 'prefix\u0000zstd:abc\u0000tail' }] },
+        { role: 'assistant', content: 'lone high \uD800 and low \uDC00 end' },
+      ],
+      meta: { ['k\u0000ey']: 'v\u0000al' },
+    }
+    const rDirty = sanitizeRequestBody(dirtyReq)
+    assert(rDirty.body !== dirtyReq, '请求清洗：脏对象写时复制不改原对象')
+    assert(dirtyReq.messages[1].content[0].text.includes('\u0000'), '请求清洗：原输入对象未被原地修改')
+    assert(rDirty.stats.nuls === 4 && rDirty.stats.surrogates === 2, '请求清洗：精确统计 NUL 与孤立代理项个数')
+    assert(rDirty.body.messages[0] === dirtyReq.messages[0], '请求清洗：同级干净分支保持零拷贝引用')
+    assert(rDirty.body.messages[1].content[0].text === 'prefixzstd:abctail', '请求清洗：剔除所有字面 NUL')
+    assert(rDirty.body.messages[2].content === 'lone high \uFFFD and low \uFFFD end', '请求清洗：孤立代理项转为 U+FFFD')
+    assert(rDirty.body.meta.key === 'val', '请求清洗：脏对象键名同步清洗')
+    const rSplitPair = sanitizeRequestBody({ text: '\uD800\u0000\uDC00' })
+    assert(rSplitPair.body.text === '\uFFFD\uFFFD' && rSplitPair.stats.nuls === 1 && rSplitPair.stats.surrogates === 2, '请求清洗：被 NUL 隔开的孤立高低代理不误拼成合法代理对')
+    // forward 集成：进入上游前清洗 NUL/孤立代理项，且上游 400 保持透传不误换号
+    reset()
+    for (const m of allMembers) if (m !== m0) m.inflight = cap(m)
+    const savedFetch = globalThis.fetch
+    let sentJson = null
+    let calls = 0
+    globalThis.fetch = async (_url, init) => {
+      calls++
+      sentJson = init.body
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    try {
+      const outOk = await forward({ model: 'auto', messages: [{ role: 'user', content: 'clean-anchor' }, { role: 'tool', content: '\u0000zstd:payload\uD800' }] }, undefined, {})
+      assert(!outOk.error && outOk.res.status === 200, 'forward 清洗集成：含 NUL 与孤立代理项请求正常完成')
+      assert(sentJson && !sentJson.includes('\\u0000') && !sentJson.includes('\\ud800') && sentJson.includes('zstd:payload\uFFFD'), 'forward 清洗集成：发往上游 JSON 已移除 NUL 并规范化代理项')
+      outOk.release?.()
+      calls = 0
+      globalThis.fetch = async () => { calls++; return new Response('{"message":"Invalid request","code":400}', { status: 400, headers: { 'content-type': 'application/json' } }) }
+      const out400 = await forward({ model: 'auto', messages: [{ role: 'user', content: 'bad-400-anchor' }] }, undefined, {})
+      assert(!out400.error && out400.res.status === 400 && calls === 1, 'forward 400 透传：不误换号重试，原样返回 400')
+      out400.release?.()
+    } finally {
+      globalThis.fetch = savedFetch
+    }
   }
   console.log('selftest done')
 }
