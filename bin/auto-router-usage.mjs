@@ -160,11 +160,11 @@ function metricView(s) {
 }
 
 function emptyDetail() {
-  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheReportedResponses: 0, cacheMissingResponses: 0, attempts: 0, failedAttempts: 0, netErrors: 0, timeouts: 0, otherFailures: 0, switches: 0, byStatus: {} }
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheReportedResponses: 0, cacheMissingResponses: 0, requests: 0, attempts: 0, failedAttempts: 0, netErrors: 0, timeouts: 0, otherFailures: 0, switches: 0, byStatus: {} }
 }
 const DETAIL_NUM_KEYS = Object.keys(emptyDetail()).filter(k => k !== 'byStatus')
 function detailBucket(hour, kind, id) {
-  const group = hour[kind]
+  const group = hour[kind] || (hour[kind] = {})
   if (!group[id]) group[id] = emptyDetail()
   return group[id]
 }
@@ -172,6 +172,7 @@ function detailContext(event) {
   if (!event || typeof event !== 'object') return []
   const ctx = []
   if (typeof event.poolId === 'string' && event.poolId) ctx.push(['pools', event.poolId])
+  if (typeof event.memberId === 'string' && event.memberId) ctx.push(['members', event.memberId])
   if (typeof event.model === 'string' && event.model) ctx.push(['models', event.model])
   return ctx
 }
@@ -244,7 +245,7 @@ export function createUsageLedger(file, options = {}) {
         for (const [k, v] of Object.entries(rawBreakdown)) {
           const key = Number(k)
           if (!Number.isFinite(key) || !v || typeof v !== 'object') continue
-          for (const kind of ['pools', 'models']) {
+          for (const kind of ['pools', 'members', 'models']) {
             const group = v[kind]
             if (!group || typeof group !== 'object' || Array.isArray(group)) continue
             for (const [id, raw] of Object.entries(group)) {
@@ -272,16 +273,16 @@ export function createUsageLedger(file, options = {}) {
 
   function detailHour(key) {
     let h = breakdown.get(key)
-    if (!h) { h = { pools: {}, models: {} }; breakdown.set(key, h) }
+    if (!h) { h = { pools: {}, members: {}, models: {} }; breakdown.set(key, h) }
     return h
   }
 
   function detailRange(lo, hi) {
-    const out = { pools: {}, models: {} }
+    const out = { pools: {}, members: {}, models: {} }
     for (const [key, h] of breakdown) {
       if (key < lo || key >= hi) continue
-      for (const kind of ['pools', 'models']) {
-        for (const [id, d] of Object.entries(h[kind])) addDetail(detailBucket(out, kind, id), d)
+      for (const kind of ['pools', 'members', 'models']) {
+        for (const [id, d] of Object.entries(h[kind] || {})) addDetail(detailBucket(out, kind, id), d)
       }
     }
     return out
@@ -320,9 +321,9 @@ export function createUsageLedger(file, options = {}) {
       const breakdownOut = {}
       for (const [key, h] of [...breakdown.entries()].sort((a, b) => a[0] - b[0])) {
         const groups = {}
-        for (const kind of ['pools', 'models']) {
+        for (const kind of ['pools', 'members', 'models']) {
           const gm = {}
-          for (const [id, d] of Object.entries(h[kind])) {
+          for (const [id, d] of Object.entries(h[kind] || {})) {
             const compact = compactDetail(d)
             if (compact) gm[id] = compact
           }
@@ -404,6 +405,7 @@ export function createUsageLedger(file, options = {}) {
             d.output += nOutput
             d.cacheRead += nCacheRead
             d.cacheWrite += nCacheWrite
+            d.requests += 1
             if (tokens.cacheReported === true) d.cacheReportedResponses += 1
             else if (tokens.cacheReported === false) d.cacheMissingResponses += 1
           }
@@ -516,11 +518,13 @@ export function createUsageLedger(file, options = {}) {
           hour: {
             ...metricView(rangeStats(hourKey, hourKey + HOUR_MS)),
             byPool: detailMapView(detailRange(hourKey, hourKey + HOUR_MS).pools),
+            byMember: detailMapView(detailRange(hourKey, hourKey + HOUR_MS).members),
             byModel: detailMapView(detailRange(hourKey, hourKey + HOUR_MS).models),
           },
           prevHour: {
             ...metricView(rangeStats(hourKey - HOUR_MS, hourKey)),
             byPool: detailMapView(detailRange(hourKey - HOUR_MS, hourKey).pools),
+            byMember: detailMapView(detailRange(hourKey - HOUR_MS, hourKey).members),
             byModel: detailMapView(detailRange(hourKey - HOUR_MS, hourKey).models),
           },
           today: metricView(rangeStats(dayStart, addDays(dayStart, 1))),

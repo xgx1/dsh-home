@@ -13,7 +13,64 @@
         "reason": "2026-12-21 实测 44/44 上游尝试失败（36 次 400 DEGRADED function，8 次 429 无可用号），暂不参与转发与探活"
       }
     ],
-    "members": []
+    "members": [
+      {
+        "id": "odgo-1",
+        "reason": "2026-12-21 巡检实测 402 余额/额度耗尽；临时隔离，额度重置后手动删除本项并重载"
+      },
+      {
+        "id": "odgo-2",
+        "reason": "2026-12-21 巡检实测 402 余额/额度耗尽；临时隔离，额度重置后手动删除本项并重载"
+      },
+      {
+        "id": "sns-1",
+        "reason": "2026-12-21 巡检实测 429 token plan entitlement exhausted；临时隔离至重置"
+      },
+      {
+        "id": "sensenova--sensenova_6_9_flash",
+        "reason": "2026-12-21 巡检实测 429 token plan entitlement exhausted；临时隔离至重置"
+      },
+      {
+        "id": "stepfun--step_5",
+        "reason": "2026-12-21 巡检实测 402 exceeded quota；临时隔离至重置"
+      },
+      {
+        "id": "google-ai-studio--gemini_4_helium",
+        "reason": "2026-12-21 巡检实测 429 quota exceeded；临时隔离至 Google 配额重置"
+      },
+      {
+        "id": "google-ai-studio--gemini_helium",
+        "reason": "2026-12-21 巡检实测 429 quota exceeded；临时隔离至 Google 配额重置"
+      },
+      {
+        "id": "google-ai-studio--gemini_3_flash_preview",
+        "reason": "2026-12-21 巡检实测 429 quota exceeded；临时隔离至 Google 配额重置"
+      },
+      {
+        "id": "cohere-api--command_a_plus_05_2026",
+        "reason": "2026-12-21 巡检实测 429 Trial key 1000 calls/月；临时隔离至月度重置"
+      },
+      {
+        "id": "ovhcloud--deepseek_v4_1_flash_1017",
+        "reason": "2026-12-21 巡检实测 429 API rate limit exceeded；临时隔离至额度重置"
+      },
+      {
+        "id": "ovhcloud--qwen3_6_27b",
+        "reason": "2026-12-21 巡检实测 429 API rate limit exceeded；临时隔离至额度重置"
+      },
+      {
+        "id": "openrouter--nvidia_nemotron_3_nano_omni_30b_a3b_reasoning_free",
+        "reason": "2026-12-21 巡检实测 429 free-models-per-day 日额度耗尽；临时隔离至日配额重置"
+      },
+      {
+        "id": "openrouter--nvidia_nemotron_3_5_super_vl_free",
+        "reason": "2026-12-21 巡检实测 429 free-models-per-day 日额度耗尽；临时隔离至日配额重置"
+      },
+      {
+        "id": "openrouter--nvidia_nemotron_3_ultra_550b_a55b_free",
+        "reason": "2026-12-21 巡检实测 429 free-models-per-day 日额度耗尽；同时被上方模型级隔离覆盖"
+      }
+    ]
   },
   "pools": {
     "ocgo": {

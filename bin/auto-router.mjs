@@ -52,7 +52,7 @@ const TELEMETRY_ENABLED = !process.argv.includes('--selftest')
 function recordRequestMetric(event) { if (TELEMETRY_ENABLED) usageLedger.recordRequest(event) }
 function recordUpstreamAttemptMetric(event) { if (TELEMETRY_ENABLED) usageLedger.recordUpstreamAttempt(event) }
 function recordSwitchMetric(event) { if (TELEMETRY_ENABLED) usageLedger.recordSwitch(event) }
-function memberMetricContext(m) { return { poolId: m.poolId, model: m.model } }
+function memberMetricContext(m) { return { poolId: m.poolId, memberId: m.id, model: m.model } }
 
 // ── 上游传输：走环境代理 + 强制 HTTP/1.1 ───────────────────────────────────
 // Node 26 内置 fetch 默认读 env 代理（https_proxy=127.0.0.1:7897），但对支持 h2 的上游会协商
@@ -262,7 +262,7 @@ function loadPins() {
       const memberId = Array.isArray(v) ? v[1] : v?.memberId
       const pool = poolsById.get(poolId)
       const m = pool?.members.find(x => x.id === memberId)
-      if (pool && m) { pins.set(Number(sid), m); n++ }
+      if (pool && m && m.cooldownUntil <= Date.now()) { pins.set(Number(sid), m); n++ }
     }
     log('pins loaded: ' + n)
   } catch (err) { log('pins load ignored: ' + (err?.message ?? err)) }
@@ -297,6 +297,15 @@ function pinSession(def, sid, member, now = Date.now()) {
   pins.delete(sid); pins.set(sid, member)
   if (pins.size > PIN_MAX) pins.delete(pins.keys().next().value)
   schedulePinsSave()
+}
+
+/** 成员进入冷却后清掉仍指向它的会话粘性，避免下一次请求先撞冷却号再改钉。 */
+function prunePinsForMember(member) {
+  let removed = false
+  for (const [sid, m] of pins) {
+    if (m === member) { pins.delete(sid); removed = true }
+  }
+  if (removed) schedulePinsSave()
 }
 
 /**
@@ -604,6 +613,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
   let netFailures = 0
   let timeouts = 0
   let prevMember = null
+  let skipMember = null
   const keyOf = (m) => m.key || m.id
   const modelOf = (m) => m.model ?? modelId
   const notePick = (m) => {
@@ -613,19 +623,28 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
     }
     prevMember = m
   }
+  // 网络错优先换号：本轮临时排除刚出错的成员；没有别的可用号时才回退重试它。
+  const pickForAttempt = () => {
+    if (!skipMember || tried.has(skipMember)) return pickAny(modelId, prefer, tried)
+    const ex = new Set(tried)
+    ex.add(skipMember)
+    const alt = pickAny(modelId, prefer, ex)
+    if (alt.member || alt.reason === 'unknown-model' || alt.reason === 'model-busy') return alt
+    return pickAny(modelId, prefer, tried)
+  }
   const callAttempt = async (target, attemptSignal) => {
     const res = await attempt(target, body, attemptSignal, inbound, def)
     recordUpstreamAttemptMetric({ failed: !(res.status >= 200 && res.status < 300), status: res.status, ...memberMetricContext(target) })
     return res
   }
   for (let i = 0; i < maxTries; i++) {
-    let hit = pickAny(modelId, prefer, tried)
+    let hit = pickForAttempt()
     while (!hit.member && hit.reason !== 'unknown-model' && Date.now() < deadline && !signal?.aborted) {
       const soon = earliestFreeIn(def, tried)
       // 真要等的是额度冷却（到期在 deadline 之后）：空等没意义，立刻把 429 交回去
       if (hit.reason === 'exhausted' && soon > deadline - Date.now()) break
       await new Promise(resolve => setTimeout(resolve, Math.min(250, Math.max(50, soon))))
-      hit = pickAny(modelId, prefer, tried)
+      hit = pickForAttempt()
     }
     if (!hit.member) return {
       error: classifyForwardFailure(hit.reason, tried.size, netFailures, timeouts),
@@ -713,6 +732,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
         return { res: jsonResponse(res.status, text), member, pool, release }
       }
       const cd = applyFailureCooldown(member, res, res.status, text)
+      prunePinsForMember(member)
       recordSwitchMetric(memberMetricContext(member))
       tried.add(member)
       release()
@@ -729,6 +749,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
         member.lastError = 'timeout ' + fmtDuration(REQUEST_TIMEOUT_MS)
         member.cooldownUntil = Math.max(member.cooldownUntil, Date.now() + NET_COOL_MS)
         tried.add(member)
+        prunePinsForMember(member)
         timeouts++
         recordSwitchMetric(memberMetricContext(member))
         log('switch ' + member.id + ' -> timeout cool ' + fmtDuration(NET_COOL_MS) + ' (' + fmtDuration(REQUEST_TIMEOUT_MS) + ')')
@@ -737,6 +758,8 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
       if (err?.name === 'AbortError') throw err
       netFailures++
       const { code } = noteNetError(member, err)
+      skipMember = member
+      if (prefer != null && pins.get(prefer) === member) { pins.delete(prefer); schedulePinsSave() }
       log('switch ' + member.id + ' -> net-error retry (' + netFailures + '/' + NET_RETRIES + '): ' + code)
       if (netFailures >= NET_RETRIES) break
       if (i + 1 < maxTries) await sleepAbortable(Math.min(NET_BACKOFF_MS * netFailures, 2_000), attemptCtl.signal)
@@ -869,6 +892,7 @@ async function probeAll() {
           m.lastError = res.status + ' ' + text.slice(0, 240)
           if (shouldSwitch(res.status, text)) {
             const cd = applyFailureCooldown(m, res, res.status, text)
+            prunePinsForMember(m)
             log('probe ' + m.id + ' -> ' + res.status + ' cool ' + fmtDuration(cd) + (isQuotaExhausted(res.status, text) ? ' (quota#' + m.quotaStrikes + ')' : ''))
           }
         }
@@ -1844,6 +1868,11 @@ async function selftest() {
   const quarantinedModel = 'nvidia/nemotron-3-ultra-550b-a55b:free'
   assert(QUARANTINE.models.has(quarantinedModel) && !allMembers.some(m => m.model === quarantinedModel), '隔离模型不进入任何转发池')
   assert(snapshot().quarantine.models.some(x => x.id === quarantinedModel), '状态快照暴露隔离清单与原因')
+  if (QUARANTINE.members.size) {
+    const qmId = [...QUARANTINE.members.keys()][0]
+    assert(!allMembers.some(m => m.id === qmId), '隔离成员不进入转发池')
+    assert(snapshot().quarantine.members.some(x => x.id === qmId), '状态快照暴露隔离成员')
+  }
   const reset = () => {
     for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0; m.netFails = null; m.quotaStrikes = 0; m.spent = 0; m.billing = null }
     for (const p of pools) p.inflight = 0
@@ -2048,6 +2077,31 @@ async function selftest() {
     assert(m0.inflight === 0, '重复 release 不重复扣减')
   } catch (e) { assert(false, '网络错重试自检抛错: ' + e?.message) }
   finally { globalThis.fetch = realFetch; reset() }
+  // 网络错优先换号：有另一把可用 key 时改用其他成员，成功后改钉新成员
+  reset()
+  {
+    const realFetchSwitch = globalThis.fetch
+    const switchReq = { model: 'auto', messages: [{ role: 'user', content: 'net-switch-selftest' }] }
+    const switchSid = sessionKey(switchReq)
+    pinSession(byModel.get('auto'), switchSid, m0)
+    const switchAuths = []
+    let switchCalls = 0
+    globalThis.fetch = async (_url, init) => {
+      switchCalls++
+      switchAuths.push(init.headers.authorization)
+      if (switchCalls === 1) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
+      return new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } })
+    }
+    try {
+      const swNet = await forward(switchReq, undefined, {})
+      assert(!swNet.error && swNet.member && swNet.member !== m0 && switchCalls === 2, '网络错优先换号：首次失败后改用另一成员')
+      assert(switchAuths.length === 2 && switchAuths[0] !== switchAuths[1], '网络错换号使用另一把 key')
+      assert(pins.get(switchSid) === swNet.member, '网络错换号成功后改钉新成员')
+      assert(swNet.metrics?.keySwitched === true, '网络错换号计入 keySwitched')
+      swNet.release?.()
+    } catch (e) { assert(false, '网络错优先换号自检抛错: ' + e?.message) }
+    finally { globalThis.fetch = realFetchSwitch; reset() }
+  }
   // 网络错连续到上限：判 network 即停，不冷却任何 key
   reset()
   {
@@ -2103,7 +2157,10 @@ async function selftest() {
   assert(loginReasonMessage('expired') === '登录态已失效', '登录检查文案：过期')
   assert(loginReasonMessage('wrong_account').includes('不一致'), '登录检查文案：账号不一致')
   const loginOn = allMembers.filter(m => m.loginEnabled)
-  assert(loginOn.some(m => m.id === 'sns-1') && loginOn.some(m => m.id === 'odgo-1') && loginOn.some(m => m.id === 'odgo-2'), '识别到 3 个带登录态的账号')
+  const loginExpected = Object.values(config.pools).flatMap(p => p.members || [])
+    .filter(m => m.login && m.login.kind && m.login.kind !== 'none' && !QUARANTINE.members.has(m.id))
+    .map(m => m.id).sort()
+  assert(loginOn.map(m => m.id).sort().join(',') === loginExpected.join(','), '带登录态的启用账号与配置隔离结果一致（' + loginExpected.length + ' 个）')
   assert(allMembers.filter(m => !m.loginEnabled).every(m => m.loginState === 'not_applicable'), 'API Key 成员登录态为不适用')
   const asnap = accountsSnapshot()
   assert(asnap.accounts.length === allMembers.length && asnap.loginCheckIntervalMs === LOGIN_CHECK_MS, '账号接口返回全部成员与巡检间隔')
@@ -2167,12 +2224,12 @@ async function selftest() {
     const oldUl = createUsageLedger(null, { now: () => fakeNow })
     oldUl.replaceBuckets({ [new Date(2027, 0, 15, 1, 0, 0).getTime()]: 10 }, fakeNow)
     assert(oldUl.summary(fakeNow).metrics.today.requests === 0 && oldUl.summary(fakeNow).metrics.today.upstreamFailureRate === null, '用量摘要：旧台账兼容，无指标时计数 0、比率为 null')
-    // 逐池/逐模型明细：缓存上报率、错误分类、换号、72h 裁剪与落盘回读
+    // 逐池/逐成员/逐模型明细：缓存上报率、错误分类、换号、请求数、72h 裁剪与落盘回读
     const detailNow = new Date(2027, 0, 15, 12, 30, 0).getTime()
     const detailPath = join('/tmp', 'auto-router-detail-selftest-' + process.pid + '.json')
     const ud = createUsageLedger(detailPath, { now: () => detailNow })
     const dt = new Date(2027, 0, 15, 12, 10, 0).getTime()
-    const dctx = { poolId: 'p1', model: 'm1' }
+    const dctx = { poolId: 'p1', memberId: 'mem1', model: 'm1' }
     ud.record({ input: 1000, output: 100, cacheRead: 500, cacheWrite: 0, total: 1100, cacheReported: true }, dt, dctx)
     ud.record({ input: 200, output: 20, cacheRead: 0, cacheWrite: 0, total: 220, cacheReported: false }, dt, dctx)
     ud.recordUpstreamAttempt({ failed: false, status: 200, ...dctx }, dt)
@@ -2180,21 +2237,23 @@ async function selftest() {
     ud.recordUpstreamAttempt({ failed: true, outcome: 'network', ...dctx }, dt)
     ud.recordUpstreamAttempt({ failed: true, outcome: 'timeout', ...dctx }, dt)
     ud.recordSwitch(dctx, dt)
-    ud.record({ input: 10, output: 10, total: 20, cacheReported: false }, detailNow - 80 * 3_600_000, { poolId: 'gone', model: 'gone' })
+    ud.record({ input: 10, output: 10, total: 20, cacheReported: false }, detailNow - 80 * 3_600_000, { poolId: 'gone', memberId: 'gone', model: 'gone' })
     const detailHour = ud.summary(detailNow).metrics.hour
     const pd = detailHour.byPool.p1
+    const memd = detailHour.byMember.mem1
     const md = detailHour.byModel.m1
-    assert(pd && md && pd.input === 1200 && md.output === 120 && pd.cacheHitRate === 500 / 1200, '明细：逐池/逐模型 token 与缓存命中率')
+    assert(pd && memd && md && pd.input === 1200 && memd.input === 1200 && md.output === 120 && pd.cacheHitRate === 500 / 1200, '明细：逐池/逐成员/逐模型 token 与缓存命中率')
+    assert(pd.requests === 2 && memd.requests === 2 && md.requests === 2, '明细：逐池/逐成员/逐模型请求数')
     assert(pd.cacheReportedResponses === 1 && pd.cacheMissingResponses === 1 && pd.cacheReportedRate === 0.5, '明细：缓存上报率区分未上报与真 0')
-    assert(pd.attempts === 4 && pd.failedAttempts === 3 && pd.byStatus['400'] === 1 && pd.netErrors === 1 && pd.timeouts === 1 && pd.switches === 1 && pd.failureRate === 0.75, '明细：错误分类、失败率与换号次数')
+    assert(pd.attempts === 4 && memd.attempts === 4 && memd.failedAttempts === 3 && pd.byStatus['400'] === 1 && pd.netErrors === 1 && pd.timeouts === 1 && pd.switches === 1 && memd.switches === 1 && pd.failureRate === 0.75, '明细：错误分类、失败率与换号次数（池/成员一致）')
     assert(Object.keys(detailHour.byPool).length === 1 && Object.keys(ud.summary(detailNow).metrics.prevHour.byPool).length === 0, '明细：按小时归档，上小时为空')
     const nuNoCache = normalizeUsage({ prompt_tokens: 10, completion_tokens: 2 })
     assert(nuNoCache.cacheReported === false && nu.cacheReported === true && nuA.cacheReported === true, '用量归一：无缓存字段与显式 0 可区分')
     ud.flush()
     const savedDetail = JSON.parse(readFileSync(detailPath, 'utf8'))
-    assert(!Object.values(savedDetail.breakdown || {}).some(h => h.pools?.gone || h.models?.gone), '明细：超过 72h 的小时明细在落盘前裁剪')
+    assert(!Object.values(savedDetail.breakdown || {}).some(h => h.pools?.gone || h.members?.gone || h.models?.gone), '明细：超过 72h 的小时明细在落盘前裁剪')
     const reloadedDetail = createUsageLedger(detailPath, { now: () => detailNow }).summary(detailNow).metrics.hour
-    assert(reloadedDetail.byPool.p1?.input === 1200 && reloadedDetail.byModel.m1?.switches === 1 && reloadedDetail.byModel.m1?.byStatus?.['400'] === 1, '明细：落盘回读保留逐池/逐模型指标')
+    assert(reloadedDetail.byPool.p1?.input === 1200 && reloadedDetail.byMember.mem1?.input === 1200 && reloadedDetail.byMember.mem1?.requests === 2 && reloadedDetail.byModel.m1?.switches === 1 && reloadedDetail.byModel.m1?.byStatus?.['400'] === 1, '明细：落盘回读保留逐池/逐成员/逐模型指标')
     try { unlinkSync(detailPath) } catch {}
   }
   // 请求体字符串清洗：剔除字面 NUL、规范化孤立 UTF-16 代理项，保留合法控制符与 emoji，干净对象零拷贝
