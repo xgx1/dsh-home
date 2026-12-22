@@ -104,17 +104,26 @@ const QUOTA_COOL_2_MS = 3 * 86_400_000  // 恢复后仍耗尽升级冷却 3d
 // 不冷却、不换号，原地等 10s 重试 3 次；仍是同一个错误就把上游 429 原样交回调用方。
 const TPM_RETRY_DELAY_MS = Math.max(0, config.tpmRetryDelayMs ?? 10_000)
 const TPM_MAX_RETRIES = Math.max(0, config.tpmMaxRetries ?? 3)
-const QUOTA_RE = /quota|exhaust|insufficient_balance|freeusagelimit|tier_limit_exceeded|(?:usage|credit|monthly|weekly|plan|spending)[_\s-]?limit|billing/i
+const QUOTA_RE = /quota|exhaust|insufficient_balance|freeusagelimit|tier_limit_exceeded|free-models-per-day|(?:usage|credit|daily|monthly|weekly|plan|spending)[_\s-]?limit|billing/i
 // 每分钟桶（如 sensenova 的 "tpm exhausted"）是限速不是额度：命中按普通 429 冷却，别一封信封 3h。
 const RATE_WINDOW_RE = /(?:^|[^a-z])(?:tpm|rpm|tpd|rpd|per[ _-]?minute|rate[ _-]?limit)(?:[^a-z]|$)/i
+// 长周期窗口（日/周/月）是额度耗尽，即使正文同时提到 per minute（Google 免费层 429 会同时列分钟和每日配额）：
+// 例如 OpenRouter 的 free-models-per-day、Cohere 的 1000 API calls per month、Google 的 per day limit exceeded。
+const LONG_QUOTA_WINDOW_RE = /free-models-per-day|(?:^|[^a-z])(?:per[ _-]?(?:day|week|month)|daily|weekly|monthly|perday)(?:[^a-z]|$)|\/\s*(?:day|week|month)\b/i
 // 兼容层偶发的 400：DEGRADED function / Function call is missing a thought_signature。
 // 这类不是用户请求内容有问题，换同池下个账号/模型常能直接成功；其余 400 仍原样透传。
 const PROVIDER_400_RETRY_RE = /degraded function|missing(?: a)? thought[ _-]?signature/i
 // 422 也会带账户级额度文案（实测 kilo 转发 upstage：422 "... Key limit exceeded (daily limit)"）：换号+冷却；其余 422 仍走内容安全/透传分支。
 const QUOTA_422_RE = /(?:key|account|daily|monthly|weekly|usage|credit|quota|plan|billing)[ _-]?limit|(?:quota|credits?)[ _-]?(?:exceeded|exhausted)|insufficient[ _-]?(?:quota|credits?|balance)/i
-const isQuotaExhausted = (status, text = '') => status === 402
-  || (status === 422 && QUOTA_422_RE.test(text))
-  || ((status === 429 || status === 403) && QUOTA_RE.test(text) && !RATE_WINDOW_RE.test(text))
+function isQuotaExhausted(status, text = '') {
+  if (status === 402) return true
+  const longWindow = LONG_QUOTA_WINDOW_RE.test(text)
+  if (status === 422) return QUOTA_422_RE.test(text) || longWindow
+  if (status !== 429 && status !== 403) return false
+  if (!longWindow && !QUOTA_RE.test(text)) return false
+  // 长周期窗口优先于 per-minute 桶：Google 免费层 429 同时带着两种配额文案，仍按额度处理。
+  return longWindow || !RATE_WINDOW_RE.test(text)
+}
 /** SenseNova 429：tpm 每分钟桶打满（用户报的 tpm exhausted/code 8，以及实测的 EndpointTPMExceeded）。 */
 function isTpmExhausted(status, text = '') {
   if (status !== 429) return false
@@ -130,8 +139,12 @@ function isTpmExhausted(status, text = '') {
 }
 // 上游有时直接给 reset_at：按它冷却比拍脑袋 3h/3d 准。
 const resetAtFrom = text => {
-  const at = Date.parse(/"reset_at"\s*:\s*"([^"]+)"/.exec(text ?? '')?.[1] ?? '')
-  return Number.isFinite(at) ? Math.max(at - Date.now(), 60_000) : null
+  const raw = text ?? ''
+  const at = Date.parse(/"reset_at"\s*:\s*"([^"]+)"/.exec(raw)?.[1] ?? '')
+  if (Number.isFinite(at)) return Math.max(at - Date.now(), 60_000)
+  // Google RPC error 的 retryDelay 是 proto duration 字符串（如 "57213s"）：按它冷却比拍 3h 准。
+  const delay = Number(/"retryDelay"\s*:\s*"([0-9]+(?:\.[0-9]+)?)s"/.exec(raw)?.[1])
+  return Number.isFinite(delay) && delay > 0 ? Math.max(delay * 1000, 60_000) : null
 }
 const fmtDuration = ms => {
   const s = Math.max(1, Math.round(ms / 1000))
@@ -256,6 +269,9 @@ function sessionKey(body) {
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
   return Math.abs(h)
 }
+/** 固定会话键：后台模型（auto-bg）所有请求共用同一把 key，避免无缓存的冷调用摊到所有付费 key 上。 */
+const FIXED_SESSION_KEY = -1
+const sessionKeyFor = (def, body) => def.fixedSession ? FIXED_SESSION_KEY : sessionKey(body)
 
 /** 会话 → 成员的粘性表：优先命中同一 key 吃上游 prompt cache；落盘避免路由重启后满盘重洗。 */
 const pins = new Map()
@@ -627,7 +643,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
     def.effortLogged = true
     log('effort-pin ' + def.id + ' -> reasoning_effort=' + def.forceReasoningEffort)
   }
-  const prefer = def.sticky ? sessionKey(body) : null
+  const prefer = def.sticky ? sessionKeyFor(def, body) : null
   // opencode 的 WAF 按 session 拦并发：粘性对话按会话哈希，非粘性后台请求每次独立 session
   if (inbound) inbound['x-opencode-session'] = def.sticky
     ? 'ses_ar_' + (prefer ?? 0).toString(36)
@@ -909,6 +925,7 @@ function snapshot() {
       maxConcurrent: m.maxConcurrent === Infinity ? null : m.maxConcurrent,
       priority: Boolean(m.priority),
       sticky: Boolean(m.sticky),
+      fixedSession: Boolean(m.fixedSession),
       contextWindow: m.contextWindow ?? null,
       maxTokens: m.maxTokens ?? null,
       forceReasoningEffort: m.forceReasoningEffort ?? null,
@@ -1881,7 +1898,10 @@ const server = createServer(async (req, res) => {
             res.write(chunk)
           }
           const used = tap.finish()
-          if (used) usageLedger.record(used, Date.now(), memberMetricContext(member))
+          if (used) {
+            usageLedger.record(used, Date.now(), memberMetricContext(member))
+            log('usage ' + member.id + ' in=' + used.input + ' out=' + used.output + ' cacheRead=' + used.cacheRead + ' cacheWrite=' + used.cacheWrite + (used.cacheReported ? '' : ' nocachefield'))
+          }
           res.end()
         } catch (err) {
           if (!ctl.signal.aborted) {
@@ -2025,6 +2045,9 @@ async function selftest() {
     assert(bgHit && bgHit.member, 'auto-bg 能选出成员')
     pinSession(bgDef, 88, bgHit.member)
     assert(bgDef.sticky ? pins.get(88) === bgHit.member : !pins.has(88), 'auto-bg 粘性行为与配置一致')
+    assert(sessionKeyFor({ fixedSession: true }, { messages: [{ role: 'user', content: 'a' }] }) === sessionKeyFor({ fixedSession: true }, { messages: [{ role: 'user', content: 'b' }] }), 'fixedSession 模型所有请求共用固定会话键')
+    assert(sessionKeyFor({ fixedSession: true }, { messages: [] }) === FIXED_SESSION_KEY, 'fixedSession 空消息也有固定键')
+    assert(sessionKeyFor({}, { messages: [{ role: 'user', content: 'hello' }] }) === sessionKey({ messages: [{ role: 'user', content: 'hello' }] }), '普通模型仍按首条 user 消息算会话键')
     bgDef.inflight = bgDef.maxConcurrent
     assert(pickAny('auto-bg', 88).reason === 'model-busy', 'auto-bg 达到模型并发上限时拦截')
     bgDef.inflight = 0
@@ -2041,6 +2064,10 @@ async function selftest() {
   assert(isQuotaExhausted(403, '<!doctype html>Access denied') === false, 'Cloudflare 403 不算耗尽')
   assert(isQuotaExhausted(429, '{"error":{"message":"tpm exhausted"}}') === false, '每分钟桶 tpm 只算限速，不封 3h')
   assert(isQuotaExhausted(429, '{"error":{"message":"resource pool tpm exhausted","type":"quota_exceeded_error","code":"8"}}') === false, 'tpm exhausted(code 8) 不算额度耗尽')
+  assert(isQuotaExhausted(429, '{"error":{"message":"Rate limit exceeded: free-models-per-day (resets in 3h)"}}') === true, 'OpenRouter free-models-per-day 判定为额度耗尽')
+  assert(isQuotaExhausted(429, '{"message":"You are using a Trial key, which is limited to 1000 API calls per month."}') === true, 'Cohere 月额度文案判定为额度耗尽')
+  assert(isQuotaExhausted(429, '{"error":{"message":"Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, description: Generate content requests per day limit exceeded on Free Tier.\nQuota exceeded ... per minute limit exceeded"}}') === true, 'Google 同时含 per minute/per day 的 429 判定为额度耗尽')
+  assert(isQuotaExhausted(429, '{"error":{"message":"Generate content requests per minute limit exceeded"}}') === false, '只有 per minute 的 Google 429 仍是限速')
   assert(isTpmExhausted(429, '{"error":{"message":"tpm exhausted","type":"quota_exceeded_error","code":"8"}}') === true, 'SenseNova tpm exhausted 识别')
   assert(isTpmExhausted(429, '{"error":{"message":"resource pool tpm exhausted","type":"quota_exceeded_error","code":"8"}}') === true, 'resource pool tpm exhausted 识别')
   assert(isTpmExhausted(429, '{"error":{"message":"inference exceeds tpm/rpm limit","type":"rate_limit_error","code":"RateLimitExceeded.EndpointTPMExceeded"}}') === true, 'EndpointTPMExceeded 识别')
@@ -2058,6 +2085,7 @@ async function selftest() {
   assert(shouldSwitch(400, '{"error":{"message":"invalid_request_error"}}') === false, '普通 400 不换号仍透传')
   assert(Math.abs((resetAtFrom('{"reset_at":"' + new Date(Date.now() + 7_200_000).toISOString() + '"}') ?? 0) - 7_200_000) < 5_000, 'reset_at 转成冷却毫秒')
   assert(resetAtFrom('no reset here') === null, '没有 reset_at 时返回 null 走默认档')
+  assert(resetAtFrom('{"error":{"details":[{"retryDelay":"57213s"}]}}') === 57213_000 || Math.abs((resetAtFrom('{"error":{"details":[{"retryDelay":"57213s"}]}}') ?? 0) - 57_213_000) < 1, 'Google retryDelay 转成冷却毫秒')
   const t0 = 1_700_000_000_000
   assert(applyFailureCooldown(qm, fakeRes0(), 402, 'insufficient_balance', t0) === QUOTA_COOL_1_MS && qm.quotaStrikes === 1, '首次耗尽冷却 3h')
   assert(shouldSkipProbe(qm, t0 + 3_600_000) === true, '耗尽冷却期内探活跳过')

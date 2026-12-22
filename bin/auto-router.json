@@ -98,7 +98,7 @@
   "pools": {
     "ocgo": {
       "label": "OpenCode Go（3 个 org）",
-      "maxConcurrent": 60,
+      "maxConcurrent": 48,
       "members": [
         {
           "id": "ocgo-1",
@@ -116,7 +116,7 @@
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY_2",
           "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 20,
+          "maxConcurrent": 8,
           "aaScore": 40.6424255197576,
           "contextWindow": 1000000
         },
@@ -215,8 +215,7 @@
       "pools": [
         "ocgo",
         "odgo",
-        "sns",
-        "free-high"
+        "sns"
       ],
       "priority": true,
       "sticky": true,
@@ -243,7 +242,8 @@
       ],
       "priority": true,
       "sticky": true,
-      "maxConcurrent": 8,
+      "fixedSession": true,
+      "maxConcurrent": 4,
       "contextWindow": 200000,
       "maxTokens": 65536,
       "forceReasoningEffort": "max"
