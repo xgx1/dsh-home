@@ -1996,19 +1996,16 @@ async function selftest() {
   }
   // unlockAt：配置里的排定解锁时间。到点前按冷却处理（不选号、不提前探活），过点自动可用
   {
-    const hu = allMembers.find(m => typeof m.unlockAt === 'string')
-    if (hu) {
-      const ts = Date.parse(hu.unlockAt)
-      assert(hu.holdUntil === ts && hu.cooldownUntil === ts, 'unlockAt 解析进 holdUntil/cooldownUntil（' + hu.id + '）')
-      assert(snapshot().pools.some(p => p.members.some(x => x.id === hu.id && x.unlockAt === new Date(ts).toISOString())), '状态快照暴露 unlockAt')
-      if (hasAuth(hu)) {
-        const hp = poolsById.get(hu.poolId)
-        assert(!usable(hp, hu, ts - 1), 'unlockAt 到点前成员不可用')
-        assert(usable(hp, hu, ts + 1), 'unlockAt 到点后成员自动可用')
-      }
-      assert(shouldSkipProbe(hu, ts - 1), 'unlockAt 到点前不提前探活')
-      assert(!shouldSkipProbe(hu, ts + 1), 'unlockAt 到点后可探活')
-    }
+    // 配置里可能没有成员使用 unlockAt，用合成成员验证解析与到点行为
+    const unlockAt = '2026-12-23T08:00:00+08:00'
+    const ts = Date.parse(unlockAt)
+    const hu = { id: 'selftest-unlock', noAuth: true, maxConcurrent: 1, inflight: 0, cooldownUntil: unlockAtMs({ unlockAt }), holdUntil: unlockAtMs({ unlockAt }), quotaStrikes: 0, unlockAt }
+    const hp = { maxConcurrent: 10, inflight: 0 }
+    assert(hu.cooldownUntil === ts && hu.holdUntil === ts, 'unlockAt 解析进 holdUntil/cooldownUntil')
+    assert(!usable(hp, hu, ts - 1), 'unlockAt 到点前成员不可用')
+    assert(usable(hp, hu, ts + 1), 'unlockAt 到点后成员自动可用')
+    assert(shouldSkipProbe(hu, ts - 1), 'unlockAt 到点前不提前探活')
+    assert(!shouldSkipProbe(hu, ts + 1), 'unlockAt 到点后可探活')
   }
   const reset = () => {
     for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0; m.netFails = null; m.quotaStrikes = 0; m.failStrikes = 0; m.timeoutStrikes = 0; m.spent = 0; m.billing = null }
@@ -2048,14 +2045,37 @@ async function selftest() {
   reset()
   const spreadDef = { id: 'selftest-spread', pools: pools.map(p => p.id), priority: false, sticky: false, inflight: 0, maxConcurrent: Infinity }
   byModel.set(spreadDef.id, spreadDef)
+  // 不同会话首轮逐个摊到全部可用成员：每个 key/模型至少分到一次转发
+  {
+    const usableMembers = allMembers.filter(m => hasAuth(m))
+    for (let i = 0; i < usableMembers.length; i++) pickAny(spreadDef.id, 5000 + i).member.served++
+    assert(usableMembers.every(m => m.served >= 1), '不同会话首轮覆盖全部可用成员（' + usableMembers.length + ' 个）')
+    reset()
+  }
   const keyed = allMembers.filter(m => m.key)
   const totalCap = keyed.reduce((s, m) => s + cap(m), 0)
   for (let i = 0; i < totalCap * 10; i++) pickAny(spreadDef.id, 1000 + i).member.served++
   assert(keyed.every(m => Math.abs(m.served / cap(m) - 10) <= 1), '新会话按容量比例均分：' + keyed.map(m => m.id + '=' + m.served).join(','))
   // priority 模型：前池还有可用成员就不摊到后面的池
   reset()
-  const prioPick = pickAny('auto', null)
-  assert(prioPick.pool?.id === 'ocgo', 'priority 模型先用 ocgo 池（选中 ' + prioPick.member?.id + '）')
+  const prioDef = { id: 'selftest-priority', pools: ['ocgo', 'odgo', 'sns', 'free-high'], priority: true, sticky: false, inflight: 0, maxConcurrent: Infinity }
+  byModel.set(prioDef.id, prioDef)
+  const prioPick = pickAny(prioDef.id, null)
+  assert(prioPick.pool?.id === 'ocgo', 'priority 模型先用第一个池（选中 ' + prioPick.member?.id + '）')
+  byModel.delete(prioDef.id)
+  // 生产配置回归：auto / auto-bg 不设 priority、不锁固定会话，池覆盖全部应参与池
+  {
+    const autoCfg = byModel.get('auto')
+    assert(autoCfg && autoCfg.priority !== true && autoCfg.sticky === true, 'auto 不设 priority、保留 sticky')
+    for (const pid of ['ocgo', 'odgo', 'sns', 'free-high']) assert(autoCfg.pools.includes(pid), 'auto pools 含 ' + pid)
+    const bgCfg = byModel.get('auto-bg')
+    if (bgCfg) {
+      assert(bgCfg.priority !== true && !bgCfg.fixedSession, 'auto-bg 不设 priority/fixedSession')
+      for (const pid of ['free-low', 'free-high', 'ocgo', 'odgo', 'sns']) assert(bgCfg.pools.includes(pid), 'auto-bg pools 含 ' + pid)
+    }
+    const lowCfg = byModel.get('auto-low')
+    if (lowCfg) assert(lowCfg.pools.includes('free-low'), 'auto-low pools 含 free-low')
+  }
   // 空闲优先（非 priority 摊平时）：已有在飞请求的 key 不再抢新请求，先把还没占上的 key 填满
   reset(); oc.members.forEach(m => { m.inflight = 1 })
   const idlePick = pickAny(spreadDef.id, null).member

@@ -18,24 +18,24 @@
     ],
     "members": [
       {
-        "id": "sensenova--sensenova_6_9_flash",
-        "reason": "2026-12-21 巡检实测 429 token plan entitlement exhausted；临时隔离至重置"
+        "id": "odgo-2",
+        "reason": "2026-12-22 实测上游 402 insufficient_balance（first_recharge_required，工作区需首次充值）；充值或换可用 key 后再删除本项并重载"
       },
       {
         "id": "stepfun--step_5",
-        "reason": "2026-12-21 巡检实测 402 exceeded quota；临时隔离至重置"
+        "reason": "2026-12-22 复测仍 402 exceeded quota；临时隔离至重置"
       },
       {
         "id": "google-ai-studio--gemini_4_helium",
-        "reason": "2026-12-21 巡检实测 429 quota exceeded；临时隔离至 Google 配额重置"
+        "reason": "2026-12-22 复测仍 429 quota exceeded；临时隔离至 Google 配额重置"
       },
       {
         "id": "google-ai-studio--gemini_helium",
-        "reason": "2026-12-21 巡检实测 429 quota exceeded；临时隔离至 Google 配额重置"
+        "reason": "2026-12-22 复测仍 429 quota exceeded；临时隔离至 Google 配额重置"
       },
       {
         "id": "google-ai-studio--gemini_3_flash_preview",
-        "reason": "2026-12-21 巡检实测 429 quota exceeded；临时隔离至 Google 配额重置"
+        "reason": "2026-12-22 复测仍 429 quota exceeded；临时隔离至 Google 配额重置"
       },
       {
         "id": "cohere-api--command_a_plus_05_2026",
@@ -43,31 +43,11 @@
       },
       {
         "id": "ovhcloud--deepseek_v4_1_flash_1017",
-        "reason": "2026-12-21 巡检实测 429 API rate limit exceeded；临时隔离至额度重置"
+        "reason": "2026-12-22 复测仍 429 API rate limit exceeded；临时隔离至额度重置"
       },
       {
         "id": "ovhcloud--qwen3_6_27b",
-        "reason": "2026-12-21 巡检实测 429 API rate limit exceeded；临时隔离至额度重置"
-      },
-      {
-        "id": "openrouter--nvidia_nemotron_3_nano_omni_30b_a3b_reasoning_free",
-        "reason": "2026-12-21 巡检实测 429 free-models-per-day 日额度耗尽；临时隔离至日配额重置"
-      },
-      {
-        "id": "openrouter--nvidia_nemotron_3_5_super_vl_free",
-        "reason": "2026-12-21 巡检实测 429 free-models-per-day 日额度耗尽；临时隔离至日配额重置"
-      },
-      {
-        "id": "openrouter--nvidia_nemotron_3_ultra_550b_a55b_free",
-        "reason": "2026-12-21 巡检实测 429 free-models-per-day 日额度耗尽；同时被上方模型级隔离覆盖"
-      },
-      {
-        "id": "kilo--upstage_solar_mini_4_5_free",
-        "reason": "2026-12-22 巡检实测 422 Key limit exceeded（日额度）；临时隔离至日配额重置"
-      },
-      {
-        "id": "kilo-gateway--upstage_solar_mini_4_5_free",
-        "reason": "2026-12-22 巡检实测 422 Key limit exceeded（日额度）；临时隔离至日配额重置"
+        "reason": "2026-12-22 复测仍 429 API rate limit exceeded；临时隔离至额度重置"
       },
       {
         "id": "nvidia--minimaxai_minimax_m3_1_flash",
@@ -82,12 +62,8 @@
         "reason": "2026-12-22 巡检：24h 94 次上游尝试 0 次成功请求，UND_ERR_HEADERS_TIMEOUT 为主；临时隔离，恢复后手动删除"
       },
       {
-        "id": "gemini-3.1-flash-lite",
-        "reason": "2026-12-22 巡检：带工具历史的请求 400 missing thought_signature（openclaw 实测）；先隔离，代码侧已加 rejectToolHistory 规避，确认无误后可解除"
-      },
-      {
-        "id": "gemini-3.5-flash-lite",
-        "reason": "2026-12-22 巡检：带工具历史的请求 400 missing thought_signature（openclaw 实测）；先隔离，代码侧已加 rejectToolHistory 规避，确认无误后可解除"
+        "id": "nvidia--z_ai_glm_5_3_flash",
+        "reason": "2026-12-22 实测：24h 21 次 UND_ERR_HEADERS_TIMEOUT、0 次成功请求，auto-bg 首次转发挂 5 分钟后超时换号；临时隔离，恢复后手动删除"
       }
     ]
   },
@@ -172,8 +148,7 @@
             "cookieSourcePort": 9222
           },
           "aaScore": 40.6424255197576,
-          "contextWindow": 1000000,
-          "unlockAt": "2026-12-23T08:00:00+08:00"
+          "contextWindow": 1000000
         }
       ]
     },
@@ -198,8 +173,7 @@
             }
           },
           "aaScore": 40.6424255197576,
-          "contextWindow": 1048576,
-          "unlockAt": "2026-12-23T08:00:00+08:00"
+          "contextWindow": 1048576
         }
       ]
     },
@@ -223,9 +197,9 @@
       "pools": [
         "ocgo",
         "odgo",
-        "sns"
+        "sns",
+        "free-high"
       ],
-      "priority": true,
       "sticky": true,
       "contextWindow": 500000,
       "maxTokens": 65536,
@@ -245,12 +219,13 @@
       "id": "auto-bg",
       "name": "Auto-BG（后台，200K，最高思考）",
       "pools": [
+        "free-low",
+        "free-high",
         "ocgo",
-        "free-high"
+        "odgo",
+        "sns"
       ],
-      "priority": true,
       "sticky": true,
-      "fixedSession": true,
       "maxConcurrent": 4,
       "contextWindow": 200000,
       "maxTokens": 65536,
