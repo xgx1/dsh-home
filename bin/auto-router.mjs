@@ -431,7 +431,7 @@ function shouldSwitch(status, text) {
 
 // 网络错误（fetch failed / ECONNRESET）与并发、额度无关：只换号重试，绝不冷却 key
 const NET_COOL_MS = 5_000
-// 网络错（如共享 HTTP/2 连接被上游重置）不是某把 key 的问题：不占 tried 名额，退避后重试
+// 网络错（如共享 HTTP/2 连接被上游重置）不是某把 key 的问题：不占 tried 名额，先原地重试一次同成员，再错才换号
 const NET_RETRIES = 3
 const NET_BACKOFF_MS = 250
 function noteNetError(member, err) {
@@ -614,6 +614,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
   let timeouts = 0
   let prevMember = null
   let skipMember = null
+  let retrySame = null
   const keyOf = (m) => m.key || m.id
   const modelOf = (m) => m.model ?? modelId
   const notePick = (m) => {
@@ -623,8 +624,14 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
     }
     prevMember = m
   }
-  // 网络错优先换号：本轮临时排除刚出错的成员；没有别的可用号时才回退重试它。
+  // 网络错先原地重试一次同一成员（保住会话 pin 与上游 prompt cache）；再错才换号：本轮临时排除它，没有别的可用号时回退重试它。
   const pickForAttempt = () => {
+    if (retrySame) {
+      const m = retrySame
+      retrySame = null
+      const pool = poolsById.get(m.poolId)
+      if (pool && !tried.has(m) && usable(pool, m, Date.now())) return { member: m, pool, def }
+    }
     if (!skipMember || tried.has(skipMember)) return pickAny(modelId, prefer, tried)
     const ex = new Set(tried)
     ex.add(skipMember)
@@ -758,9 +765,15 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
       if (err?.name === 'AbortError') throw err
       netFailures++
       const { code } = noteNetError(member, err)
-      skipMember = member
-      if (prefer != null && pins.get(prefer) === member) { pins.delete(prefer); schedulePinsSave() }
-      log('switch ' + member.id + ' -> net-error retry (' + netFailures + '/' + NET_RETRIES + '): ' + code)
+      // 第 1 次网络错原地重试同一成员：socket 抖动不该换 key，pin 与上游 prompt cache 都要保住
+      if (netFailures === 1) {
+        retrySame = member
+        log('retry ' + member.id + ' in-place (' + netFailures + '/' + NET_RETRIES + '): ' + code)
+      } else {
+        skipMember = member
+        if (prefer != null && pins.get(prefer) === member) { pins.delete(prefer); schedulePinsSave() }
+        log('switch ' + member.id + ' -> net-error retry (' + netFailures + '/' + NET_RETRIES + '): ' + code)
+      }
       if (netFailures >= NET_RETRIES) break
       if (i + 1 < maxTries) await sleepAbortable(Math.min(NET_BACKOFF_MS * netFailures, 2_000), attemptCtl.signal)
     } finally {
@@ -2077,7 +2090,7 @@ async function selftest() {
     assert(m0.inflight === 0, '重复 release 不重复扣减')
   } catch (e) { assert(false, '网络错重试自检抛错: ' + e?.message) }
   finally { globalThis.fetch = realFetch; reset() }
-  // 网络错优先换号：有另一把可用 key 时改用其他成员，成功后改钉新成员
+  // 网络错先原地重试同成员（保住 pin 与缓存），第二次才换号并改钉新成员
   reset()
   {
     const realFetchSwitch = globalThis.fetch
@@ -2089,13 +2102,13 @@ async function selftest() {
     globalThis.fetch = async (_url, init) => {
       switchCalls++
       switchAuths.push(init.headers.authorization)
-      if (switchCalls === 1) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
+      if (switchCalls <= 2) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
       return new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } })
     }
     try {
       const swNet = await forward(switchReq, undefined, {})
-      assert(!swNet.error && swNet.member && swNet.member !== m0 && switchCalls === 2, '网络错优先换号：首次失败后改用另一成员')
-      assert(switchAuths.length === 2 && switchAuths[0] !== switchAuths[1], '网络错换号使用另一把 key')
+      assert(!swNet.error && swNet.member && swNet.member !== m0 && switchCalls === 3, '网络错首次原地重试同成员，第二次才换号')
+      assert(switchAuths.length === 3 && switchAuths[0] === switchAuths[1] && switchAuths[1] !== switchAuths[2], '先同 key 重试一次，再换另一把 key')
       assert(pins.get(switchSid) === swNet.member, '网络错换号成功后改钉新成员')
       assert(swNet.metrics?.keySwitched === true, '网络错换号计入 keySwitched')
       swNet.release?.()
