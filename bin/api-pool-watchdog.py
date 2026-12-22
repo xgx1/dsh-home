@@ -40,7 +40,7 @@ TARGETS = [
     {'key': 'lizi', 'unit': 'lizi-auto-router.service',
      'url': 'http://127.0.0.1:10004/status', 'base': 'http://127.0.0.1:10004'},
 ]
-PROXY_UNITS = {'7898': 'oc-useu-proxy.service'}  # 7897 是 Clash Verge 的 GUI 代理，不自动重启
+PROXY_UNITS = {'7898': 'oc-useu-proxy.service'}  # 7897 是系统单元 clash-rs.service（root 跑 TUN），--user 重启不到它，不在这里自动重启
 CRASH_RE = re.compile(r'\b(TypeError|ReferenceError|SyntaxError|RangeError|EADDRINUSE|'
                       r'UnhandledPromiseRejection|ERR_UNHANDLED_REJECTION|uncaughtException|'
                       r'FATAL ERROR|AssertionError)\b')
