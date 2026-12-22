@@ -193,6 +193,8 @@ const QUARANTINE = {
 }
 const isQuarantined = m => QUARANTINE.models.has(m.model) || QUARANTINE.members.has(m.id)
 const hasAuth = m => m.noAuth === true || Boolean(m.key)
+/** 成员配置 unlockAt（ISO 8601 时间）：排定解锁时间戳，0 表示未配置。到点前按冷却处理（不选号、不提前探活），到点自动可用。 */
+const unlockAtMs = m => { const t = typeof m?.unlockAt === 'string' ? Date.parse(m.unlockAt) : NaN; return Number.isFinite(t) ? t : 0 }
 
 /** 运行时状态与配置分开：inflight/冷却只活在内存里。 */
 const pools = Object.entries(config.pools).map(([id, pool]) => {
@@ -200,7 +202,8 @@ const pools = Object.entries(config.pools).map(([id, pool]) => {
     ...m,
     poolId: id,
     inflight: 0,
-    cooldownUntil: 0,
+    cooldownUntil: unlockAtMs(m),
+    holdUntil: unlockAtMs(m),
     lastError: null,
     lastOkAt: 0,
     lastProbeAt: 0,
@@ -461,7 +464,7 @@ function applyFailureCooldown(member, res, status, text = '', now = Date.now()) 
   member.cooldownUntil = now + cd
   return cd
 }
-const shouldSkipProbe = (m, now = Date.now()) => m.quotaStrikes > 0 && m.cooldownUntil > now
+const shouldSkipProbe = (m, now = Date.now()) => m.cooldownUntil > now && (m.quotaStrikes > 0 || m.holdUntil > now)
 
 /** 非 2xx 里哪些值得换号重试。4xx/5xx 里只有限流和额度值得换。 */
 function shouldSwitch(status, text) {
@@ -916,6 +919,7 @@ function snapshot() {
         maxConcurrent: m.maxConcurrent ?? 5,
         usageOnly: Boolean(m.usageOnly),
         cooldownMs: Math.max(0, m.cooldownUntil - now),
+        unlockAt: m.holdUntil ? new Date(m.holdUntil).toISOString() : null,
         quotaStrikes: m.quotaStrikes,
         failStrikes: m.failStrikes ?? 0,
         errorTotal: m.errorTotal ?? 0,
@@ -1989,6 +1993,22 @@ async function selftest() {
     const qmId = [...QUARANTINE.members.keys()][0]
     assert(!allMembers.some(m => m.id === qmId), '隔离成员不进入转发池')
     assert(snapshot().quarantine.members.some(x => x.id === qmId), '状态快照暴露隔离成员')
+  }
+  // unlockAt：配置里的排定解锁时间。到点前按冷却处理（不选号、不提前探活），过点自动可用
+  {
+    const hu = allMembers.find(m => typeof m.unlockAt === 'string')
+    if (hu) {
+      const ts = Date.parse(hu.unlockAt)
+      assert(hu.holdUntil === ts && hu.cooldownUntil === ts, 'unlockAt 解析进 holdUntil/cooldownUntil（' + hu.id + '）')
+      assert(snapshot().pools.some(p => p.members.some(x => x.id === hu.id && x.unlockAt === new Date(ts).toISOString())), '状态快照暴露 unlockAt')
+      if (hasAuth(hu)) {
+        const hp = poolsById.get(hu.poolId)
+        assert(!usable(hp, hu, ts - 1), 'unlockAt 到点前成员不可用')
+        assert(usable(hp, hu, ts + 1), 'unlockAt 到点后成员自动可用')
+      }
+      assert(shouldSkipProbe(hu, ts - 1), 'unlockAt 到点前不提前探活')
+      assert(!shouldSkipProbe(hu, ts + 1), 'unlockAt 到点后可探活')
+    }
   }
   const reset = () => {
     for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0; m.netFails = null; m.quotaStrikes = 0; m.failStrikes = 0; m.timeoutStrikes = 0; m.spent = 0; m.billing = null }

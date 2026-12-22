@@ -18,14 +18,6 @@
     ],
     "members": [
       {
-        "id": "odgo-2",
-        "reason": "2026-12-21 巡检实测 402 余额/额度耗尽；临时隔离，额度重置后手动删除本项并重载"
-      },
-      {
-        "id": "sns-1",
-        "reason": "2026-12-21 巡检实测 429 token plan entitlement exhausted；临时隔离至重置"
-      },
-      {
         "id": "sensenova--sensenova_6_9_flash",
         "reason": "2026-12-21 巡检实测 429 token plan entitlement exhausted；临时隔离至重置"
       },
@@ -180,7 +172,8 @@
             "cookieSourcePort": 9222
           },
           "aaScore": 40.6424255197576,
-          "contextWindow": 1000000
+          "contextWindow": 1000000,
+          "unlockAt": "2026-12-23T08:00:00+08:00"
         }
       ]
     },
@@ -205,7 +198,8 @@
             }
           },
           "aaScore": 40.6424255197576,
-          "contextWindow": 1048576
+          "contextWindow": 1048576,
+          "unlockAt": "2026-12-23T08:00:00+08:00"
         }
       ]
     },
