@@ -40,7 +40,9 @@ TARGETS = [
     {'key': 'lizi', 'unit': 'lizi-auto-router.service',
      'url': 'http://127.0.0.1:10004/status', 'base': 'http://127.0.0.1:10004'},
 ]
-PROXY_UNITS = {'7898': 'oc-useu-proxy.service'}  # 7897 是系统单元 clash-rs.service（root 跑 TUN），--user 重启不到它，不在这里自动重启
+# 2026-12-22：oc-useu(7898) 已并进主实例（🇺🇸 OpenCode出口 组），本机只剩 7897 一个代理口，
+# 由系统单元 clash-rs.service（root 跑 TUN）托管，--user 重启不到它，所以这里没有可自动重启的用户单元。
+PROXY_UNITS = {}
 CRASH_RE = re.compile(r'\b(TypeError|ReferenceError|SyntaxError|RangeError|EADDRINUSE|'
                       r'UnhandledPromiseRejection|ERR_UNHANDLED_REJECTION|uncaughtException|'
                       r'FATAL ERROR|AssertionError)\b')

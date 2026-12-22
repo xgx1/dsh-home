@@ -301,11 +301,11 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
 
 ## 运维备忘（从 AGENTS.md 挪入，2026-12-19）
 
-### opencode 美国出口（oc-useu，7898）
+### opencode 美国出口（2026-12-22 起：主实例里的 `🇺🇸 OpenCode出口` 组，7898 已停用）
 
-- 生成器：`python3 ~/.dsh/bin/oc-useu-regen.py` 从 Clash Verge 运行配置抽取 `🇺🇸` 节点，写 `~/.config/oc-useu/config.yaml`（0600）。`~/.config/oc-useu/backup-nodes.yaml` 是本地不入库的备用节点列表（mihomo 代理 YAML，0600）；当前主用 `fqdaisuki.com` 的 4 个 AnyTLS 中转节点，备用为 `qos.onl` 的 2 个 VMess 节点。换订阅或改备用后重生成，再 `systemctl --user restart oc-useu-proxy.service`，或通过 `~/.config/oc-useu/mihomo.sock` 发 `PUT /configs?force=true` 热重载。
-- 结构：`US-PRIMARY`（主节点 load-balance round-robin）→ `US-BACKUP`（独立备用）→ `US`（fallback）。三组都用 `https://opencode.ai/` 做健康检查（`interval: 30`、`timeout: 10000`、`max-failed-times: 1`、`lazy: false`）；死节点会被 round-robin 跳过，主组不可用时 fallback 自动切到备用组。
-- 2026-12-21 事故：主池无健康检查，轮询到长期失败的 V3 流媒体中转仍继续重试（`failed to create session`），把网络错误带到 auto-router；补健康检查并增加独立备用后连续 10 次 `https://opencode.ai/` 请求 10/10 HTTP 200，且健康检查显示 `US-PRIMARY`/`US-BACKUP` 均 alive。
+- 现在只有**一个** clash-rs 实例（`clash-rs.service`，7897）。`DOMAIN-SUFFIX,opencode.ai` 与 `DOMAIN-SUFFIX,hcaptcha.com` 的规则在 `scripts/clash-rs/layers/rules.yaml` 里直接指向主实例的 `🇺🇸 OpenCode出口` 组（`scripts/clash-rs/layers/groups.yaml`）：url-test，8 个美西节点（4 中转 + 4 专线），探活 gstatic/204、`interval: 300`、`tolerance: 100`、`lazy: true`。出口仍是 AS401443（美国 LA），与旧链路一致。
+- 旧链路（已停用）是「7897 → socks5 127.0.0.1:7898 → 第二内核 → 节点 IP 又被主实例 TUN 代理一次 → 日本节点 → 美国节点」三跳：opencode.ai 实测 1–4 秒，且 7898 的分组把 4 个更快的专线节点漏在组外。`oc-useu-proxy.service` 已 disable+stop，`~/.config/oc-useu/` 配置与单元文件保留作回滚；生成器 `~/.dsh/bin/oc-useu-regen.py` 已删除（它依赖已卸载的 Verge 运行配置）。
+- 想回退到旧链路：`systemctl --user enable --now oc-useu-proxy.service`，再把 rules 层那两条规则改回 `OC-USEU` 并把 socks5 定义补回 `layers/proxies.yaml`，然后 `sudo clash-rs-refresh`。
 
 ### Windows：自动路由与重建判据
 
