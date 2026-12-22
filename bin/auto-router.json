@@ -177,6 +177,43 @@
         }
       ]
     },
+    "omni": {
+      "label": "Omni（多模态：图片/音频/视频，Gemini 直连）",
+      "maxConcurrent": 2,
+      "members": [
+        {
+          "id": "google-ai-studio--gemini_3_8_flash",
+          "label": "google-ai-studio",
+          "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
+          "keyRef": "GEMINI_API_KEY",
+          "model": "gemini-3.8-flash",
+          "contextWindow": 1048576,
+          "maxConcurrent": 1,
+          "reasoningEffort": "high",
+          "unlockAt": "2026-12-22T16:05:00+08:00",
+          "dropBody": [
+            "store"
+          ],
+          "rejectToolHistory": true
+        },
+        {
+          "id": "google-ai-studio--gemini_3_1_flash_lite",
+          "label": "google-ai-studio",
+          "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
+          "keyRef": "GEMINI_API_KEY",
+          "model": "gemini-3.1-flash-lite",
+          "aaScore": 34,
+          "contextWindow": 1048576,
+          "maxConcurrent": 1,
+          "reasoningEffort": "high",
+          "unlockAt": "2026-12-22T16:05:00+08:00",
+          "dropBody": [
+            "store"
+          ],
+          "rejectToolHistory": true
+        }
+      ]
+    },
     "agy": {
       "label": "Antigravity（Google AI Ultra）",
       "maxConcurrent": 1,
@@ -230,6 +267,17 @@
       "contextWindow": 200000,
       "maxTokens": 65536,
       "forceReasoningEffort": "max"
+    },
+    {
+      "id": "omni",
+      "name": "Omni（多模态：图片/音频/视频，Gemini 3.8/3.1）",
+      "pools": [
+        "omni"
+      ],
+      "sticky": true,
+      "contextWindow": 1000000,
+      "maxTokens": 65536,
+      "forceReasoningEffort": "high"
     }
   ],
   "usagePollMs": 600000,

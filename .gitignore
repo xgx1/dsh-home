@@ -83,6 +83,8 @@ bin/*
 # 2026-12-19：API key 池每小时巡检（systemd api-pool-watchdog.timer 调用）
 !bin/api-pool-watchdog.py
 !bin/auto-router.json
+# 2026-12-22：omni 多模态池（Gemini 3.8/3.1 直连）端到端验收脚本
+!bin/omni-verify.py
 # 2026-12-16：auto-router 的 token 用量台账模块（运行时数据 auto-router-usage.json 只在本机）
 !bin/auto-router-usage.mjs
 # 2026-12-18：API 池登记与 E2E 验证脚本（凭据与运行态只放 api-pool/，不入库）

@@ -429,6 +429,21 @@ low = "low"
 high = "high"
 max = "max"
 
+# 2026-12-22 用户要求：omni 池专供多模态（图片/音频/视频）任务，成员是 Gemini 直连模型。
+# DSH 侧只声明 text/image——pi-ai 的 modality 词汇表只有这两个；音频/视频要由脚本直接打 10003 的
+# /v1/chat/completions（model=omni，input_audio / 视频帧）。
+[[entry.config.providers.auto-router.models]]
+id = "omni"
+name = "Omni（多模态：图/音/视频，Gemini 3.8/3.1）"
+contextWindow = 1000000
+maxTokens = 65536
+input = [ "text", "image" ]
+
+[entry.config.providers.auto-router.models.reasoningEfforts]
+low = "low"
+high = "high"
+max = "max"
+
 [[entry]]
 id = "ui-theme"
 name = "@deepseek-ai/dsh-client-ui-theme"
@@ -450,7 +465,7 @@ name = "@deepseek-ai/dsh-subagent"
 
 [entry.config]
 maxDepth = 10
-maxActiveSubagents = 20
+maxActiveSubagents = 100
 
 [[entry]]
 id = "ui-chat"
@@ -504,9 +519,13 @@ model = "auto"
 provider = "auto-router"
 model = "auto-low"
 
+[[entry.config.allowedModels]]
+provider = "auto-router"
+model = "omni"
+
 [entry.config.defaultModel]
 provider = "auto-router"
-model = "auto-low"
+model = "auto"
 
 # 2026-11-13 用户要求：7 个类型预设合并成一个 preset-all（所有项目类型共用，
 # ue / unity / blender / cua 四个类型专属行全部挂上）；生成器与 preset-base.yml、
@@ -1307,8 +1326,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "deepseek-account"
-model = "deepseek-flash"
+provider = "auto-router"
+model = "auto"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
