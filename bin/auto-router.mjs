@@ -102,7 +102,10 @@ const RATE_WINDOW_RE = /(?:^|[^a-z])(?:tpm|rpm|tpd|rpd|per[ _-]?minute|rate[ _-]
 // 兼容层偶发的 400：DEGRADED function / Function call is missing a thought_signature。
 // 这类不是用户请求内容有问题，换同池下个账号/模型常能直接成功；其余 400 仍原样透传。
 const PROVIDER_400_RETRY_RE = /degraded function|missing(?: a)? thought[ _-]?signature/i
+// 422 也会带账户级额度文案（实测 kilo 转发 upstage：422 "... Key limit exceeded (daily limit)"）：换号+冷却；其余 422 仍走内容安全/透传分支。
+const QUOTA_422_RE = /(?:key|account|daily|monthly|weekly|usage|credit|quota|plan|billing)[ _-]?limit|(?:quota|credits?)[ _-]?(?:exceeded|exhausted)|insufficient[ _-]?(?:quota|credits?|balance)/i
 const isQuotaExhausted = (status, text = '') => status === 402
+  || (status === 422 && QUOTA_422_RE.test(text))
   || ((status === 429 || status === 403) && QUOTA_RE.test(text) && !RATE_WINDOW_RE.test(text))
 /** SenseNova 429：tpm 每分钟桶打满（用户报的 tpm exhausted/code 8，以及实测的 EndpointTPMExceeded）。 */
 function isTpmExhausted(status, text = '') {
@@ -862,6 +865,8 @@ function snapshot() {
       pools: m.pools,
       inflight: m.inflight,
       maxConcurrent: m.maxConcurrent === Infinity ? null : m.maxConcurrent,
+      priority: Boolean(m.priority),
+      sticky: Boolean(m.sticky),
       contextWindow: m.contextWindow ?? null,
       maxTokens: m.maxTokens ?? null,
       forceReasoningEffort: m.forceReasoningEffort ?? null,
@@ -1902,16 +1907,23 @@ async function selftest() {
   reset(); for (const m of allMembers) m.inflight = cap(m)
   assert(pickAny('auto', null).reason === 'all-busy', '全忙时不给成员')
   assert(pickAny('nope', 1).reason === 'unknown-model', '未知模型单独报')
-  // 均衡：auto-bg 覆盖全部可用池，一批新会话按并发上限比例摊到所有成员
+  // 均衡：非 priority 的全池模型，一批新会话按并发上限比例摊到所有成员
   reset()
+  const spreadDef = { id: 'selftest-spread', pools: pools.map(p => p.id), priority: false, sticky: false, inflight: 0, maxConcurrent: Infinity }
+  byModel.set(spreadDef.id, spreadDef)
   const keyed = allMembers.filter(m => m.key)
   const totalCap = keyed.reduce((s, m) => s + cap(m), 0)
-  for (let i = 0; i < totalCap * 10; i++) pickAny('auto-bg', 1000 + i).member.served++
+  for (let i = 0; i < totalCap * 10; i++) pickAny(spreadDef.id, 1000 + i).member.served++
   assert(keyed.every(m => Math.abs(m.served / cap(m) - 10) <= 1), '新会话按容量比例均分：' + keyed.map(m => m.id + '=' + m.served).join(','))
-  // 空闲优先：已有在飞请求的 key 不再抢新请求，先把还没占上的 key 填满
+  // priority 模型：前池还有可用成员就不摊到后面的池
+  reset()
+  const prioPick = pickAny('auto', null)
+  assert(prioPick.pool?.id === 'ocgo', 'priority 模型先用 ocgo 池（选中 ' + prioPick.member?.id + '）')
+  // 空闲优先（非 priority 摊平时）：已有在飞请求的 key 不再抢新请求，先把还没占上的 key 填满
   reset(); oc.members.forEach(m => { m.inflight = 1 })
-  const idlePick = pickAny('auto', null).member
+  const idlePick = pickAny(spreadDef.id, null).member
   assert(idlePick.inflight === 0, '有空闲 key 时先占用空闲的（选中 ' + idlePick.id + '）')
+  byModel.delete(spreadDef.id)
   // 粘性：钉住后即使别人更闲也不换；暂满只借不改钉；冷却才改钉
   reset()
   const autoDef = byModel.get('auto')
@@ -1966,6 +1978,11 @@ async function selftest() {
   assert(isTpmExhausted(429, '{"error":{"message":"rpm limit reached"}}') === false, '普通 rpm 429 不走 tpm 原地重试')
   assert(isTpmExhausted(402, '{"error":{"message":"tpm exhausted","type":"quota_exceeded_error","code":"8"}}') === false, '402 不走 tpm 重试')
   assert(isQuotaExhausted(429, '{"error":{"message":"rpm limit reached"}}') === false, 'rpm 同理')
+  // 上游 422 带账户级额度文案（kilo 转发 upstage 实测 "Key limit exceeded (daily limit)"）：算额度耗尽，换号+冷却
+  assert(isQuotaExhausted(422, '{"error":"The model provider refused this request. Provider message: Key limit exceeded (daily limit)."}') === true, '422 Key limit exceeded 判定为额度耗尽')
+  assert(isQuotaExhausted(422, '{"error":{"message":"input rejected by content safety screening"}}') === false, '422 content safety 不算额度耗尽')
+  assert(shouldSwitch(422, '{"error":"Key limit exceeded (daily limit)"}') === true, '422 额度耗尽触发换号')
+  assert(shouldSwitch(422, '{"error":{"message":"some unrelated validation failed"}}') === false, '普通 422 不换号仍透传')
   // 兼容层偶发 400：DEGRADED function / missing a thought_signature 换号；其余 400 仍原样透传
   assert(shouldSwitch(400, '{"error":{"message":"DEGRADED function: tool call failed"}}') === true, '400 DEGRADED function 触发换号')
   assert(shouldSwitch(400, '{"error":{"message":"Function call is missing a thought_signature"}}') === true, '400 missing thought_signature 触发换号')

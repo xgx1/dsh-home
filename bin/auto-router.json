@@ -215,6 +215,8 @@
         "sns",
         "free-high"
       ],
+      "priority": true,
+      "sticky": true,
       "contextWindow": 500000,
       "maxTokens": 65536,
       "forceReasoningEffort": "max"
