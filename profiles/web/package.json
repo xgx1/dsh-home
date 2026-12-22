@@ -11,6 +11,7 @@
     "@openviking/dsh-memory-plugin": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin",
     "dsh-agy-native": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-agy-native",
     "dsh-auto-continue": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-continue",
+    "dsh-context-groups": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-context-groups",
     "dsh-darwin": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-darwin",
     "dsh-dracula-theme": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-dracula-theme",
     "dsh-ego-browser": "^0.8.6",
@@ -64,7 +65,8 @@
         "dsh-evalopt",
         "dsh-skill-evolve",
         "dsh-evolution-status",
-        "dsh-auto-evolution"
+        "dsh-auto-evolution",
+        "dsh-context-groups"
       ]
     }
   },

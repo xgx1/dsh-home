@@ -38,6 +38,9 @@ importers:
       dsh-auto-evolution:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-evolution
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-evolution
+      dsh-context-groups:
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-context-groups
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-context-groups
       dsh-darwin:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-darwin
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-darwin

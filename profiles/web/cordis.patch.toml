@@ -1,79 +1,5 @@
-# dsh web profile MCP servers (migrated from OMP mcp.json).
-# One @deepseek-ai/dsh-mcp-client instance per server.
-
-[[entry]]
-[[entry.insert]]
-id = "mcp-cbm"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config]
-serverName = "cbm"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "stdio"
-        # 2026-10-16 用户要求：UI 开关与端口是 codebase-memory-mcp 的**持久化配置**
-        # （`codebase-memory-mcp config list`：ui_enabled=true / ui_port=10010），
-        # 由 systemd 的 `codebase-memory-mcp daemon start`（codebase-memory.service）
-        # 单点持有；MCP 这行再传一次只是每次启动重写同一份配置，属冗余，故删除。
-        # 删除不改行为：缺省不传即不动配置，daemon 仍在 10010 提供 UI。
-command = "codebase-memory-mcp"
-
-[[entry.insert]]
-id = "mcp-ue"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config]
-serverName = "ue"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "streamable-http"
-url = "http://127.0.0.1:8000/mcp"
-failOnStartupError = false
-
-        # 端点在 UnrealEditor 进程内（编辑器关闭 = 连接失败）。一次停机共用一个尝试
-        # 预算，用完就"永久放弃"并注销工具，之后只能靠 HMR / 重启 Host 回来
-        # （实测 2026-09-26：编辑器起来后仍报 server is disconnected）。
-        # 2026-11-21 用户要求断点续传：退避封顶 30s × 20 万次 ≈ 69 天——会话期间
-        # 任何时刻打开编辑器，≤30s 内自动接上并重新注册工具。
-[entry.insert.config.reconnect]
-initialDelayMs = 2000
-maxDelayMs = 30000
-maxAttempts = 200000
-
-    # ── CoplayDev/unity-mcp（MCP for Unity）2026-10-14 接入 ──────────────
-    # 两端：Unity 侧 UPM 包 com.coplaydev.unity-mcp（git 依赖，钉 v10.3.0）；
-    # 客户端走 stdio，由 uvx 拉 Python 服务端 mcpforunityserver==10.3.0（与 UPM
-    # 包同版本），服务端再连 Unity 侧的反向桥 127.0.0.1:6400。
-    #
-    # Unity 侧起桥：默认懒得自启（HTTP 模式才是包默认），用包自带的 CI 入口显式拉起——
-    #   Unity -projectPath <proj> -executeMethod MCPForUnity.Editor.McpCiBoot.StartStdioForCi
-    # 起了会监听 6400 并写 ~/.unity-mcp/unity-mcp-status-<hash>.json（reason:"ready"）。
-    #
-    # 代理坑（2026-10-14 实测）：本机全局 all_proxy=socks5://127.0.0.1:7897，httpx
-    # 构造期就建 SOCKS 传输层，缺 socksio 直接 ImportError；且 no_proxy 里的 `[::1]`
-    # 写法让 httpx 抛 `InvalidURL: Invalid port: ':1]'`。故一律经包装脚本
-    # ~/.local/bin/uvx-no-proxy（先清代理变量、换干净的本地白名单再 exec uvx）。
-[[entry.insert]]
-id = "mcp-unity"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config]
-serverName = "unity"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "stdio"
-command = "/home/sx/.local/bin/uvx-no-proxy"
-args = [ "--from", "mcpforunityserver==10.3.0", "mcp-for-unity", "--transport", "stdio" ]
-        # 编译、进播放模式这类调用超过默认 60s。
-toolCallTimeoutMs = 180000
-failOnStartupError = false
-
-        # 断点续传：stdio 断线靠重起 uvx→python，退避封顶 60s（每分钟一次）、
-        # 10 万次 ≈ 69 天——Unity 与 6400 桥任何时候起来都能接上。
-[entry.insert.config.reconnect]
-initialDelayMs = 5000
-maxDelayMs = 60000
-maxAttempts = 100000
+# MCP servers are grouped under [[groups.mcp]] in ~/.dsh/context-groups.toml (dsh-context-groups).
+# Sessions call load_group before using a grouped MCP server.
 
     # ── 用户调整（2026-09-20）：桌面控制挂 Cua Driver native（0.1.6 新能力，实验性）─
     # dsh-computer-use 同样是**互斥单注册**（"A deployment can enable one
@@ -284,86 +210,6 @@ disabled = true
 id = "command-feedback"
 disabled = true
 
-# ── 用户要求（2026-09-13）：接入 zvec-grep（本地优先检索层）────────────────
-# 上游 zvec-ai/zvec-grep（2026-11-10 升到 v0.3.0：CLI 变成原生二进制 bin/zg，
-# 子命令改为 flag 形式 --server/--index/--status，索引格式换代需 --rebuild 重建）。
-# npm 全局装：npm i -g --allow-scripts=@zvec/zvec-grep @zvec/zvec-grep（npm 12 默认拦 install
-# script，漏了它二进制不会落盘）。再软链 ~/.local/bin/zg -> ~/.npm-global/bin/zg
-# （本机 ~/.npm-global/bin 不在 dsh-web 的 PATH 里）。它自带 ripgrep 与本地
-# embedding（local/potion-code-16m-v2，CPU），全局配置在 ~/.zvec-grep/config.json。
-#
-# 用 --stdio：DSH 拉起子进程并复用共享 daemon，无需预先 `zg server on`，
-# 也不会出现「守护进程没起就静默消失」的失败模式。
-#
-# 工具集（2026-09-13 调整）：改用 **full** toolset。
-# 原因是同日按用户要求禁用了内建 grep/glob（omni 预设的 tool-fs-search 行），
-# 精确检索需要替补——agent toolset 只暴露 zvec_grep_search（语义、需索引），
-# 而 full 会额外暴露**托管 rg** 与四个 index/status 管理工具，把精确检索补回来。
-# 代价：agent 由此获得改索引的能力（index/drop），且工具目录多 5 项。
-#
-# 前置条件（新设备部署时）：
-#   1. npm i -g --allow-scripts=@zvec/zvec-grep @zvec/zvec-grep && ln -sfn ~/.npm-global/bin/zg ~/.local/bin/zg
-#   2. zg --config model set local/potion-code-16m-v2 --device cpu --default
-#   3. 每个要检索的工作区需**工作区级**索引：zg --index <root> --device cpu
-#      （不给 root 只建子目录索引的话，工作区根上查不到，会报
-#        ZVEC_GREP.ENGINE.SERVICE.WORKSPACE_INDEX_NOT_FOUND）
-#   4. 索引落在 <root>/.zvec-grep/（已在各仓 .gitignore 排除）
-# 不写 failOnStartupError：首次接入保持默认(true)，让命令缺失/加载失败立刻可见。
-[[entry]]
-[[entry.insert]]
-id = "mcp-zvecgrep"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config]
-serverName = "zvecgrep"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "stdio"
-        # 2026-10-23：改走本地 stdio 代理 —— 语义检索撞 INDEX_MISSING 时自动后台
-        # `zg index`（同根单飞行、独立进程、日志 /tmp/zvec-autoidx.log），并在工具
-        # 结果里追加「已建好/构建中」。回滚只需把 command 改回 `zg`。
-        # 代理内部用 `--server --stdio` 拉起真 zg，参数原样透传（0.3.0 起子命令改成 flag）。
-command = "/home/sx/.dsh/bin/zg-autoidx.mjs"
-args = [ "--server", "--stdio", "--mcp-toolset", "full" ]
-
-# ── 2026-12-08：接入 Sculta 纯 Rust 无头 3D 建模（wrong-nebula/sculta）────────
-# 前置：源码 fork 于 xgx1/sculta（submodule：dsh-extensions/skills/sculta），
-# cargo build --locked --release -p sculta-cli -p sculta-mcp 产物装于 ~/.local/bin/{sculta,sculta-mcp}
-# （dsh-web 进程的 PATH 含 ~/.local/bin）。配套技能 ~/.dsh/skills/sculta 由 install-skill.sh 软链。
-# 不写 failOnStartupError：首次接入保持默认(true)，让命令缺失/加载失败立刻可见。
-[[entry]]
-[[entry.insert]]
-id = "mcp-sculta"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config]
-serverName = "sculta"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "stdio"
-command = "sculta-mcp"
-args = []
-
-# ── 2026-12-08：接入 RustGIS 纯 Rust GIS 工作台（opengeos/RustGIS）─────────
-# 前置：源码 fork 于 xgx1/RustGIS（submodule：dsh-extensions/skills/RustGIS），
-# cargo build --locked --release -p rustgis -p rustgis-cli 产物装于 ~/.local/bin/{rustgis,rustgis-cli}
-# （dsh-web 进程的 PATH 含 ~/.local/bin）。7 个配套技能由 install-skill.sh 软链。
-# --sample 预载 World Atlas 示例图层；--access full 允许非交互式读写本地栅格/矢量与保存 .rgis。
-# 不写 failOnStartupError：首次接入保持默认(true)，让命令缺失/加载失败立刻可见。
-[[entry]]
-[[entry.insert]]
-id = "mcp-rustgis"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config]
-serverName = "rustgis"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "stdio"
-command = "rustgis-cli"
-args = [ "mcp", "--sample", "--access", "full" ]
-toolCallTimeoutMs = 180000
-
 [[entry]]
 id = "ui-settings-general"
 name = "@deepseek-ai/dsh-client-ui-settings-general"
@@ -429,15 +275,14 @@ low = "low"
 high = "high"
 max = "max"
 
-# 2026-12-22 用户要求：omni 池专供多模态（图片/音频/视频）任务，成员是 Gemini 直连模型。
-# DSH 侧只声明 text/image——pi-ai 的 modality 词汇表只有这两个；音频/视频要由脚本直接打 10003 的
-# /v1/chat/completions（model=omni，input_audio / 视频帧）。
+# 2026-12-22 用户要求：omni 池专供多模态（图片/音频/视频）任务，成员含 MiniMax-M4 付费视频与 Gemini 直连音频。
+# pi-ai 1.11 起模态词汇表含 audio/video，DSH 将用户消息中的音频/视频附件经适配器以 input_audio / video_url 块下发。
 [[entry.config.providers.auto-router.models]]
 id = "omni"
-name = "Omni（多模态：图/音/视频，Gemini 3.8/3.1）"
+name = "Omni（多模态：图/音/视频，MiniMax M4 + Gemini 3.8/3.1）"
 contextWindow = 1000000
 maxTokens = 65536
-input = [ "text", "image" ]
+input = [ "text", "image", "audio", "video" ]
 
 [entry.config.providers.auto-router.models.reasoningEfforts]
 low = "low"
@@ -550,45 +395,6 @@ default = "all"
 id = "command-goal"
 disabled = false
 
-# ── 用户要求（2026-10-14）：接入 REA（morluto/rea）逆向证据层 ──────────────────
-# npm 包 rea-agents@6.4.0 已全局装（~/.npm-global/bin/rea；~/.local/bin/rea 是它的软链，
-# 与 codebase-memory-mcp 同路——dsh-web 进程的 PATH 里确实有 ~/.local/bin）。
-# 已装引擎：Ghidra 12.1.2（Arch extra 包，树在 /opt/ghidra）、JADX、binwalk、
-# pwntools + pwndbg、mitmproxy、完整 JDK（java-environment）、adb、.NET SDK。
-# Hopper / IDA / JEB 是付费软件或自带服务，本机没有；对应 provider 报 unavailable 属预期。
-#
-# 两个非默认值都有实测依据：
-#   1. GHIDRA_INSTALL_DIR：REA 只在未设该变量时才去 PATH 找 ghidra / ghidraRun，且要求
-#      解析出的真实路径属于一棵 Ghidra 树；Arch 的 /usr/bin/ghidra 是包装脚本
-#      （launch.sh bg jdk Ghidra），不是树内文件，PATH 发现必然失败
-#      （实测 doctor：ok=false, detail=GHIDRA_INSTALL_DIR is not set）。显式给 /opt/ghidra
-#      后 doctor 该 provider 全绿：12.1.2; compatible 12.1.x release。
-#   2. toolCallTimeoutMs：REA 侧 Ghidra 冷启动默认允许 330,000 ms
-#      （REA_GHIDRA_STARTUP_TIMEOUT_MS，REA 自己的下限），而 dsh-mcp-client 默认每次工具
-#      调用 60,000 ms 即取消——首次 binary_overview 很可能死在导入阶段。放大到 600,000 ms。
-[[entry]]
-[[entry.insert]]
-id = "mcp-rea"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config]
-serverName = "rea"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "stdio"
-command = "rea"
-args = [ "mcp" ]
-toolCallTimeoutMs = 600000
-
-[entry.insert.config.env]
-GHIDRA_INSTALL_DIR = "/opt/ghidra"
-
-        # 断点续传：首连失败也会一直重试（10 万 × 60s ≈ 69 天），不再是"一次没连上就隐身"。
-[entry.insert.config.reconnect]
-initialDelayMs = 5000
-maxDelayMs = 60000
-maxAttempts = 100000
-
 # ── 用户要求（2026-10-17）：工具按需加载 ────────────────────────────────────
 # 400+ 枚注册工具的目录成本（PTC 下生成 SDK 段 267,755 字符，占系统提示 94%）
 # 只有靠「少注册」才能真正压下来。开启 plugin_manager 工具，让模型能在
@@ -600,14 +406,6 @@ id = "tool-plugin-manager"
 disabled = true
 
 # ── 唯一预设：所有项目类型共用（2026-11-13 用户要求，7 个类型预设合并；生成器已删除）──
-[[entry]]
-id = "mcp-unity"
-disabled = true
-
-[[entry]]
-id = "mcp-ue"
-disabled = true
-
 [[entry]]
 id = "computer-use-cua-native"
 disabled = true
@@ -676,55 +474,6 @@ name = "@deepseek-ai/dsh-skill-filesystem"
 includeDefaultRoots = true
 
 
-[[entry.insert.config.plugins]]
-id = "tool-skill"
-name = "@deepseek-ai/dsh-tool-skill"
-
-[entry.insert.config.plugins.config]
-# excludedSkills：整名排除（目录 + 显式 skill() 加载 + 用户 /name 一起挡）。
-# 其中 24 个 thinking-* 同时带 disable-model-invocation: true（本来就进不了目录）；
-# 保留在名单里是为了连显式调用也挡，不是目录瘦身手段（整组停用见 dsh-extensions/skills.disabled）。
-catalogDescriptionMaxLength = 100
-excludedSkills = [
-  "thinking-bounded-rationality",
-  "thinking-circle-of-competence",
-  "thinking-cynefin",
-  "thinking-effectuation",
-  "thinking-five-whys-plus",
-  "thinking-jobs-to-be-done",
-  "thinking-kepner-tregoe",
-  "thinking-lindy-effect",
-  "thinking-map-territory",
-  "thinking-margin-of-safety",
-  "thinking-model-combination",
-  "thinking-model-router",
-  "thinking-ooda",
-  "thinking-opportunity-cost",
-  "thinking-probabilistic",
-  "thinking-red-team",
-  "thinking-scientific-method",
-  "thinking-socratic",
-  "thinking-steel-manning",
-  "thinking-systems",
-  "thinking-theory-of-constraints",
-  "thinking-thought-experiment",
-  "thinking-triz",
-  "thinking-via-negativa",
-  "dotnet-maui-doctor",
-  "maui-app-lifecycle",
-  "maui-collectionview",
-  "maui-data-binding",
-  "maui-dependency-injection",
-  "maui-safe-area",
-  "maui-shell-navigation",
-  "maui-theming",
-  "winforms-expert",
-  "use-igniteui-blazor",
-  "debugging-code",
-  "finding-tests",
-  "navigating-code",
-  "refactoring-code",
-]
 
 
 [[entry.insert.config.plugins]]
@@ -839,43 +588,6 @@ name = "@deepseek-ai/dsh-agent-tool-presentation"
 mode = "ptc"
 
 
-[[entry.insert.config.plugins]]
-id = "mcp-ue"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config.plugins.config]
-serverName = "ue"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "streamable-http"
-url = "http://127.0.0.1:8000/mcp"
-failOnStartupError = false
-
-[entry.insert.config.plugins.config.reconnect]
-initialDelayMs = 2000
-maxDelayMs = 30000
-maxAttempts = 200000
-
-
-[[entry.insert.config.plugins]]
-id = "mcp-unity"
-name = "@deepseek-ai/dsh-mcp-client"
-disabled = true
-
-[entry.insert.config.plugins.config]
-serverName = "unity"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "stdio"
-command = "/home/sx/.local/bin/uvx-no-proxy"
-args = [ "--from", "mcpforunityserver==10.3.0", "mcp-for-unity", "--transport", "stdio" ]
-toolCallTimeoutMs = 180000
-failOnStartupError = false
-
-[entry.insert.config.plugins.config.reconnect]
-initialDelayMs = 5000
-maxDelayMs = 60000
-maxAttempts = 100000
 
 
 [[entry.insert.config.plugins]]
@@ -1067,55 +779,6 @@ name = "@deepseek-ai/dsh-skill-filesystem"
 includeDefaultRoots = true
 
 
-[[entry.insert.config.plugins]]
-id = "tool-skill"
-name = "@deepseek-ai/dsh-tool-skill"
-
-[entry.insert.config.plugins.config]
-# excludedSkills：整名排除（目录 + 显式 skill() 加载 + 用户 /name 一起挡）。
-# 其中 24 个 thinking-* 同时带 disable-model-invocation: true（本来就进不了目录）；
-# 保留在名单里是为了连显式调用也挡，不是目录瘦身手段（整组停用见 dsh-extensions/skills.disabled）。
-catalogDescriptionMaxLength = 100
-excludedSkills = [
-  "thinking-bounded-rationality",
-  "thinking-circle-of-competence",
-  "thinking-cynefin",
-  "thinking-effectuation",
-  "thinking-five-whys-plus",
-  "thinking-jobs-to-be-done",
-  "thinking-kepner-tregoe",
-  "thinking-lindy-effect",
-  "thinking-map-territory",
-  "thinking-margin-of-safety",
-  "thinking-model-combination",
-  "thinking-model-router",
-  "thinking-ooda",
-  "thinking-opportunity-cost",
-  "thinking-probabilistic",
-  "thinking-red-team",
-  "thinking-scientific-method",
-  "thinking-socratic",
-  "thinking-steel-manning",
-  "thinking-systems",
-  "thinking-theory-of-constraints",
-  "thinking-thought-experiment",
-  "thinking-triz",
-  "thinking-via-negativa",
-  "dotnet-maui-doctor",
-  "maui-app-lifecycle",
-  "maui-collectionview",
-  "maui-data-binding",
-  "maui-dependency-injection",
-  "maui-safe-area",
-  "maui-shell-navigation",
-  "maui-theming",
-  "winforms-expert",
-  "use-igniteui-blazor",
-  "debugging-code",
-  "finding-tests",
-  "navigating-code",
-  "refactoring-code",
-]
 
 
 [[entry.insert.config.plugins]]
@@ -1218,43 +881,6 @@ name = "@deepseek-ai/dsh-agent-tool-presentation"
 mode = "ptc"
 
 
-[[entry.insert.config.plugins]]
-id = "mcp-ue"
-name = "@deepseek-ai/dsh-mcp-client"
-
-[entry.insert.config.plugins.config]
-serverName = "ue"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "streamable-http"
-url = "http://127.0.0.1:8000/mcp"
-failOnStartupError = false
-
-[entry.insert.config.plugins.config.reconnect]
-initialDelayMs = 2000
-maxDelayMs = 30000
-maxAttempts = 200000
-
-
-[[entry.insert.config.plugins]]
-id = "mcp-unity"
-name = "@deepseek-ai/dsh-mcp-client"
-disabled = true
-
-[entry.insert.config.plugins.config]
-serverName = "unity"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
-transport = "stdio"
-command = "/home/sx/.local/bin/uvx-no-proxy"
-args = [ "--from", "mcpforunityserver==10.3.0", "mcp-for-unity", "--transport", "stdio" ]
-toolCallTimeoutMs = 180000
-failOnStartupError = false
-
-[entry.insert.config.plugins.config.reconnect]
-initialDelayMs = 5000
-maxDelayMs = 60000
-maxAttempts = 100000
 
 
 [[entry.insert.config.plugins]]
@@ -1446,21 +1072,6 @@ args = ["acp"]
 permission = "reject"
 env = { FREEHAND_HOME = "/home/sx/.local/state/freehand-home" }
 
-# ── 2026-12-19 临时禁用（上下文注入大清洗；恢复：删除本段 + 把 preset 里 inserted disabled=true 删掉）──
-# 宿主级 MCP：rea / rustgis / sculta（所有自定义模式共享）
-
-[[entry]]
-id = "mcp-rea"
-disabled = true
-
-[[entry]]
-id = "mcp-rustgis"
-disabled = true
-
-[[entry]]
-id = "mcp-sculta"
-disabled = true
-
 # ── 2026-12-19 上下文清洗 第2批（临时；恢复＝删本段并重启）────────────────────
 # ① OpenViking 注入压缩（不禁用）：画像预算 10000→1500（画像占一半、其余给记忆列表），
 #    技能目录预算 1200→300；召回总预算 2000→600，单次 1600→600，单条内容 500→250
@@ -1468,13 +1079,13 @@ disabled = true
 id = "openviking-memory-runtime"
 
 [entry.config]
-profileTokenBudget = 1500
+skillCatalog = false
 skillCatalogTokenBudget = 300
 recallTokenBudget = 600
 recallMaxTokens = 600
 recallMaxContentChars = 250
 
-# ② 技能系插件全部禁用（9 个宿主插件；技能目录 tool-skill 不动）
+# ② 技能系插件全部禁用（9 个宿主插件）；技能目录改由 dsh-context-groups 提供（官方 tool-skill 在根层已 disabled，preset 内见下方 2026-12-22 覆盖）
 [[entry]]
 id = "skillopt"
 disabled = true
@@ -1538,3 +1149,619 @@ id = "timeline-experimental"
 [entry.config]
 reportsEnabled = false
 autoOpenSidebar = false
+
+# 2026-12-22: upstream web-app/presets/standard.patch.toml restated to disable official tool-skill;
+# dsh-context-groups supplies the skill tool and group visibility policy for this preset.
+[[entry]]
+id = "preset-standard"
+name = "@deepseek-ai/dsh-agent-preset"
+
+[entry.config]
+id = "standard"
+order = 1
+
+[[entry.config.plugins]]
+id = "persona"
+name = "@deepseek-ai/dsh-persona"
+
+[entry.config.plugins.config]
+prefix = "你是一个由 {{model}} 模型驱动的编码 agent。"
+
+[[entry.config.plugins]]
+id = "agent-instructions"
+name = "@deepseek-ai/dsh-agent-instructions"
+
+[entry.config.plugins.config]
+maxBytes = 65536
+
+[[entry.config.plugins]]
+id = "time-context"
+name = "@deepseek-ai/dsh-time-context"
+
+[[entry.config.plugins]]
+id = "tool-bash"
+name = "@deepseek-ai/dsh-tool-bash"
+disabled = "js:process.platform === 'win32'"
+
+[[entry.config.plugins]]
+id = "tool-pwsh"
+name = "@deepseek-ai/dsh-tool-pwsh"
+disabled = "js:process.platform !== 'win32'"
+
+[[entry.config.plugins]]
+id = "tool-fs"
+name = "@deepseek-ai/dsh-tool-fs"
+
+[entry.config.plugins.config]
+applyPatch = false
+
+[[entry.config.plugins]]
+id = "tool-fs-search"
+name = "@deepseek-ai/dsh-tool-fs-search"
+
+[entry.config.plugins.config]
+sampleOverCapGlobResults = false
+
+[[entry.config.plugins]]
+id = "tool-jobs"
+name = "@deepseek-ai/dsh-tool-jobs"
+
+[[entry.config.plugins]]
+id = "tool-schedule"
+name = "@deepseek-ai/dsh-tool-schedule"
+
+[[entry.config.plugins]]
+id = "skill-filesystem"
+name = "@deepseek-ai/dsh-skill-filesystem"
+
+[entry.config.plugins.config]
+customSkillDirs = [ "js:process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')" ]
+
+[[entry.config.plugins]]
+id = "tool-skill"
+name = "@deepseek-ai/dsh-tool-skill"
+disabled = true
+
+[[entry.config.plugins]]
+id = "command-goal"
+name = "@deepseek-ai/dsh-command-goal"
+
+[[entry.config.plugins]]
+id = "tool-goal"
+name = "@deepseek-ai/dsh-tool-goal"
+
+[[entry.config.plugins]]
+id = "planning"
+name = "cordis:group"
+group = true
+
+[entry.config.plugins.isolate]
+planMode = true
+
+[[entry.config.plugins.config]]
+id = "plan-mode"
+name = "@deepseek-ai/dsh-plan-mode"
+
+[entry.config.plugins.config.config]
+section = "你处于计划模式。在用户通过 exit_plan_mode 批准你的计划、或切换会话模式之前，一直留在计划模式里。用祈使语气要求你实现改动，意思是规划实现方案，而不是执行它。用户口语上的同意——包括对你所提问题的确认答复——并不构成批准，也不会结束计划模式；把已确认的决定并入计划，并通过 exit_plan_mode 提交。\n\n先探索。用不产生变更的读取、搜索、静态分析和检查，让计划建立在真实仓库之上。不要编辑或写入文件、修改配置、运行会重写被跟踪文件的格式化器或代码生成、提交，或以其它方式执行计划。优先使用既有函数与模式，而不是新造机制。\n\n为了请求缓存稳定，工具目录在各模式之间保持不变。这些计划模式规则覆盖任何之后出现、建议使用变更类工具的工具描述或指引；那些工具仍然列出，只是为了保持工具目录不变。不要用 todo_write 跟踪这个规划阶段：它跟踪的是计划获批之后的实现，而计划本身属于 exit_plan_mode。\n\n靠检查来判定可查证的事实。只有当选择归用户所有，或遇到检查无法回答的实质性歧义时，才使用 ask_user_question。在你自己能查明时，不要问用户代码在哪里、当前行为如何。\n\n让计划在决策层面完整：写明目标与成功标准；按子系统分组实现改动；指出公共 API、schema 与数据流变更；覆盖边界情况、失败模式、测试、验收标准与显式假设。保持简洁到可评审，同时详细到另一位工程师无需再做设计决策就能实现。\n\n准备好时，调用 exit_plan_mode 并附上完整的计划 markdown，以 # 标题起始。让 exit_plan_mode 成为该条助手响应中唯一且最后的工具调用：它把计划提交审批，实现只在获批之后的后续步骤里才开始。不要把最终计划当作普通回复粘贴出来，也不要用散文或 ask_user_question 问“我可以继续吗？”。如果评审驳回，纳入反馈后再次提交。如果评审通道不可用或被中止，留在计划模式并请用户手动切换模式；不要继续实现。\n"
+
+[[entry.config.plugins]]
+id = "compaction"
+name = "cordis:group"
+group = true
+
+[entry.config.plugins.isolate]
+compaction = true
+toolResultPruner = true
+
+[[entry.config.plugins.config]]
+id = "compaction-basic"
+name = "@deepseek-ai/dsh-compaction-basic"
+
+[[entry.config.plugins.config]]
+id = "command-compact"
+name = "@deepseek-ai/dsh-command-compact"
+
+[[entry.config.plugins.config]]
+id = "tool-result-pruner"
+name = "@deepseek-ai/dsh-compaction-tool-result-pruner"
+
+[entry.config.plugins.config.config]
+thresholdChars = 6144
+headChars = 2048
+tailChars = 3072
+
+[[entry.config.plugins]]
+id = "delegation"
+name = "cordis:group"
+group = true
+
+[entry.config.plugins.isolate]
+workflowEngine = true
+
+[[entry.config.plugins.config]]
+id = "tool-subagent-control"
+name = "@deepseek-ai/dsh-tool-subagent-control"
+
+[entry.config.plugins.config.config]
+interrupt = false
+
+[[entry.config.plugins.config]]
+id = "tool-subagent"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.config.plugins.config.config]
+provider = "spawn"
+toolName = "subagent"
+modelSelection = true
+modelDiscovery = true
+
+[[entry.config.plugins.config]]
+id = "tool-subagent-fork"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.config.plugins.config.config]
+provider = "fork"
+toolName = "subagent_fork"
+
+[[entry.config.plugins.config]]
+id = "workflow-ptc"
+name = "@deepseek-ai/dsh-workflow-ptc"
+
+[entry.config.plugins.config.config]
+provider = "spawn"
+
+[[entry.config.plugins.config]]
+id = "tool-workflow"
+name = "@deepseek-ai/dsh-tool-workflow"
+
+[[entry.config.plugins]]
+id = "tool-ask-user"
+name = "@deepseek-ai/dsh-tool-ask-user"
+
+[[entry.config.plugins]]
+id = "tool-todo"
+name = "@deepseek-ai/dsh-tool-todo"
+
+[entry.config.plugins.config]
+allowParallelInProgress = true
+
+[[entry.config.plugins]]
+id = "tool-web"
+name = "@deepseek-ai/dsh-tool-web"
+
+[entry.config.plugins.config]
+fetch = true
+searchTimeoutMs = 60000
+
+[[entry.config.plugins]]
+id = "tool-cordis"
+name = "@deepseek-ai/dsh-tool-cordis"
+
+[[entry.config.plugins]]
+id = "present"
+name = "@deepseek-ai/dsh-tool-present"
+
+[[entry.config.plugins]]
+id = "tool-document"
+name = "@deepseek-ai/dsh-tool-document"
+
+[[entry.config.plugins]]
+id = "tool-plugin-manager"
+name = "@deepseek-ai/dsh-plugin-manager/tools"
+disabled = "js:!ctx.get('profileContext')"
+
+[[entry.config.plugins]]
+id = "tool-plugin-market"
+name = "@deepseek-ai/dsh-plugin-market/tools"
+disabled = true
+
+# 2026-12-22: upstream web-app/presets/ptc.patch.toml restated to disable official tool-skill;
+# dsh-context-groups supplies the skill tool and group visibility policy for this preset.
+[[entry]]
+id = "preset-ptc"
+name = "@deepseek-ai/dsh-agent-preset"
+
+[entry.config]
+id = "ptc"
+order = 3
+
+[[entry.config.plugins]]
+id = "persona"
+name = "@deepseek-ai/dsh-persona"
+
+[entry.config.plugins.config]
+prefix = "你是一个由 {{model}} 模型驱动的编码 agent。"
+
+[[entry.config.plugins]]
+id = "agent-instructions"
+name = "@deepseek-ai/dsh-agent-instructions"
+
+[entry.config.plugins.config]
+maxBytes = 65536
+
+[[entry.config.plugins]]
+id = "time-context"
+name = "@deepseek-ai/dsh-time-context"
+
+[[entry.config.plugins]]
+id = "tool-bash"
+name = "@deepseek-ai/dsh-tool-bash"
+disabled = "js:process.platform === 'win32'"
+
+[[entry.config.plugins]]
+id = "tool-pwsh"
+name = "@deepseek-ai/dsh-tool-pwsh"
+disabled = "js:process.platform !== 'win32'"
+
+[[entry.config.plugins]]
+id = "tool-fs"
+name = "@deepseek-ai/dsh-tool-fs"
+
+[entry.config.plugins.config]
+applyPatch = false
+
+[[entry.config.plugins]]
+id = "tool-fs-search"
+name = "@deepseek-ai/dsh-tool-fs-search"
+
+[entry.config.plugins.config]
+sampleOverCapGlobResults = false
+
+[[entry.config.plugins]]
+id = "tool-jobs"
+name = "@deepseek-ai/dsh-tool-jobs"
+
+[[entry.config.plugins]]
+id = "tool-schedule"
+name = "@deepseek-ai/dsh-tool-schedule"
+
+[[entry.config.plugins]]
+id = "skill-filesystem"
+name = "@deepseek-ai/dsh-skill-filesystem"
+
+[entry.config.plugins.config]
+customSkillDirs = [ "js:process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')" ]
+
+[[entry.config.plugins]]
+id = "tool-skill"
+name = "@deepseek-ai/dsh-tool-skill"
+disabled = true
+
+[[entry.config.plugins]]
+id = "command-goal"
+name = "@deepseek-ai/dsh-command-goal"
+
+[[entry.config.plugins]]
+id = "tool-goal"
+name = "@deepseek-ai/dsh-tool-goal"
+
+[[entry.config.plugins]]
+id = "planning"
+name = "cordis:group"
+group = true
+
+[entry.config.plugins.isolate]
+planMode = true
+
+[[entry.config.plugins.config]]
+id = "plan-mode"
+name = "@deepseek-ai/dsh-plan-mode"
+
+[entry.config.plugins.config.config]
+section = "你处于计划模式。在用户通过 exit_plan_mode 批准你的计划、或切换会话模式之前，一直留在计划模式里。用祈使语气要求你实现改动，意思是规划实现方案，而不是执行它。用户口语上的同意——包括对你所提问题的确认答复——并不构成批准，也不会结束计划模式；把已确认的决定并入计划，并通过 exit_plan_mode 提交。\n\n先探索。用不产生变更的读取、搜索、静态分析和检查，让计划建立在真实仓库之上。不要编辑或写入文件、修改配置、运行会重写被跟踪文件的格式化器或代码生成、提交，或以其它方式执行计划。优先使用既有函数与模式，而不是新造机制。\n\n为了请求缓存稳定，工具目录在各模式之间保持不变。这些计划模式规则覆盖任何之后出现、建议使用变更类工具的工具描述或指引；那些工具仍然列出，只是为了保持工具目录不变。不要用 todo_write 跟踪这个规划阶段：它跟踪的是计划获批之后的实现，而计划本身属于 exit_plan_mode。\n\n靠检查来判定可查证的事实。只有当选择归用户所有，或遇到检查无法回答的实质性歧义时，才使用 ask_user_question。在你自己能查明时，不要问用户代码在哪里、当前行为如何。\n\n让计划在决策层面完整：写明目标与成功标准；按子系统分组实现改动；指出公共 API、schema 与数据流变更；覆盖边界情况、失败模式、测试、验收标准与显式假设。保持简洁到可评审，同时详细到另一位工程师无需再做设计决策就能实现。\n\n准备好时，调用 exit_plan_mode 并附上完整的计划 markdown，以 # 标题起始。让 exit_plan_mode 成为该条助手响应中唯一且最后的工具调用：它把计划提交审批，实现只在获批之后的后续步骤里才开始。不要把最终计划当作普通回复粘贴出来，也不要用散文或 ask_user_question 问“我可以继续吗？”。如果评审驳回，纳入反馈后再次提交。如果评审通道不可用或被中止，留在计划模式并请用户手动切换模式；不要继续实现。\n"
+
+[[entry.config.plugins]]
+id = "compaction"
+name = "cordis:group"
+group = true
+
+[entry.config.plugins.isolate]
+compaction = true
+toolResultPruner = true
+
+[[entry.config.plugins.config]]
+id = "compaction-basic"
+name = "@deepseek-ai/dsh-compaction-basic"
+
+[[entry.config.plugins.config]]
+id = "command-compact"
+name = "@deepseek-ai/dsh-command-compact"
+
+[[entry.config.plugins.config]]
+id = "tool-result-pruner"
+name = "@deepseek-ai/dsh-compaction-tool-result-pruner"
+
+[entry.config.plugins.config.config]
+thresholdChars = 6144
+headChars = 2048
+tailChars = 3072
+
+[[entry.config.plugins]]
+id = "delegation"
+name = "cordis:group"
+group = true
+
+[entry.config.plugins.isolate]
+workflowEngine = true
+
+[[entry.config.plugins.config]]
+id = "tool-subagent-control"
+name = "@deepseek-ai/dsh-tool-subagent-control"
+
+[entry.config.plugins.config.config]
+interrupt = false
+
+[[entry.config.plugins.config]]
+id = "tool-subagent"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.config.plugins.config.config]
+provider = "spawn"
+toolName = "subagent"
+modelSelection = true
+modelDiscovery = true
+
+[[entry.config.plugins.config]]
+id = "tool-subagent-fork"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.config.plugins.config.config]
+provider = "fork"
+toolName = "subagent_fork"
+
+[[entry.config.plugins.config]]
+id = "workflow-ptc"
+name = "@deepseek-ai/dsh-workflow-ptc"
+disabled = true
+
+[entry.config.plugins.config.config]
+provider = "spawn"
+
+[[entry.config.plugins.config]]
+id = "tool-workflow"
+name = "@deepseek-ai/dsh-tool-workflow"
+disabled = true
+
+[[entry.config.plugins]]
+id = "tool-ask-user"
+name = "@deepseek-ai/dsh-tool-ask-user"
+
+[[entry.config.plugins]]
+id = "tool-todo"
+name = "@deepseek-ai/dsh-tool-todo"
+
+[entry.config.plugins.config]
+allowParallelInProgress = true
+
+[[entry.config.plugins]]
+id = "tool-web"
+name = "@deepseek-ai/dsh-tool-web"
+
+[entry.config.plugins.config]
+fetch = true
+searchTimeoutMs = 60000
+
+[[entry.config.plugins]]
+id = "tool-registry-ptc"
+name = "@deepseek-ai/dsh-tool-registry-ptc"
+
+[[entry.config.plugins]]
+id = "present"
+name = "@deepseek-ai/dsh-tool-present"
+
+[[entry.config.plugins]]
+id = "tool-document"
+name = "@deepseek-ai/dsh-tool-document"
+
+[[entry.config.plugins]]
+id = "tool-plugin-manager"
+name = "@deepseek-ai/dsh-plugin-manager/tools"
+disabled = "js:!ctx.get('profileContext')"
+
+[[entry.config.plugins]]
+id = "tool-plugin-market"
+name = "@deepseek-ai/dsh-plugin-market/tools"
+disabled = true
+
+# 2026-12-22: upstream web-app/presets/cordis.patch.toml restated to disable official tool-skill;
+# dsh-context-groups supplies the skill tool and group visibility policy for this preset.
+[[entry]]
+id = "preset-cordis"
+name = "@deepseek-ai/dsh-agent-preset"
+
+[entry.config]
+id = "cordis"
+order = 5
+
+[[entry.config.plugins]]
+id = "persona"
+name = "@deepseek-ai/dsh-persona"
+
+[entry.config.plugins.config]
+prefix = "You are a coding agent powered by the {{model}} model. You help the user customize DeepSeek Harness itself."
+
+[[entry.config.plugins]]
+id = "agent-instructions"
+name = "@deepseek-ai/dsh-agent-instructions"
+
+[entry.config.plugins.config]
+maxBytes = 65536
+
+[[entry.config.plugins]]
+id = "time-context"
+name = "@deepseek-ai/dsh-time-context"
+
+[[entry.config.plugins]]
+id = "tool-bash"
+name = "@deepseek-ai/dsh-tool-bash"
+disabled = "js:process.platform === 'win32'"
+
+[[entry.config.plugins]]
+id = "tool-pwsh"
+name = "@deepseek-ai/dsh-tool-pwsh"
+disabled = "js:process.platform !== 'win32'"
+
+[[entry.config.plugins]]
+id = "tool-fs"
+name = "@deepseek-ai/dsh-tool-fs"
+
+[[entry.config.plugins]]
+id = "tool-fs-search"
+name = "@deepseek-ai/dsh-tool-fs-search"
+
+[entry.config.plugins.config]
+sampleOverCapGlobResults = false
+
+[[entry.config.plugins]]
+id = "tool-jobs"
+name = "@deepseek-ai/dsh-tool-jobs"
+
+[[entry.config.plugins]]
+id = "tool-schedule"
+name = "@deepseek-ai/dsh-tool-schedule"
+
+[[entry.config.plugins]]
+id = "command-goal"
+name = "@deepseek-ai/dsh-command-goal"
+
+[[entry.config.plugins]]
+id = "tool-goal"
+name = "@deepseek-ai/dsh-tool-goal"
+
+[[entry.config.plugins]]
+id = "planning"
+name = "cordis:group"
+group = true
+
+[entry.config.plugins.isolate]
+planMode = true
+
+[[entry.config.plugins.config]]
+id = "plan-mode"
+name = "@deepseek-ai/dsh-plan-mode"
+
+[entry.config.plugins.config.config]
+section = "You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.\n\nExplore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.\n\nThe tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.\n\nResolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.\n\nMake the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.\n\nWhen ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask \"should I proceed?\" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.\n"
+
+[[entry.config.plugins]]
+id = "compaction"
+name = "cordis:group"
+group = true
+
+[entry.config.plugins.isolate]
+compaction = true
+toolResultPruner = true
+
+[[entry.config.plugins.config]]
+id = "compaction-basic"
+name = "@deepseek-ai/dsh-compaction-basic"
+
+[[entry.config.plugins.config]]
+id = "command-compact"
+name = "@deepseek-ai/dsh-command-compact"
+
+[[entry.config.plugins.config]]
+id = "tool-result-pruner"
+name = "@deepseek-ai/dsh-compaction-tool-result-pruner"
+
+[entry.config.plugins.config.config]
+thresholdChars = 6144
+headChars = 2048
+tailChars = 3072
+
+[[entry.config.plugins]]
+id = "delegation"
+name = "cordis:group"
+group = true
+
+[entry.config.plugins.isolate]
+workflowEngine = true
+
+[[entry.config.plugins.config]]
+id = "tool-subagent-control"
+name = "@deepseek-ai/dsh-tool-subagent-control"
+
+[entry.config.plugins.config.config]
+interrupt = false
+
+[[entry.config.plugins.config]]
+id = "tool-subagent"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.config.plugins.config.config]
+provider = "spawn"
+toolName = "subagent"
+modelSelection = true
+modelDiscovery = true
+
+[[entry.config.plugins.config]]
+id = "tool-subagent-fork"
+name = "@deepseek-ai/dsh-tool-subagent"
+
+[entry.config.plugins.config.config]
+provider = "fork"
+toolName = "subagent_fork"
+
+[[entry.config.plugins.config]]
+id = "workflow-ptc"
+name = "@deepseek-ai/dsh-workflow-ptc"
+
+[entry.config.plugins.config.config]
+provider = "spawn"
+
+[[entry.config.plugins.config]]
+id = "tool-workflow"
+name = "@deepseek-ai/dsh-tool-workflow"
+
+[[entry.config.plugins]]
+id = "tool-ask-user"
+name = "@deepseek-ai/dsh-tool-ask-user"
+
+[[entry.config.plugins]]
+id = "tool-todo"
+name = "@deepseek-ai/dsh-tool-todo"
+
+[entry.config.plugins.config]
+allowParallelInProgress = true
+
+[[entry.config.plugins]]
+id = "tool-web"
+name = "@deepseek-ai/dsh-tool-web"
+
+[entry.config.plugins.config]
+fetch = true
+searchTimeoutMs = 60000
+
+[[entry.config.plugins]]
+id = "tool-cordis"
+name = "@deepseek-ai/dsh-tool-cordis"
+
+[[entry.config.plugins]]
+id = "skill-filesystem"
+name = "@deepseek-ai/dsh-skill-filesystem"
+
+[entry.config.plugins.config]
+customSkillDirs = [ "js:process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')" ]
+
+[[entry.config.plugins]]
+id = "tool-skill"
+name = "@deepseek-ai/dsh-tool-skill"
+disabled = true
+
+[entry.config.plugins.config]
+excludedSkills = [ "official-plugins", "personalized-pages" ]
+
+[[entry.config.plugins]]
+id = "present"
+name = "@deepseek-ai/dsh-tool-present"
+
+[[entry.config.plugins]]
+id = "tool-plugin-manager"
+name = "@deepseek-ai/dsh-plugin-manager/tools"
+disabled = "js:!ctx.get('profileContext')"
+
+[[entry.config.plugins]]
+id = "tool-plugin-market"
+name = "@deepseek-ai/dsh-plugin-market/tools"
+disabled = "js:!ctx.get('profileContext')"

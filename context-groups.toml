@@ -1,0 +1,387 @@
+# DSH context groups — grouped skill/MCP loading (see dsh-context-groups plugin).
+# Grouped ~/.dsh/skills entries are hidden until load_group; pinned groups auto-load per session.
+# Other skill roots (project .dsh/.agents, ~/.agents, bundled) stay visible without grouping.
+
+# 2026-12-22: the obsolete skill-filter-era helper must not inject enable rules; grouping replaces it.
+excluded_skills = [
+  "enable-project-skills",
+  "thinking-bounded-rationality",
+  "thinking-circle-of-competence",
+  "thinking-cynefin",
+  "thinking-effectuation",
+  "thinking-five-whys-plus",
+  "thinking-jobs-to-be-done",
+  "thinking-kepner-tregoe",
+  "thinking-lindy-effect",
+  "thinking-map-territory",
+  "thinking-margin-of-safety",
+  "thinking-model-combination",
+  "thinking-model-router",
+  "thinking-ooda",
+  "thinking-opportunity-cost",
+  "thinking-probabilistic",
+  "thinking-red-team",
+  "thinking-scientific-method",
+  "thinking-socratic",
+  "thinking-steel-manning",
+  "thinking-systems",
+  "thinking-theory-of-constraints",
+  "thinking-thought-experiment",
+  "thinking-triz",
+  "thinking-via-negativa",
+  "dotnet-maui-doctor",
+  "maui-app-lifecycle",
+  "maui-collectionview",
+  "maui-data-binding",
+  "maui-dependency-injection",
+  "maui-safe-area",
+  "maui-shell-navigation",
+  "maui-theming",
+  "winforms-expert",
+  "use-igniteui-blazor",
+  "debugging-code",
+  "finding-tests",
+  "navigating-code",
+  "refactoring-code",
+]
+
+# ===== base — 基础常驻 =====
+[[groups]]
+id = "base"
+name = "基础常驻"
+description = "每次会话自动加载的通用思考、沟通、协作与验证原则（默认常驻，不随新会话消失）。"
+pinned = true
+skills = [
+  "speak-human",
+  "option-spectrum",
+  "token-generous",
+  "thinking-first-principles",
+  "thinking-pre-mortem",
+  "thinking-reversibility",
+  "thinking-second-order",
+  "verification-before-completion",
+  "using-superpowers",
+  "dsh-collaboration-protocol",
+  "user-delivery-conventions",
+  "user-workflow-and-verification-rules",
+  "interact-with-zhao-shiyu",
+  "interaction-protocol-punctualsolutions",
+]
+
+# ===== code-search — 代码检索与图谱 =====
+[[groups]]
+id = "code-search"
+name = "代码检索与图谱"
+description = "代码知识图谱与语义检索工具（cbm 图谱优先、zvecgrep 语义/精确检索、技能投票检索）。使用代码检索、调用链、影响面分析前加载。"
+skills = [
+  "cbm-graph-first",
+  "graph-query-first-prompt",
+  "skills-vote-local",
+]
+
+[[groups.mcp]]
+serverName = "cbm"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
+transport = "stdio"
+command = "codebase-memory-mcp"
+
+[[groups.mcp]]
+serverName = "zvecgrep"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
+transport = "stdio"
+command = "/home/sx/.dsh/bin/zg-autoidx.mjs"
+args = ["--server", "--stdio", "--mcp-toolset", "full"]
+
+# ===== software-dev — 通用软件工程 =====
+[[groups]]
+id = "software-dev"
+name = "通用软件工程"
+description = "跨语言软件开发流程与质量：计划/实现/调试/TDD/测试/代码审查、交付验证纪律、证据先行、.NET/C# MCP 开发、构建与 Git 发布流程。"
+skills = [
+  "add-software-feature",
+  "cleanup-worktrees",
+  "compile-feature",
+  "dotnet-backend-tdd",
+  "execute-feature-plan",
+  "exp-simd-vectorization",
+  "feature-inventory-docs-first",
+  "fix-feature-issues",
+  "git-merge-cleanup",
+  "init-feature-dev",
+  "make-feature-plan",
+  "mcp-csharp-create",
+  "mcp-csharp-debug",
+  "mcp-csharp-publish",
+  "mcp-csharp-test",
+  "msbuild-server",
+  "optimize-feature-code",
+  "review-feature-code",
+  "role-templates",
+  "sdd-no-git-adaptation",
+  "solidify-feature-lessons",
+  "summarize-feature-work",
+  "tdd-fanout",
+  "build-package",
+  "deploy-release",
+  "git-commit-all-to-remote",
+  "git-pull-commit-push",
+  "git-pull-upstream-latest",
+  "release-pipeline",
+  "strip-cpp-comments",
+  "ponytail",
+  "hermes-skill-evolution",
+  "agent-workflow-guardrails",
+  "ai-dev-ops-protocol",
+  "ai-model-service-selection",
+  "credential-authorization-boundaries",
+  "dev-collaboration-verification-conventions",
+  "development-workflow-standards",
+  "evidence-based-debug-and-delivery",
+  "evidence-based-delivery",
+  "evidence-first-delivery-audit",
+  "evidence-first-delivery-protocol",
+  "git-fork-sync-merge-checklist",
+  "readonly-evidence-research",
+  "research-and-retrieval-protocol",
+  "shared-taskboard-workflow",
+  "standard-tech-delivery-sop",
+  "test-and-build-discipline",
+  "ps-tool-delivery-and-ui-gates",
+  "pstool-delivery-workflow",
+]
+skill_roots = [
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/obra-superpowers",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/mattpocock-skills",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/dotnet-skills",
+]
+
+# ===== rust — Rust 开发 =====
+[[groups]]
+id = "rust"
+name = "Rust 开发"
+description = "Rust 语言、Cargo、异步、并发、FFI、unsafe、类型与 API 设计、测试、性能、跨平台编译及跨语言移植。"
+skill_roots = [
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/rust-skills",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/rewrite-rs-skills",
+]
+
+# ===== unreal — Unreal Engine 开发 =====
+[[groups]]
+id = "unreal"
+name = "Unreal Engine 开发"
+description = "UE5 C++、蓝图、UMG/CommonUI、输入、构建、编辑器 MCP 与无头资产手术、自动化测试、打包、VR/渲染/网络复制及 UE 专用工具链。"
+skills = [
+  "unreal-editor-mcp-ops",
+  "win-install-vs2022-ue",
+  "ue-wayland-and-cjk-font-fallback",
+]
+skill_roots = [
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/self-ue",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/sipherxyz-universal-ue-skills",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/unrealxu-ue5-skills",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/quodsoler-unreal-engine-skills",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/epicgames-ue-skills",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/rider-skills",
+]
+
+[[groups.mcp]]
+serverName = "ue"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
+transport = "streamable-http"
+url = "http://127.0.0.1:8000/mcp"
+failOnStartupError = false
+
+[groups.mcp.reconnect]
+initialDelayMs = 2000
+maxDelayMs = 30000
+maxAttempts = 200000
+
+# ===== unity — Unity MCP =====
+[[groups]]
+id = "unity"
+name = "Unity MCP"
+description = "Unity 编辑器 MCP 桥（MCP for Unity，stdio 启动并按需重连）。需要操作 Unity 项目时加载；本组无配套本地技能。"
+
+[[groups.mcp]]
+serverName = "unity"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
+transport = "stdio"
+command = "/home/sx/.local/bin/uvx-no-proxy"
+args = ["--from", "mcpforunityserver==10.3.0", "mcp-for-unity", "--transport", "stdio"]
+toolCallTimeoutMs = 180000
+failOnStartupError = false
+
+[groups.mcp.reconnect]
+initialDelayMs = 5000
+maxDelayMs = 60000
+maxAttempts = 100000
+
+# ===== design-docs — 设计、文档与笔记 =====
+[[groups]]
+id = "design-docs"
+name = "设计、文档与笔记"
+description = "前端与 UI 设计、设计系统、品牌、演示与可视化说明，Obsidian 笔记/画布/查询、PDF 与文档排版、功能文档撰写与设计稿呈现。"
+skills = [
+  "cache-notes",
+  "dev-docs",
+  "fill-participants",
+  "json-canvas",
+  "m3-expressive",
+  "material-3",
+  "material-design-3-ui",
+  "meeting",
+  "obsidian-cli",
+  "obsidian-markdown",
+  "obsidian-yaml-frontmatter",
+  "pdf",
+  "qmd",
+  "recap",
+  "tool-ui-ux",
+  "write-feature-docs",
+  "write-manual-test-doc",
+  "writing-functional-docs",
+  "doc-and-proposal-presentation",
+  "ui-skin-visual-acceptance",
+]
+skill_roots = [
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/ui-ux-pro-max-skill",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/taste-skill",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/impeccable",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/visual-explainer",
+]
+
+# ===== dsh-ops — DSH 与本机运维 =====
+[[groups]]
+id = "dsh-ops"
+name = "DSH 与本机运维"
+description = "DSH 插件/技能安装与配置、会话与项目归档、Linux 桌面/浏览器/输入法/打印/RGB、代理传输、记忆维护、身份与工作区协作约定等本机运维。"
+skills = [
+  "fcitx-voice-input",
+  "local-git-archive-server",
+  "local-llm-amd",
+  "modelscope-daily",
+  "project-inspection-archive",
+  "project-park",
+  "update-all",
+  "win-headless-edge-browser-check",
+  "browser-login-takeover",
+  "clash-proxy-dns-transfer-ops",
+  "dsh-environment-workflow",
+  "engineering-workflow-and-ops-rules",
+  "identity-profile-maintenance",
+  "install-dsh-skills-catalog",
+  "linux-desktop-app-browser-setup",
+  "linux-desktop-maintenance-checklist",
+  "linux-desktop-rgb-off",
+  "memory-oversize-maintenance",
+  "printer-ink-maintenance-diagnostics",
+  "proxy-and-transfer-workflow",
+  "myai-workspace-ops-conventions",
+]
+skill_roots = [
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/self-dsh",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/self-ops",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/self-desktop",
+]
+
+# ===== media — 媒体处理与动漫 =====
+[[groups]]
+id = "media"
+name = "媒体处理与动漫"
+description = "图片/音视频转码与归档、扫描文档 OCR、视频转写、绘图元数据与质量审核、动漫收藏/播放/排期/传手机、ps-tool 媒体相关操作。"
+skills = [
+  "baidupcs-download-pipeline",
+  "batch-file-organizing",
+  "image-author-reverse-search",
+  "media-convert-defaults",
+  "obs-studio-locale-cwd-fix",
+  "scanned-doc-ocr-extraction",
+  "video-transcribe-cn-env",
+  "vr-and-aliyunpan-setup",
+  "av-archive-transcode-preferences",
+  "derived-output-layer-policy",
+  "drawing-artifact-ingest-normalize",
+  "game-mod-and-vr-delivery-preferences",
+  "harvest-manifest-integrity-check",
+  "image-archive-naming",
+  "near-duplicate-capture-triage",
+  "screenshot-intake-normalize",
+  "anime-favorite",
+  "anime-play",
+  "anime-schedule",
+  "anime-to-phone",
+  "draw-meta-and-cost-audit",
+  "drawing-metadata-provenance-check",
+  "drawing-prompt-sidecar-logging",
+  "drawing-quality-rubric-review",
+  "gen-retry-attribution",
+]
+
+# ===== projects — 特定项目工作流 =====
+[[groups]]
+id = "projects"
+name = "特定项目工作流"
+description = "find-work 找外包/找活及淘宝、小红书网页操作，second-sight、XianXia 项目专用工作流。"
+skill_roots = [
+  "/home/sx/projects/find-work/.dsh/skills",
+  "/home/sx/projects/second-sight/.dsh/skills",
+  "/home/sx/projects/XianXia/.dsh/skills",
+]
+
+# ===== 3d-gis — 3D 建模与 GIS =====
+[[groups]]
+id = "3d-gis"
+name = "3D 建模与 GIS"
+description = "Sculta 无头 3D 多面体建模、Blender 建模流程、RustGIS 地图/图层/地理处理/打印布局与 Web 地图分享。"
+skill_roots = [
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/sculta",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/dsh-skill-blender-modeling",
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/RustGIS",
+]
+
+[[groups.mcp]]
+serverName = "sculta"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
+transport = "stdio"
+command = "sculta-mcp"
+args = []
+
+[[groups.mcp]]
+serverName = "rustgis"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
+transport = "stdio"
+command = "rustgis-cli"
+args = ["mcp", "--sample", "--access", "full"]
+toolCallTimeoutMs = 180000
+
+# ===== reverse-eng — 逆向工程与安全分析 =====
+[[groups]]
+id = "reverse-eng"
+name = "逆向工程与安全分析"
+description = "REA 逆向工程分析、APK/DEX/JAR 静态分析、反编译美化、二进制/CI/变更日志审计。"
+skill_roots = [
+  "/mnt/Storage/projects/MyAI/dsh-extensions/skills/rea",
+]
+
+[[groups.mcp]]
+serverName = "rea"
+toolLoading = "on-demand"
+catalogDescriptionMaxLength = 100
+transport = "stdio"
+command = "rea"
+args = ["mcp"]
+toolCallTimeoutMs = 600000
+
+[groups.mcp.env]
+GHIDRA_INSTALL_DIR = "/opt/ghidra"
+
+[groups.mcp.reconnect]
+initialDelayMs = 5000
+maxDelayMs = 60000
+maxAttempts = 100000
