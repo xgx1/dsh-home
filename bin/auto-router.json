@@ -69,6 +69,26 @@
       {
         "id": "openrouter--nvidia_nemotron_3_ultra_550b_a55b_free",
         "reason": "2026-12-21 巡检实测 429 free-models-per-day 日额度耗尽；同时被上方模型级隔离覆盖"
+      },
+      {
+        "id": "kilo--upstage_solar_mini_4_5_free",
+        "reason": "2026-12-22 巡检实测 422 Key limit exceeded（日额度）；临时隔离至日配额重置"
+      },
+      {
+        "id": "kilo-gateway--upstage_solar_mini_4_5_free",
+        "reason": "2026-12-22 巡检实测 422 Key limit exceeded（日额度）；临时隔离至日配额重置"
+      },
+      {
+        "id": "nvidia--minimaxai_minimax_m3_1_flash",
+        "reason": "2026-12-22 巡检：24h 90 次上游尝试仅 13 次非错误、0 次成功请求，多为 UND_ERR_HEADERS_TIMEOUT（5m 无响应头）；临时隔离，恢复后手动删除"
+      },
+      {
+        "id": "nvidia--moonshotai_kimi_k3_1_pro",
+        "reason": "2026-12-22 巡检：24h 87 次上游尝试 0 次成功请求，UND_ERR_HEADERS_TIMEOUT 为主；临时隔离，恢复后手动删除"
+      },
+      {
+        "id": "nvidia--stepfun_ai_step_5_preview",
+        "reason": "2026-12-22 巡检：24h 94 次上游尝试 0 次成功请求，UND_ERR_HEADERS_TIMEOUT 为主；临时隔离，恢复后手动删除"
       }
     ]
   },
@@ -213,12 +233,10 @@
       "id": "auto-bg",
       "name": "Auto-BG（后台，200K，最高思考）",
       "pools": [
-        "free-low",
-        "free-high",
         "ocgo",
-        "odgo",
-        "sns"
+        "free-high"
       ],
+      "priority": true,
       "sticky": true,
       "maxConcurrent": 8,
       "contextWindow": 200000,
