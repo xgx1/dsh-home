@@ -13,7 +13,7 @@
  */
 import { createServer } from 'node:http'
 import { execFile, spawn } from 'node:child_process'
-import { readFileSync, existsSync, writeFileSync, chmodSync, renameSync, unlinkSync } from 'node:fs'
+import { readFileSync, existsSync, writeFileSync, chmodSync, renameSync, unlinkSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -104,6 +104,9 @@ const QUOTA_COOL_2_MS = 3 * 86_400_000  // 恢复后仍耗尽升级冷却 3d
 // 不通知调用方，原地每秒重试，最多 5 次；仍是同一个错误再冷却换号（2026-12-22 用户口径）。
 const TPM_RETRY_DELAY_MS = Math.max(0, config.tpmRetryDelayMs ?? 1_000)
 const TPM_MAX_RETRIES = Math.max(0, config.tpmMaxRetries ?? 5)
+/** 整轮失败（上游报错或中间环节报错）后等待 5s 再重试，最多 5 次；仍失败把最后一次错误交回消费端。 */
+const FORWARD_RETRY_DELAY_MS = Math.max(0, config.retryDelayMs ?? 5_000)
+const FORWARD_RETRY_MAX = Math.max(0, Math.min(config.retryMax ?? 5, 20))
 const QUOTA_RE = /quota|exhaust|insufficient_balance|freeusagelimit|tier_limit_exceeded|free-models-per-day|(?:usage|credit|daily|monthly|weekly|plan|spending)[_\s-]?limit|billing/i
 // 每分钟桶（如 sensenova 的 "tpm exhausted"）是限速不是额度：命中按普通 429 冷却，别一封信封 3h。
 const RATE_WINDOW_RE = /(?:^|[^a-z])(?:tpm|rpm|tpd|rpd|per[ _-]?minute|rate[ _-]?limit)(?:[^a-z]|$)/i
@@ -252,6 +255,114 @@ const byModel = new Map((config.models ?? []).map(m => [m.id, {
 const allMembers = pools.flatMap(p => p.members)
 if (QUARANTINE.models.size || QUARANTINE.members.size) {
   log('quarantine: models=' + [...QUARANTINE.models.keys()].join(',') + ' members=' + [...QUARANTINE.members.keys()].join(','))
+}
+// ── 冷却/失败状态落盘：重启不再把 3h/3d 冷却与升档计数清空 ────────────────
+// 只落成员失败状态（冷却截止、各级升档计数、最后错误）；inflight 永远只在内存里。
+const STATE_ENABLED = !process.argv.includes('--selftest')
+const STATE_PATH = process.env.AUTO_ROUTER_STATE || config.statePath || join(HOME, '.dsh', 'api-pool', 'router-state.json')
+const STATE_SAVE_DEBOUNCE_MS = Math.max(0, config.stateSaveDebounceMs ?? 500)
+let stateSaveTimer = null
+let stateDirty = false
+
+function memberStateRecord(m, now = Date.now()) {
+  return {
+    cooldownUntil: m.cooldownUntil > now ? m.cooldownUntil : 0,
+    quotaStrikes: Math.max(0, m.quotaStrikes ?? 0),
+    failStrikes: Math.max(0, m.failStrikes ?? 0),
+    timeoutStrikes: Math.max(0, m.timeoutStrikes ?? 0),
+    errorTotal: Math.max(0, m.errorTotal ?? 0),
+    lastError: typeof m.lastError === 'string' ? m.lastError.slice(0, 300) : null,
+    lastErrorAt: m.lastErrorAt || 0,
+  }
+}
+function routerStateSnapshot(now = Date.now()) {
+  const members = {}
+  for (const m of allMembers) {
+    const rec = memberStateRecord(m, now)
+    if (rec.cooldownUntil || rec.quotaStrikes || rec.failStrikes || rec.timeoutStrikes || rec.lastError || rec.errorTotal) members[m.id] = rec
+  }
+  return { version: 1, savedAt: new Date(now).toISOString(), members }
+}
+function writeStateFile(file, snapshot) {
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = file + '.' + process.pid + '.tmp'
+  writeFileSync(tmp, JSON.stringify(snapshot), { mode: 0o600 })
+  chmodSync(tmp, 0o600)
+  renameSync(tmp, file)
+}
+function readStateFile(file) {
+  try {
+    if (!existsSync(file)) return null
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch (err) { log('state read failed: ' + (err?.message ?? err)); return null }
+}
+function saveRouterStateNow(now = Date.now()) {
+  if (!STATE_ENABLED) return false
+  stateDirty = false
+  if (stateSaveTimer) { clearTimeout(stateSaveTimer); stateSaveTimer = null }
+  try { writeStateFile(STATE_PATH, routerStateSnapshot(now)); return true }
+  catch (err) { log('state save failed: ' + (err?.message ?? err)); return false }
+}
+function scheduleStateSave() {
+  if (!STATE_ENABLED) return
+  stateDirty = true
+  if (stateSaveTimer) return
+  stateSaveTimer = setTimeout(() => { stateSaveTimer = null; if (stateDirty) saveRouterStateNow() }, STATE_SAVE_DEBOUNCE_MS)
+  stateSaveTimer.unref?.()
+}
+function applyMemberStateRecord(m, rec, now = Date.now()) {
+  if (!rec || typeof rec !== 'object') return false
+  const savedCd = Number(rec.cooldownUntil)
+  const saved = Number.isFinite(savedCd) && savedCd > now ? savedCd : 0
+  // unlockAt 排定的解锁时间不能被落盘的更短冷却绕过
+  m.cooldownUntil = Math.max(m.holdUntil > now ? m.holdUntil : 0, saved)
+  m.quotaStrikes = Math.max(0, Math.floor(Number(rec.quotaStrikes) || 0))
+  m.failStrikes = Math.max(0, Math.floor(Number(rec.failStrikes) || 0))
+  m.timeoutStrikes = Math.max(0, Math.floor(Number(rec.timeoutStrikes) || 0))
+  m.errorTotal = Math.max(0, Math.floor(Number(rec.errorTotal) || 0))
+  if (typeof rec.lastError === 'string' && rec.lastError) m.lastError = rec.lastError.slice(0, 300)
+  const at = Number(rec.lastErrorAt)
+  if (Number.isFinite(at) && at > 0) m.lastErrorAt = at
+  return true
+}
+function loadRouterStateFrom(file, now = Date.now()) {
+  const raw = readStateFile(file)
+  if (!raw || raw.version !== 1 || !raw.members || typeof raw.members !== 'object') return 0
+  const byId = new Map(allMembers.map(m => [m.id, m]))
+  let n = 0
+  for (const [id, rec] of Object.entries(raw.members)) {
+    const m = byId.get(id)
+    if (m && applyMemberStateRecord(m, rec, now)) n++
+  }
+  return n
+}
+function loadRouterStateFromDisk(now = Date.now()) {
+  if (!STATE_ENABLED) return 0
+  const n = loadRouterStateFrom(STATE_PATH, now)
+  if (n) log('state restored: ' + n + ' member(s) from ' + STATE_PATH)
+  return n
+}
+function clearMemberFailures(member, now = Date.now()) {
+  const dirty = Boolean(member.quotaStrikes || member.failStrikes || member.timeoutStrikes || member.netFails || member.lastError || member.cooldownUntil > 0)
+  member.lastError = null
+  member.quotaStrikes = 0
+  member.failStrikes = 0
+  member.timeoutStrikes = 0
+  member.netFails = null
+  member.cooldownUntil = member.holdUntil > now ? member.holdUntil : 0
+  if (dirty) scheduleStateSave()
+}
+function resetMemberFailures(member, now = Date.now()) {
+  clearMemberFailures(member, now)
+  member.lastErrorAt = 0
+}
+loadRouterStateFromDisk()
+if (STATE_ENABLED) {
+  // systemctl restart 走 SIGTERM：先把防抖中的状态写盘再退出，别丢最近 500ms 的冷却变化。
+  const flushAndExit = () => { saveRouterStateNow(); process.exit(0) }
+  process.once('SIGTERM', flushAndExit)
+  process.once('SIGINT', flushAndExit)
+  process.once('exit', () => { if (stateSaveTimer) { clearTimeout(stateSaveTimer); stateSaveTimer = null } if (stateDirty) saveRouterStateNow() })
 }
 let bgSeq = 0
 let loginCheckTimer = null
@@ -448,11 +559,13 @@ function cooldownFor(res, status) {
 
 /** 流量/额度耗尽两级冷却：首次 3h；冷却到期恢复后仍耗尽升级为 3d。同批并发不重复升档。 */
 function applyFailureCooldown(member, res, status, text = '', now = Date.now()) {
+  const hold = member.holdUntil > now ? member.holdUntil : 0
   if (isQuotaExhausted(status, text)) {
     if (member.cooldownUntil > now) return member.cooldownUntil - now
     member.quotaStrikes = (member.quotaStrikes ?? 0) + 1
     const cd = Math.max(retryAfterMs(res) ?? 0, resetAtFrom(text) ?? (member.quotaStrikes >= 2 ? QUOTA_COOL_2_MS : QUOTA_COOL_1_MS))
-    member.cooldownUntil = now + cd
+    member.cooldownUntil = Math.max(hold, now + cd)
+    scheduleStateSave()
     return cd
   }
   // 非额度失败也做指数退避：同一成员反复 5xx/401/422 时越冷越久，避免每 5 分钟反复撞墙
@@ -461,10 +574,13 @@ function applyFailureCooldown(member, res, status, text = '', now = Date.now()) 
   member.lastErrorAt = now
   const base = cooldownFor(res, status)
   const cd = Math.min(Math.max(base, base * 2 ** Math.min(4, member.failStrikes - 1)), 3_600_000)
-  member.cooldownUntil = now + cd
+  member.cooldownUntil = Math.max(hold, now + cd)
+  scheduleStateSave()
   return cd
 }
 const shouldSkipProbe = (m, now = Date.now()) => m.cooldownUntil > now && (m.quotaStrikes > 0 || m.holdUntil > now)
+/** 每日复检探活：只放行额度冷却（quotaStrikes>0）且不在 unlockAt hold 的成员；到点前不提前放行。 */
+const shouldForceProbe = (m, now, includeCooling) => Boolean(includeCooling) && m.cooldownUntil > now && !(m.holdUntil > now) && m.quotaStrikes > 0
 
 /** 非 2xx 里哪些值得换号重试。4xx/5xx 里只有限流和额度值得换。 */
 function shouldSwitch(status, text) {
@@ -498,6 +614,7 @@ function noteNetError(member, err) {
   member.lastError = code
   member.errorTotal = (member.errorTotal ?? 0) + 1
   member.lastErrorAt = Date.now()
+  scheduleStateSave()
   return { cooled: false, code }
 }
 
@@ -510,6 +627,7 @@ function noteTimeout(member, why, now = Date.now()) {
   member.lastErrorAt = now
   const cd = Math.min(TIMEOUT_COOL_MS * 2 ** Math.min(4, member.timeoutStrikes - 1), TIMEOUT_COOL_MAX_MS)
   member.cooldownUntil = Math.max(member.cooldownUntil, now + cd)
+  scheduleStateSave()
   return cd
 }
 
@@ -642,12 +760,26 @@ function classifyForwardFailure(reason, tried, netFailures, timeouts) {
   return reason
 }
 
+/**
+ * 整轮失败（上游报错或中间环节报错）后等待 5s 再重试，最多 5 次；仍失败把最后一次错误交回消费端。
+ * unknown-model 是配置错，重试无意义；客户端 abort 会打断等待。
+ */
+async function runForwardAttempts(inner, rawBody, signal, inbound, metrics, { max = FORWARD_RETRY_MAX, delayMs = FORWARD_RETRY_DELAY_MS } = {}) {
+  let out
+  for (let retryNo = 0; ; retryNo++) {
+    out = await inner(rawBody, signal, inbound, metrics)
+    if (!out?.error || out.error === 'unknown-model' || retryNo >= max) return out
+    log('retry-forward model=' + (rawBody?.model ?? '-') + ' after ' + out.error + ' wait ' + fmtDuration(delayMs) + ' (' + (retryNo + 1) + '/' + max + ')')
+    await sleepAbortable(delayMs, signal)
+  }
+}
+
 async function forward(rawBody, signal, inbound) {
   const metrics = { keySwitched: false, modelSwitched: false }
   const firstTurn = isFirstTurnBody(rawBody)
   let out
   try {
-    out = await forwardInner(rawBody, signal, inbound, metrics)
+    out = await runForwardAttempts(forwardInner, rawBody, signal, inbound, metrics)
   } catch (err) {
     recordRequestMetric({ failed: !signal?.aborted, keySwitched: metrics.keySwitched, modelSwitched: metrics.modelSwitched, firstTurn })
     throw err
@@ -766,11 +898,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
       let res = await callAttempt(member, attemptCtl.signal)
       if (res.status >= 200 && res.status < 300) {
         member.lastOkAt = Date.now()
-        member.lastError = null
-        member.quotaStrikes = 0
-        member.failStrikes = 0
-        member.timeoutStrikes = 0
-        member.netFails = null
+        clearMemberFailures(member)
         pinSession(def, prefer, member)
         return { res, member, pool, release }
       }
@@ -792,11 +920,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
         }
         if (res.status >= 200 && res.status < 300) {
           member.lastOkAt = Date.now()
-          member.lastError = null
-          member.quotaStrikes = 0
-          member.failStrikes = 0
-          member.timeoutStrikes = 0
-          member.netFails = null
+          clearMemberFailures(member)
           pinSession(def, prefer, member)
           return { res, member, pool, release }
         }
@@ -805,6 +929,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
         }
       }
       member.lastError = res.status + ' ' + text.slice(0, 240)
+      scheduleStateSave()
       if (!shouldSwitch(res.status, text)) {
         log('passthrough ' + member.id + ' -> ' + res.status + ' ' + text.replace(/\s+/g, ' ').slice(0, 200))
         return { res: jsonResponse(res.status, text), member, pool, release }
@@ -951,13 +1076,18 @@ function snapshot() {
 
 // ── 每小时探活：1 token 打一次，通了就解除冷却（失败则记冷却）─────────────
 let nextProbeAt = Date.now() + 3_000
-async function probeAll() {
+async function probeAll({ includeCooling = false } = {}) {
   const jobs = []
   const now = Date.now()
+  let probed = 0
   for (const m of allMembers) {
     if (!hasAuth(m)) continue
     // 仍在耗尽冷却期（3h / 3d）的 key 不提前探活，免得提前升档或反复撞墙
-    if (shouldSkipProbe(m, now)) continue
+    // 每日复检（includeCooling）例外：只放行额度冷却且不在 unlockAt hold 的成员，探一次是否已恢复；
+    // 失败时 applyFailureCooldown 看到冷却未到点不会再升档，成功则由 clearMemberFailures 清零档位。
+    const forced = shouldForceProbe(m, now, includeCooling)
+    if (!forced && shouldSkipProbe(m, now)) continue
+    probed++
     jobs.push((async () => {
       const ctl = new AbortController()
       const timer = setTimeout(() => ctl.abort(), 30_000)
@@ -966,10 +1096,7 @@ async function probeAll() {
         const res = await attempt(m, { messages: [{ role: 'user', content: 'ping' }], max_tokens: 8, stream: false }, ctl.signal, { 'x-opencode-session': 'ses_ar_probe_' + m.id })
         m.lastProbeAt = Date.now()
         if (res.status >= 200 && res.status < 300) {
-          m.cooldownUntil = 0
-          m.lastError = null
-          m.quotaStrikes = 0
-          m.failStrikes = 0
+          clearMemberFailures(m)
           // 非流式响应把计费读数放在 usage.opencode 里（billing_source / list_cost / allowance）
           const data = await res.json().catch(() => null)
           const bill = data?.usage?.opencode
@@ -988,16 +1115,20 @@ async function probeAll() {
             prunePinsForMember(m)
             log('probe ' + m.id + ' -> ' + res.status + ' cool ' + fmtDuration(cd) + (isQuotaExhausted(res.status, text) ? ' (quota#' + m.quotaStrikes + ')' : ''))
           }
+          scheduleStateSave()
         }
       } catch (err) {
         m.lastError = String(err?.message ?? err).slice(0, 240)
+        scheduleStateSave()
       } finally { clearTimeout(timer) }
     })())
   }
   const t0 = Date.now()
   await Promise.allSettled(jobs)
   nextProbeAt = Date.now() + PROBE_MS
-  log('probe done in ' + (Date.now() - t0) + 'ms; ' + allMembers.filter(m => m.cooldownUntil > Date.now()).length + ' cooling')
+  const cooling = allMembers.filter(m => m.cooldownUntil > Date.now()).length
+  log('probe done in ' + (Date.now() - t0) + 'ms; probed=' + probed + '; ' + cooling + ' cooling')
+  return { probed, cooling }
 }
 
 // ── 上游额度/余额采集：定时读，失败只写错因，不影响转发路径 ──────────────
@@ -1942,17 +2073,30 @@ const server = createServer(async (req, res) => {
       return
     }
 
+    if (req.method === 'POST' && url.pathname === '/api/probe') {
+      const includeCooling = url.searchParams.get('includeCooling') === '1' || url.searchParams.get('all') === '1'
+      const result = await probeAll({ includeCooling })
+      return sendJsonResponse(res, 200, { ok: true, includeCooling, ...result })
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/reset') {
-      for (const m of allMembers) {
-        m.inflight = 0;
-        m.cooldownUntil = 0;
-        m.quotaStrikes = 0;
-        m.failStrikes = 0;
-        m.timeoutStrikes = 0;
-        m.netFails = null;
+      // 只清失败/冷却状态，绝不碰 inflight（并发计数归每个在飞请求自己的 release() 归还，强清零会变负）；
+      // unlockAt 排定的 holdUntil 不过期就不给提前放行；支持 ?member= / ?pool= 局部重置，未命中返回 404。
+      const memberId = url.searchParams.get('member')
+      const poolId = url.searchParams.get('pool')
+      const targets = memberId
+        ? allMembers.filter(m => m.id === memberId)
+        : poolId ? allMembers.filter(m => m.poolId === poolId) : allMembers
+      if (!targets.length) return sendError(res, 404, memberId ? '账号不存在：' + memberId : '池不存在：' + poolId)
+      const now = Date.now()
+      const held = []
+      for (const m of targets) {
+        resetMemberFailures(m, now)
+        if (m.holdUntil > now) held.push(m.id)
       }
-      log('INFO', 'manual-reset-via-api');
-      return sendJsonResponse(res, 200, { message: 'All cooldowns reset' });
+      saveRouterStateNow()
+      log('manual-reset-via-api targets=' + (memberId ?? poolId ?? 'all') + ' n=' + targets.length + (held.length ? ' held=' + held.join(',') : ''))
+      return sendJsonResponse(res, 200, { message: 'Cooldowns reset', reset: targets.length, held })
     }
 
     sendError(res, 404, 'not found')
@@ -2306,8 +2450,8 @@ async function selftest() {
     let netCalls = 0
     globalThis.fetch = async () => { netCalls++; throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }) }
     try {
-      const netFailOut = await forward({ model: 'auto', messages: [{ role: 'user', content: 'net-fail-selftest' }] }, undefined, {})
-      assert(netFailOut.error === 'network' && netCalls === NET_RETRIES, '网络错连续到上限判 network 并停止重试（' + netCalls + ' 次）')
+      const netFailOut = await forwardInner({ model: 'auto', messages: [{ role: 'user', content: 'net-fail-selftest' }] }, undefined, {}, { keySwitched: false, modelSwitched: false })
+      assert(netFailOut.error === 'network' && netCalls === NET_RETRIES, '单轮内网络错连续到上限判 network 并停止重试（' + netCalls + ' 次）')
       assert(allMembers.every(m => m.cooldownUntil === 0), '网络错判失败后不冷却 key')
     } catch (e) { assert(false, '网络错上限自检抛错: ' + e?.message) }
     finally { globalThis.fetch = realFetch3; reset() }
@@ -2607,6 +2751,84 @@ async function selftest() {
     } finally {
       globalThis.fetch = savedFetch
     }
+  }
+  // 状态落盘：冷却与升档计数可写可读；unlockAt 排定的解锁不能被更短冷却绕过
+  {
+    const now = Date.now()
+    const sm = oc.members[0]
+    const saved = { cooldownUntil: sm.cooldownUntil, quotaStrikes: sm.quotaStrikes, failStrikes: sm.failStrikes, timeoutStrikes: sm.timeoutStrikes, errorTotal: sm.errorTotal, lastError: sm.lastError, lastErrorAt: sm.lastErrorAt }
+    try {
+      sm.cooldownUntil = now + 3 * 3_600_000
+      sm.quotaStrikes = 2
+      sm.failStrikes = 1
+      sm.timeoutStrikes = 3
+      sm.errorTotal = 7
+      sm.lastError = '429 tpm exhausted'
+      sm.lastErrorAt = now
+      const snap = routerStateSnapshot(now)
+      assert(snap.version === 1 && snap.members[sm.id]?.cooldownUntil === sm.cooldownUntil && snap.members[sm.id]?.quotaStrikes === 2 && snap.members[sm.id]?.timeoutStrikes === 3 && snap.members[sm.id]?.lastError === '429 tpm exhausted', '状态快照含冷却截止、3h/3d 升档档位与最后错误')
+      const blank = () => ({ id: 'selftest-state', cooldownUntil: 0, holdUntil: 0, quotaStrikes: 0, failStrikes: 0, timeoutStrikes: 0, errorTotal: 0, lastError: null, lastErrorAt: 0 })
+      const back = blank()
+      assert(applyMemberStateRecord(back, snap.members[sm.id], now) && back.cooldownUntil === sm.cooldownUntil && back.quotaStrikes === 2 && back.timeoutStrikes === 3 && back.errorTotal === 7, '状态恢复写回冷却截止、升档档位与累计错误')
+      const held = { ...blank(), holdUntil: now + 600_000 }
+      applyMemberStateRecord(held, { cooldownUntil: now + 60_000, quotaStrikes: 0 }, now)
+      assert(held.cooldownUntil === held.holdUntil, '落盘冷却更短时不绕过 unlockAt holdUntil')
+      const stale = blank()
+      applyMemberStateRecord(stale, { cooldownUntil: now - 1_000, quotaStrikes: 1 }, now)
+      assert(stale.cooldownUntil === 0 && stale.quotaStrikes === 1, '过期冷却不恢复但升档档位保留')
+      const tmpState = join('/tmp', 'auto-router-state-selftest-' + process.pid + '.json')
+      try {
+        writeStateFile(tmpState, snap)
+        const raw = readStateFile(tmpState)
+        assert(raw?.version === 1 && raw?.members?.[sm.id]?.quotaStrikes === 2 && raw?.members?.[sm.id]?.timeoutStrikes === 3, '状态文件临时文件+rename 落盘并可回读')
+        const fromFile = blank()
+        assert(applyMemberStateRecord(fromFile, raw.members[sm.id], now) && fromFile.cooldownUntil === sm.cooldownUntil && fromFile.quotaStrikes === 2, '从状态文件回读恢复冷却与升档')
+      } finally { try { unlinkSync(tmpState) } catch {} }
+    } finally {
+      Object.assign(sm, saved)
+    }
+  }
+  // /api/reset 语义：只清失败状态，绝不清 inflight，不提前解除 unlockAt；每日复检只放行额度冷却成员
+  {
+    const now = Date.now()
+    const rm = { id: 'selftest-reset', poolId: oc.id, inflight: 2, cooldownUntil: now + 3 * 3_600_000, holdUntil: now + 600_000, quotaStrikes: 2, failStrikes: 3, timeoutStrikes: 4, netFails: { '0': 1 }, lastError: 'boom', lastErrorAt: now }
+    resetMemberFailures(rm, now)
+    assert(rm.inflight === 2, '/api/reset 不清 inflight 并发计数')
+    assert(rm.cooldownUntil === rm.holdUntil, '/api/reset 不提前解除 unlockAt 的 holdUntil')
+    assert(rm.quotaStrikes === 0 && rm.failStrikes === 0 && rm.timeoutStrikes === 0 && rm.netFails === null && rm.lastError === null && rm.lastErrorAt === 0, '/api/reset 清零失败档位、网络错与最后错误')
+    const rm2 = { ...rm, inflight: 1, cooldownUntil: now + 600_000, holdUntil: 0, quotaStrikes: 1, lastError: 'x', lastErrorAt: now }
+    resetMemberFailures(rm2, now)
+    assert(rm2.inflight === 1 && rm2.cooldownUntil === 0, '无 unlockAt 的成员 reset 后立即恢复可用')
+    const q = { cooldownUntil: now + 3_600_000, holdUntil: 0, quotaStrikes: 1 }
+    assert(shouldForceProbe(q, now, true) && !shouldForceProbe(q, now, false), '每日复检只放行额度冷却成员探活（默认定时探活仍跳过）')
+    const hq = { cooldownUntil: now + 3_600_000, holdUntil: now + 3_600_000, quotaStrikes: 1 }
+    assert(!shouldForceProbe(hq, now, true), '每日复检不提前探活 unlockAt hold 成员')
+  }
+  // 整轮失败重试：等待 retryDelayMs 再试，最多 retryMax 次；仍失败把最后一次错误交回消费端
+  {
+    let calls = 0
+    const okAfter = async () => { calls++; return calls <= FORWARD_RETRY_MAX ? { error: 'network' } : { res: { status: 200 } } }
+    const outOk = await runForwardAttempts(okAfter, { model: 'auto' }, undefined, {}, {}, { max: FORWARD_RETRY_MAX, delayMs: 1 })
+    assert(calls === FORWARD_RETRY_MAX + 1 && !outOk.error && outOk.res?.status === 200, '整轮失败等待重试：第 5 次重试后成功返回')
+    calls = 0
+    const stillFail = async () => { calls++; return { error: 'exhausted', tried: 1 } }
+    const outFail = await runForwardAttempts(stillFail, { model: 'auto' }, undefined, {}, {}, { max: FORWARD_RETRY_MAX, delayMs: 1 })
+    assert(calls === FORWARD_RETRY_MAX + 1 && outFail.error === 'exhausted' && outFail.tried === 1, '连续失败重试 5 次后把最后一次错误交回消费端')
+    calls = 0
+    const unknown = async () => { calls++; return { error: 'unknown-model' } }
+    const outUnknown = await runForwardAttempts(unknown, { model: 'nope' }, undefined, {}, {}, { max: FORWARD_RETRY_MAX, delayMs: 1 })
+    assert(calls === 1 && outUnknown.error === 'unknown-model', '未知模型不重试直接返回')
+    assert(FORWARD_RETRY_DELAY_MS === 5_000 && FORWARD_RETRY_MAX === 5, '整轮重试默认参数为 5s × 5 次')
+    const ctlR = new AbortController()
+    let rcalls = 0
+    const hangFail = async () => { rcalls++; return { error: 'network' } }
+    const pendingR = runForwardAttempts(hangFail, { model: 'auto' }, ctlR.signal, {}, {}, { max: FORWARD_RETRY_MAX, delayMs: 5_000 })
+    await new Promise(r => setTimeout(r, 30))
+    const t0 = Date.now()
+    ctlR.abort()
+    let rname = null
+    try { await pendingR } catch (e) { rname = e?.name }
+    assert(rname === 'AbortError' && rcalls === 1 && Date.now() - t0 < 1_000, '客户端取消打断 5s 重试等待并保持 AbortError')
   }
   console.log('selftest done')
 }

@@ -1,0 +1,6 @@
+[Unit]
+Description=Daily quota recheck of API pool keys (no blind cooldown reset)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/curl -sS -X POST 'http://127.0.0.1:10003/api/probe?includeCooling=1'
