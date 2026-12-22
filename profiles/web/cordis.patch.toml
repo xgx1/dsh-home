@@ -282,7 +282,7 @@ id = "omni"
 name = "Omni（多模态：图/音/视频，MiniMax M4 + Gemini 3.8/3.1）"
 contextWindow = 1000000
 maxTokens = 65536
-input = [ "text", "image", "audio", "video" ]
+input = [ "text", "image" ]
 
 [entry.config.providers.auto-router.models.reasoningEfforts]
 low = "low"
