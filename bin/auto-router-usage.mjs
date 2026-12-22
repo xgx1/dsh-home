@@ -133,7 +133,7 @@ export function createUsageTap(contentType = '') {
 }
 
 /** 持久化小时桶台账：{ hours: { '<startOfHourMs>': tokens } }；record 后 2 秒防抖落盘。 */
-function emptyStat() { return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheReportedResponses: 0, cacheMissingResponses: 0, requests: 0, failedRequests: 0, keySwitches: 0, modelSwitches: 0, upstreamAttempts: 0, upstreamFailures: 0 } }
+function emptyStat() { return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheReportedInput: 0, cacheReportedResponses: 0, cacheMissingResponses: 0, requests: 0, failedRequests: 0, keySwitches: 0, modelSwitches: 0, upstreamAttempts: 0, upstreamFailures: 0 } }
 const STAT_KEYS = Object.keys(emptyStat())
 function rateOrNull(n, d) { return d > 0 ? Math.min(1, Math.max(0, n / d)) : null }
 function metricView(s) {
@@ -143,6 +143,8 @@ function metricView(s) {
     cacheReadTokens: s.cacheRead,
     cacheWriteTokens: s.cacheWrite,
     cacheHitRate: rateOrNull(s.cacheRead, s.input),
+    cacheReportedInput: s.cacheReportedInput,
+    cacheReportedHitRate: rateOrNull(s.cacheRead, s.cacheReportedInput),
     cacheReportedResponses: s.cacheReportedResponses,
     cacheMissingResponses: s.cacheMissingResponses,
     cacheReportedRate: rateOrNull(s.cacheReportedResponses, s.cacheReportedResponses + s.cacheMissingResponses),
@@ -160,7 +162,7 @@ function metricView(s) {
 }
 
 function emptyDetail() {
-  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheReportedResponses: 0, cacheMissingResponses: 0, requests: 0, attempts: 0, failedAttempts: 0, netErrors: 0, timeouts: 0, otherFailures: 0, switches: 0, byStatus: {} }
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheReportedInput: 0, cacheReportedResponses: 0, cacheMissingResponses: 0, requests: 0, attempts: 0, failedAttempts: 0, netErrors: 0, timeouts: 0, otherFailures: 0, switches: 0, byStatus: {} }
 }
 const DETAIL_NUM_KEYS = Object.keys(emptyDetail()).filter(k => k !== 'byStatus')
 function detailBucket(hour, kind, id) {
@@ -188,6 +190,7 @@ function detailView(d) {
   const out = { ...d, byStatus: { ...d.byStatus } }
   out.cacheHitRate = rateOrNull(d.cacheRead, d.input)
   out.cacheReportedRate = rateOrNull(d.cacheReportedResponses, d.cacheReportedResponses + d.cacheMissingResponses)
+  out.cacheReportedHitRate = rateOrNull(d.cacheRead, d.cacheReportedInput)
   out.failureRate = rateOrNull(d.failedAttempts, d.attempts)
   return out
 }
@@ -394,7 +397,7 @@ export function createUsageLedger(file, options = {}) {
         s.output += nOutput
         s.cacheRead += nCacheRead
         s.cacheWrite += nCacheWrite
-        if (tokens.cacheReported === true) s.cacheReportedResponses += 1
+        if (tokens.cacheReported === true) { s.cacheReportedResponses += 1; s.cacheReportedInput += nInput }
         else if (tokens.cacheReported === false) s.cacheMissingResponses += 1
         const ctx = detailContext(context)
         if (ctx.length) {
@@ -406,7 +409,7 @@ export function createUsageLedger(file, options = {}) {
             d.cacheRead += nCacheRead
             d.cacheWrite += nCacheWrite
             d.requests += 1
-            if (tokens.cacheReported === true) d.cacheReportedResponses += 1
+            if (tokens.cacheReported === true) { d.cacheReportedResponses += 1; d.cacheReportedInput += nInput }
             else if (tokens.cacheReported === false) d.cacheMissingResponses += 1
           }
         }

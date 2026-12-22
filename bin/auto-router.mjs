@@ -252,6 +252,8 @@ function sessionKey(body) {
 /** 会话 → 成员的粘性表：优先命中同一 key 吃上游 prompt cache；落盘避免路由重启后满盘重洗。 */
 const pins = new Map()
 const PIN_MAX = 5000
+// 短暂冷却（超时 5s、限速 60s 之类）不丢会话 pin：恢复后还能回到缓存热的成员；长冷却（401 1h、额度 3h）才改钉。
+const PIN_KEEP_COOL_MS = config.pinKeepCoolMs ?? 5 * 60_000
 const PINS_PATH = process.env.AUTO_ROUTER_PINS || config.pinsPath || join(HOME, '.dsh', 'api-pool', 'pins.json')
 const PINS_SAVE_DEBOUNCE_MS = Math.max(0, config.pinsSaveDebounceMs ?? 3000)
 let pinsSaveTimer = null
@@ -296,14 +298,16 @@ const usable = (pool, m, now) => hasAuth(m) && m.cooldownUntil <= now
 function pinSession(def, sid, member, now = Date.now()) {
   if (!def.sticky || sid == null) return
   const cur = pins.get(sid)
-  if (cur && cur !== member && hasAuth(cur) && cur.cooldownUntil <= now && def.pools.includes(cur.poolId)) return
+  // 原钉可用或只是短暂冷却（剩 ≤PIN_KEEP_COOL_MS）时保留原钉：本次借别人，恢复后回到缓存热的成员。
+  if (cur && cur !== member && hasAuth(cur) && cur.cooldownUntil - now <= PIN_KEEP_COOL_MS && def.pools.includes(cur.poolId)) return
   pins.delete(sid); pins.set(sid, member)
   if (pins.size > PIN_MAX) pins.delete(pins.keys().next().value)
   schedulePinsSave()
 }
 
-/** 成员进入冷却后清掉仍指向它的会话粘性，避免下一次请求先撞冷却号再改钉。 */
-function prunePinsForMember(member) {
+/** 成员长冷却后清掉仍指向它的会话粘性，避免下一次请求先撞冷却号再改钉；短暂冷却保留 pin。 */
+function prunePinsForMember(member, now = Date.now()) {
+  if (member.cooldownUntil - now <= PIN_KEEP_COOL_MS) return
   let removed = false
   for (const [sid, m] of pins) {
     if (m === member) { pins.delete(sid); removed = true }
@@ -1939,7 +1943,21 @@ async function selftest() {
   a.inflight = 0; a.cooldownUntil = Date.now() + 60_000
   const b = pickAny('auto', 42).member
   pinSession(autoDef, 42, b)
-  assert(b !== a && pins.get(42) === b, '钉住的成员冷却：改钉到别人')
+  assert(b !== a && pins.get(42) === a, '钉住的成员短暂冷却（≤5min）：本次借别人，钉不变')
+  a.cooldownUntil = Date.now() + 3 * 3_600_000
+  const b2 = pickAny('auto', 42).member
+  pinSession(autoDef, 42, b2)
+  assert(b2 !== a && pins.get(42) === b2, '钉住的成员长冷却（>5min）：改钉到别人')
+  // 冷却清 pin：短暂冷却不清，长冷却清
+  reset()
+  const pc = pickAny('auto', 56).member
+  pinSession(autoDef, 56, pc)
+  pc.cooldownUntil = Date.now() + 5_000
+  prunePinsForMember(pc)
+  assert(pins.get(56) === pc, '5s 超时冷却不清会话 pin')
+  pc.cooldownUntil = Date.now() + 3_600_000
+  prunePinsForMember(pc)
+  assert(!pins.has(56), '长冷却（1h）清掉会话 pin')
   // tried 去重：单次网络错未冷却时，retry-elsewhere 必须跳过刚失败的已钉成员；全试完直接 exhausted
   reset()
   const p0 = pickAny('auto', 7).member
@@ -2248,6 +2266,7 @@ async function selftest() {
     um.recordUpstreamAttempt({ failed: false }, fakeNow)
     const ums = um.summary(fakeNow).metrics.today
     assert(ums.inputTokens === 1000 && ums.outputTokens === 200 && ums.cacheReadTokens === 600 && ums.cacheHitRate === 0.6, '用量摘要：输入/输出/缓存命中率')
+    assert(ums.cacheReportedInput === 0 && ums.cacheReportedHitRate === null, '用量摘要：没上报缓存字段的响应不进上报样本命中率分母')
     assert(ums.requests === 2 && ums.failedRequests === 1 && ums.accessFailureRate === 0.5, '用量摘要：访问失败率')
     assert(ums.keySwitches === 1 && ums.keySwitchRate === 0.5 && ums.modelSwitches === 1 && ums.modelSwitchRate === 0.5, '用量摘要：换 key/换模型转移率')
     assert(ums.upstreamAttempts === 2 && ums.upstreamFailures === 1 && ums.upstreamFailureRate === 0.5, '用量摘要：上游访问失败率')
@@ -2275,6 +2294,8 @@ async function selftest() {
     assert(pd && memd && md && pd.input === 1200 && memd.input === 1200 && md.output === 120 && pd.cacheHitRate === 500 / 1200, '明细：逐池/逐成员/逐模型 token 与缓存命中率')
     assert(pd.requests === 2 && memd.requests === 2 && md.requests === 2, '明细：逐池/逐成员/逐模型请求数')
     assert(pd.cacheReportedResponses === 1 && pd.cacheMissingResponses === 1 && pd.cacheReportedRate === 0.5, '明细：缓存上报率区分未上报与真 0')
+    assert(pd.cacheReportedInput === 1000 && pd.cacheReportedHitRate === 0.5, '明细：上报样本命中率只按上报了缓存字段的输入算')
+    assert(detailHour.cacheReportedInput === 1000 && detailHour.cacheReportedHitRate === 0.5, '用量摘要：上报样本命中率（汇总）')
     assert(pd.attempts === 4 && memd.attempts === 4 && memd.failedAttempts === 3 && pd.byStatus['400'] === 1 && pd.netErrors === 1 && pd.timeouts === 1 && pd.switches === 1 && memd.switches === 1 && pd.failureRate === 0.75, '明细：错误分类、失败率与换号次数（池/成员一致）')
     assert(Object.keys(detailHour.byPool).length === 1 && Object.keys(ud.summary(detailNow).metrics.prevHour.byPool).length === 0, '明细：按小时归档，上小时为空')
     const nuNoCache = normalizeUsage({ prompt_tokens: 10, completion_tokens: 2 })
