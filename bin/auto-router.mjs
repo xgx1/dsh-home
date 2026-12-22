@@ -88,6 +88,14 @@ const WAIT_MS = Math.min(Math.max(config.waitMs ?? 25_000, 0), 600_000)
 /** 单次上游尝试（含等待响应头与读错误体）的总时限：上游挂死时把并发槽收回来，
  *  否则几个僵死请求就能把后台模型的有限并发槽占满（表现为一直 429 model-busy）。0 = 关闭。 */
 const REQUEST_TIMEOUT_MS = Math.max(0, config.requestTimeoutMs ?? 600_000)
+/** 流式请求（stream:true）的首包（响应头）时限：SSE 上游正常 1~2s 就回响应头（本机实测 1.5s），
+ *  挂死的上游不该拖满 DSH 的 5 分钟流空闲超时——提前换号让这一轮还能拿到回答。0 = 用 REQUEST_TIMEOUT_MS。 */
+const STREAM_REQUEST_TIMEOUT_MS = Math.max(0, config.streamRequestTimeoutMs ?? 120_000)
+/** 慢上游超时冷却：6 分钟起（> PIN_KEEP_COOL_MS，才会解除会话粘性改钉到别人），连续超时翻倍，上限 1 小时。 */
+const TIMEOUT_COOL_MS = Math.max(0, config.timeoutCooldownMs ?? 360_000)
+const TIMEOUT_COOL_MAX_MS = 3_600_000
+/** 客户端（DSH 5 分钟流空闲超时 / 用户取消）等了这么久才断开，就把该成员按慢节点冷却，下一次重试换号。 */
+const ABORT_SLOW_MS = Math.max(1, config.abortSlowMs ?? 120_000)
 /** 超过这个耗时的请求在完成时补一条 slow 日志，方便看是哪个上游把槽占久。 */
 const SLOW_LOG_MS = Math.max(0, config.slowLogMs ?? 60_000)
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
@@ -452,6 +460,18 @@ function noteNetError(member, err) {
   return { cooled: false, code }
 }
 
+// undici 自带的 headers/body/connect 超时（默认 300s 没等到响应头）也是慢上游，不走网络错原地重试。
+const UNDICI_TIMEOUT_RE = /UND_ERR_(?:HEADERS|BODY|CONNECT)_TIMEOUT/
+/** 慢上游超时（自身超时、undici 超时、客户端久等断开）：倍增减式冷却该成员；成功一次清零（见 forwardInner 的 2xx 分支）。 */
+function noteTimeout(member, why, now = Date.now()) {
+  member.timeoutStrikes = (member.timeoutStrikes ?? 0) + 1
+  member.lastError = 'timeout ' + why
+  member.lastErrorAt = now
+  const cd = Math.min(TIMEOUT_COOL_MS * 2 ** Math.min(4, member.timeoutStrikes - 1), TIMEOUT_COOL_MAX_MS)
+  member.cooldownUntil = Math.max(member.cooldownUntil, now + cd)
+  return cd
+}
+
 // 流式响应的最后一帧带 usage.opencode（billing_source / list_cost / allowance），顺手累计实际花费。
 // shortcut: 按正则从 chunk 里抠字段，跨分片切开的极少见，抠不到就当这次没读数。
 const COST_RE = /"list_cost":([0-9.eE+-]+)/
@@ -691,8 +711,9 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
       if (signal.aborted) attemptCtl.abort(signal.reason)
       else signal.addEventListener('abort', onOuterAbort, { once: true })
     }
-    const attemptTimer = REQUEST_TIMEOUT_MS
-      ? setTimeout(() => { timedOut = true; attemptCtl.abort(new Error('upstream timeout')) }, REQUEST_TIMEOUT_MS)
+    const attemptTimeoutMs = body?.stream === true && STREAM_REQUEST_TIMEOUT_MS ? STREAM_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+    const attemptTimer = attemptTimeoutMs
+      ? setTimeout(() => { timedOut = true; attemptCtl.abort(new Error('upstream timeout')) }, attemptTimeoutMs)
       : null
     const cleanupAttempt = () => {
       if (attemptTimer) clearTimeout(attemptTimer)
@@ -705,6 +726,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
         member.lastError = null
         member.quotaStrikes = 0
         member.failStrikes = 0
+        member.timeoutStrikes = 0
         member.netFails = null
         pinSession(def, prefer, member)
         return { res, member, pool, release }
@@ -730,6 +752,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
           member.lastError = null
           member.quotaStrikes = 0
           member.failStrikes = 0
+          member.timeoutStrikes = 0
           member.netFails = null
           pinSession(def, prefer, member)
           return { res, member, pool, release }
@@ -753,20 +776,35 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
       log('switch ' + member.id + ' -> ' + res.status + ' cool ' + fmtDuration(cd) + (isQuotaExhausted(res.status, text) ? ' (quota#' + member.quotaStrikes + ')' : ''))
     } catch (err) {
       release()
+      const age = Date.now() - startedAt
+      // undici 自带的 headers/body/connect 超时也是慢上游：和自身超时一样冷却换号，不做「网络错原地重试」，
+      // 否则会继续撞同一个 5 分钟没回响应头的慢成员。
+      const undiciTimeout = !timedOut && !signal?.aborted && UNDICI_TIMEOUT_RE.test(String(err?.cause?.code ?? err?.message ?? ''))
       recordUpstreamAttemptMetric({
         failed: !signal?.aborted,
-        ...(signal?.aborted ? {} : { outcome: timedOut ? 'timeout' : 'network' }),
+        ...(signal?.aborted ? {} : { outcome: timedOut || undiciTimeout ? 'timeout' : 'network' }),
         ...memberMetricContext(member),
       })
-      if (signal?.aborted) throw err
-      if (timedOut) {
-        member.lastError = 'timeout ' + fmtDuration(REQUEST_TIMEOUT_MS)
-        member.cooldownUntil = Math.max(member.cooldownUntil, Date.now() + NET_COOL_MS)
+      if (signal?.aborted) {
+        // DSH 5 分钟流空闲超时 / 用户取消断开：等了这么久才断，说明这个成员慢到不可用。冷却它并解除粘性，
+        // 否则 DSH 10s 后的重试还会撞回同一个慢成员（2026-12-22 08:36 stepfun 连续 4 次 5 分钟超时）。
+        if (age >= ABORT_SLOW_MS) {
+          const cd = noteTimeout(member, 'aborted ' + fmtDuration(age))
+          prunePinsForMember(member)
+          recordSwitchMetric(memberMetricContext(member))
+          log('switch ' + member.id + ' -> abort-slow cool ' + fmtDuration(cd) + ' (' + fmtDuration(age) + ')')
+        }
+        throw err
+      }
+      if (timedOut || undiciTimeout) {
+        const why = timedOut ? fmtDuration(attemptTimeoutMs) : 'undici-timeout'
+        if (undiciTimeout) noteNetError(member, err)
+        const cd = noteTimeout(member, why)
         tried.add(member)
         prunePinsForMember(member)
         timeouts++
         recordSwitchMetric(memberMetricContext(member))
-        log('switch ' + member.id + ' -> timeout cool ' + fmtDuration(NET_COOL_MS) + ' (' + fmtDuration(REQUEST_TIMEOUT_MS) + ')')
+        log('switch ' + member.id + ' -> timeout cool ' + fmtDuration(cd) + ' (' + why + ')')
         continue
       }
       if (err?.name === 'AbortError') throw err
@@ -1833,9 +1871,11 @@ const server = createServer(async (req, res) => {
         if (up.headers.get('x-request-id')) headers['x-request-id'] = up.headers.get('x-request-id')
         res.writeHead(up.status, headers)
         const tap = createUsageTap(up.headers.get('content-type'))
+        let lastChunkAt = Date.now()
         try {
           for await (const chunk of up.body) {
             if (ctl.signal.aborted) break
+            lastChunkAt = Date.now()
             noteUsage(member, chunk)
             tap.push(chunk)
             res.write(chunk)
@@ -1850,6 +1890,16 @@ const server = createServer(async (req, res) => {
           }
           res.end()
         }
+        if (ctl.signal.aborted) {
+          // 流中卡死（DSH 5 分钟流空闲超时 / 用户取消）：这么久没收到下一块 → 按慢节点冷却，重试换号。
+          const idle = Date.now() - lastChunkAt
+          if (idle >= ABORT_SLOW_MS) {
+            const cd = noteTimeout(member, 'stalled ' + fmtDuration(idle))
+            prunePinsForMember(member)
+            recordSwitchMetric(memberMetricContext(member))
+            log('switch ' + member.id + ' -> stream-stall cool ' + fmtDuration(cd) + ' (' + fmtDuration(idle) + ')')
+          }
+        }
       } finally {
         release()
       }
@@ -1862,6 +1912,7 @@ const server = createServer(async (req, res) => {
         m.cooldownUntil = 0;
         m.quotaStrikes = 0;
         m.failStrikes = 0;
+        m.timeoutStrikes = 0;
         m.netFails = null;
       }
       log('INFO', 'manual-reset-via-api');
@@ -1896,7 +1947,7 @@ async function selftest() {
     assert(snapshot().quarantine.members.some(x => x.id === qmId), '状态快照暴露隔离成员')
   }
   const reset = () => {
-    for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0; m.netFails = null; m.quotaStrikes = 0; m.spent = 0; m.billing = null }
+    for (const m of allMembers) { m.inflight = 0; m.cooldownUntil = 0; m.served = 0; m.netFails = null; m.quotaStrikes = 0; m.failStrikes = 0; m.timeoutStrikes = 0; m.spent = 0; m.billing = null }
     for (const p of pools) p.inflight = 0
     for (const d of byModel.values()) d.inflight = 0
     pins.clear()
@@ -2162,6 +2213,80 @@ async function selftest() {
       assert(allMembers.every(m => m.cooldownUntil === 0), '网络错判失败后不冷却 key')
     } catch (e) { assert(false, '网络错上限自检抛错: ' + e?.message) }
     finally { globalThis.fetch = realFetch3; reset() }
+  }
+  // 慢上游超时冷却：6 分钟起倍增减式（封顶 1h）；undici 超时按超时换号，不按网络错原地重试
+  reset()
+  {
+    const tm = oc.members[0]
+    const cd1 = noteTimeout(tm, 'selftest')
+    assert(cd1 === TIMEOUT_COOL_MS, '超时冷却从 ' + fmtDuration(TIMEOUT_COOL_MS) + ' 起步')
+    assert(tm.cooldownUntil - Date.now() > PIN_KEEP_COOL_MS, '超时冷却比 pin 保留阈值长（换号后改钉）')
+    const cd2 = noteTimeout(tm, 'selftest')
+    assert(cd2 === TIMEOUT_COOL_MS * 2, '连续超时冷却翻倍（' + fmtDuration(cd2) + '）')
+    for (let i2 = 0; i2 < 5; i2++) noteTimeout(tm, 'selftest')
+    const lastCd = tm.cooldownUntil - Date.now()
+    assert(lastCd >= TIMEOUT_COOL_MAX_MS - 50 && lastCd <= TIMEOUT_COOL_MAX_MS + 50, '连续超时冷却封顶 ' + fmtDuration(TIMEOUT_COOL_MAX_MS))
+    assert(STREAM_REQUEST_TIMEOUT_MS > 0 && STREAM_REQUEST_TIMEOUT_MS < REQUEST_TIMEOUT_MS, '流式请求首包时限短于总时限（' + fmtDuration(STREAM_REQUEST_TIMEOUT_MS) + ' < ' + fmtDuration(REQUEST_TIMEOUT_MS) + '）')
+  }
+  // undici 自带 headers timeout（默认 300s 等不到响应头）：按超时换号并冷却，不做「网络错原地重试」
+  reset()
+  {
+    const realFetchHdr = globalThis.fetch
+    const hdrReq = { model: 'auto', messages: [{ role: 'user', content: 'undici-timeout-selftest' }] }
+    const hdrSid = sessionKey(hdrReq)
+    pinSession(byModel.get('auto'), hdrSid, m0)
+    let hdrCalls = 0
+    globalThis.fetch = async () => {
+      hdrCalls++
+      if (hdrCalls === 1) throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('Headers Timeout Error'), { code: 'UND_ERR_HEADERS_TIMEOUT' }) })
+      return new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } })
+    }
+    try {
+      const hdrOut = await forward(hdrReq, undefined, {})
+      assert(!hdrOut.error && hdrCalls === 2 && hdrOut.member !== m0, 'undici headers 超时直接换号（不原地重试同一成员）')
+      assert(m0.cooldownUntil - Date.now() > PIN_KEEP_COOL_MS, 'undici headers 超时触发分钟级冷却')
+      assert(pins.get(hdrSid) === hdrOut.member, 'undici headers 超时换号成功后改钉新成员')
+      hdrOut.release?.()
+    } catch (e) { assert(false, 'undici 超时换号自检抛错: ' + e?.message) }
+    finally { globalThis.fetch = realFetchHdr; reset() }
+  }
+  // 客户端等久了才中止（DSH 5 分钟流空闲超时）：该成员按慢节点冷却 + 解除粘性，下一次重试换号
+  reset()
+  {
+    const realFetchAb = globalThis.fetch
+    const realNowAb = Date.now
+    const abReq = { model: 'auto', messages: [{ role: 'user', content: 'abort-slow-selftest' }] }
+    const abSid = sessionKey(abReq)
+    pinSession(byModel.get('auto'), abSid, m0)
+    const abCtl = new AbortController()
+    let abCalls = 0
+    globalThis.fetch = async (_url, init) => {
+      abCalls++
+      if (abCalls === 1) {
+        return await new Promise((_resolve, reject) => {
+          const onAbort = () => reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }))
+          if (init?.signal?.aborted) return onAbort()
+          init?.signal?.addEventListener('abort', onAbort, { once: true })
+        })
+      }
+      return new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } })
+    }
+    try {
+      const pendingAb = forward(abReq, abCtl.signal, {})
+      await new Promise(r => setTimeout(r, 20))
+      Date.now = () => realNowAb() + 300_000
+      abCtl.abort()
+      let abErrName = null
+      try { await pendingAb } catch (err) { abErrName = err?.name }
+      assert(abErrName === 'AbortError', '客户端中止保持 AbortError 语义')
+      assert(m0.cooldownUntil - Date.now() > PIN_KEEP_COOL_MS, '客户端等了 5 分钟才中止 → 该成员按慢节点冷却')
+      assert(!pins.has(abSid), '客户端久等中止后清掉指向慢成员的会话粘性')
+      Date.now = realNowAb
+      const abOut = await forward(abReq, undefined, {})
+      assert(!abOut.error && abOut.member && abOut.member !== m0, '中止后重试换到别的成员')
+      abOut.release?.()
+    } catch (e) { assert(false, '客户端久等中止冷却自检抛错: ' + e?.message) }
+    finally { globalThis.fetch = realFetchAb; Date.now = realNowAb; reset() }
   }
   // 换号：首个上游 500 触发换 key/换模型，forward 返回本次请求的转移标记
   reset()
