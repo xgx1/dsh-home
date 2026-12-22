@@ -101,9 +101,9 @@ const SLOW_LOG_MS = Math.max(0, config.slowLogMs ?? 60_000)
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
 const QUOTA_COOL_2_MS = 3 * 86_400_000  // 恢复后仍耗尽升级冷却 3d
 // SenseNova 的分钟级 TPM 桶打满（429 tpm exhausted / EndpointTPMExceeded）不是额度用光：
-// 不冷却、不换号，原地等 10s 重试 3 次；仍是同一个错误就把上游 429 原样交回调用方。
-const TPM_RETRY_DELAY_MS = Math.max(0, config.tpmRetryDelayMs ?? 10_000)
-const TPM_MAX_RETRIES = Math.max(0, config.tpmMaxRetries ?? 3)
+// 不通知调用方，原地每秒重试，最多 5 次；仍是同一个错误再冷却换号（2026-12-22 用户口径）。
+const TPM_RETRY_DELAY_MS = Math.max(0, config.tpmRetryDelayMs ?? 1_000)
+const TPM_MAX_RETRIES = Math.max(0, config.tpmMaxRetries ?? 5)
 const QUOTA_RE = /quota|exhaust|insufficient_balance|freeusagelimit|tier_limit_exceeded|free-models-per-day|(?:usage|credit|daily|monthly|weekly|plan|spending)[_\s-]?limit|billing/i
 // 每分钟桶（如 sensenova 的 "tpm exhausted"）是限速不是额度：命中按普通 429 冷却，别一封信封 3h。
 const RATE_WINDOW_RE = /(?:^|[^a-z])(?:tpm|rpm|tpd|rpd|per[ _-]?minute|rate[ _-]?limit)(?:[^a-z]|$)/i
@@ -775,8 +775,8 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
         return { res, member, pool, release }
       }
       let text = await res.text()
-      // SenseNova tpm 桶打满：不冷却不换号，延迟 10s 原地重试，最多 3 次；
-      // 3 次后还是同一个错误就把上游 429 原样返回（body 一字不改）。
+      // SenseNova tpm 桶打满：不冷却不换号，隔 1s 原地重试，最多 5 次；
+      // 5 次后还是同一个错误就落到下面的换号路径（冷却该成员、换下一成员/池）。
       if (isTpmExhausted(res.status, text)) {
         let retries = 0
         member.lastError = res.status + ' ' + text.slice(0, 240)
@@ -801,9 +801,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
           return { res, member, pool, release }
         }
         if (isTpmExhausted(res.status, text)) {
-          member.lastError = res.status + ' ' + text.slice(0, 240)
-          log('tpm-giveup ' + member.id + ' after ' + retries + ' retries -> ' + res.status)
-          return { res: rawResponse(res, text), member, pool, release }
+          log('tpm-giveup ' + member.id + ' after ' + retries + ' retries -> ' + res.status + ' switch')
         }
       }
       member.lastError = res.status + ' ' + text.slice(0, 240)
@@ -878,16 +876,6 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
 
 function jsonResponse(status, text) {
   return { status, headers: new Map([['content-type', 'application/json']]), textBody: text }
-}
-
-/** 上游响应原样透传：status + 原始 body + content-type / retry-after。 */
-function rawResponse(upstreamRes, text) {
-  const headers = new Map()
-  const ct = upstreamRes.headers?.get?.('content-type')
-  if (ct) headers.set('content-type', ct)
-  const ra = upstreamRes.headers?.get?.('retry-after')
-  if (ra) headers.set('retry-after', ra)
-  return { status: upstreamRes.status, headers, textBody: text }
 }
 
 function snapshot() {
@@ -2434,6 +2422,24 @@ async function selftest() {
       out400.release?.()
     } catch (e) { assert(false, '特殊 400 集成交接自检抛错: ' + e?.message) }
     finally { globalThis.fetch = realFetch400; reset() }
+  }
+  // SenseNova tpm 429：不通知调用方，原地短等重试，用尽前不冷却换号
+  reset()
+  {
+    const realFetchTpm = globalThis.fetch
+    let tpmCalls = 0
+    globalThis.fetch = async () => {
+      tpmCalls++
+      if (tpmCalls <= TPM_MAX_RETRIES) return new Response('{"error":{"message":"tpm exhausted","type":"quota_exceeded_error","code":"8"}}', { status: 429, headers: { 'content-type': 'application/json' } })
+      return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    try {
+      const outTpm = await forward({ model: 'auto', messages: [{ role: 'user', content: 'tpm-retry-selftest' }] }, undefined, {})
+      assert(!outTpm.error && outTpm.res.status === 200 && tpmCalls === TPM_MAX_RETRIES + 1, 'tpm 429 原地重试 ' + TPM_MAX_RETRIES + ' 次后成功、不通知调用方（' + tpmCalls + ' 次）')
+      assert(allMembers.every(m => m.cooldownUntil <= Date.now()), 'tpm 重试期间不冷却成员')
+      outTpm.release?.()
+    } catch (e) { assert(false, 'tpm 429 原地重试自检抛错: ' + e?.message) }
+    finally { globalThis.fetch = realFetchTpm; reset() }
   }
   // 登录巡检：文案、状态初值与账号接口结构（纯函数，不触网/不起浏览器）
   assert(loginReasonMessage('no_session').includes('未登录'), '登录检查文案：未登录')

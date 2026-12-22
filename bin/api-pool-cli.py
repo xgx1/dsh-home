@@ -211,7 +211,10 @@ def cmd_export(a):
     q="""SELECT m.*, p.name AS pname, p.api_base, p.key_ref, p.status, p.auth_type FROM models m JOIN providers p ON p.id=m.provider_id
          WHERE m.verified=1 AND m.aa_score>=? AND COALESCE(m.context_window,0)>=? AND p.status IN ('verified','active')
          ORDER BY m.aa_score DESC"""
+    # 2026-12-22 用户口径：免费池只留 Google（google-ai-studio），其余免费 provider 成功率低、拖累整体。
+    FREE_TIER_PROVIDERS={"google-ai-studio"}
     for r in c.execute(q, (LOW_MIN_AA, MIN_CTX)).fetchall():
+        if r["provider_id"] not in FREE_TIER_PROVIDERS: continue
         if not r["api_base"]: continue
         if (r["api_base"].rstrip("/"), r["model_id"], r["key_ref"] or None) in existing: continue
         item={"id": (r["provider_id"]+"--"+sanitize(r["model_id"])).lower(), "label": r["pname"] or r["provider_id"], "baseURL": r["api_base"], "model": r["model_id"],
