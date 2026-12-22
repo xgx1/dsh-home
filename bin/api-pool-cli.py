@@ -222,7 +222,9 @@ def cmd_export(a):
             item["noAuth"]=True
             if r["auth_type"]=="none": item["omitAuth"]=True  # 匿名端口带 Authorization 会 403
         if r["reasoning_param"]: item["reasoningParam"]=r["reasoning_param"]
-        if r["provider_id"]=="google-ai-studio": item["dropBody"]=["store"]  # Gemini OpenAI 兼容层不认 store 字段
+        if r["provider_id"]=="google-ai-studio":
+            item["dropBody"]=["store"]  # Gemini OpenAI 兼容层不认 store 字段
+            item["rejectToolHistory"]=True  # 带工具历史（缺 thought_signature）会被 Gemini OpenAI 兼容层 400
         if model_tier(r["aa_score"], r["context_window"])=="auto": high.append(item)
         else: low.append(item)
     high_label="Auto 池（AA≥30 且上下文≥500K）"

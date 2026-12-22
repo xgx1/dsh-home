@@ -133,7 +133,7 @@ export function createUsageTap(contentType = '') {
 }
 
 /** 持久化小时桶台账：{ hours: { '<startOfHourMs>': tokens } }；record 后 2 秒防抖落盘。 */
-function emptyStat() { return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheReportedInput: 0, cacheReportedResponses: 0, cacheMissingResponses: 0, requests: 0, failedRequests: 0, keySwitches: 0, modelSwitches: 0, upstreamAttempts: 0, upstreamFailures: 0 } }
+function emptyStat() { return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheReportedInput: 0, cacheReportedResponses: 0, cacheMissingResponses: 0, firstTurnRequests: 0, firstTurnInput: 0, firstTurnCacheRead: 0, continuationRequests: 0, continuationInput: 0, continuationCacheRead: 0, requests: 0, failedRequests: 0, keySwitches: 0, modelSwitches: 0, upstreamAttempts: 0, upstreamFailures: 0 } }
 const STAT_KEYS = Object.keys(emptyStat())
 function rateOrNull(n, d) { return d > 0 ? Math.min(1, Math.max(0, n / d)) : null }
 function metricView(s) {
@@ -148,6 +148,15 @@ function metricView(s) {
     cacheReportedResponses: s.cacheReportedResponses,
     cacheMissingResponses: s.cacheMissingResponses,
     cacheReportedRate: rateOrNull(s.cacheReportedResponses, s.cacheReportedResponses + s.cacheMissingResponses),
+    firstTurnRequests: s.firstTurnRequests,
+    firstTurnInputTokens: s.firstTurnInput,
+    firstTurnCacheReadTokens: s.firstTurnCacheRead,
+    firstTurnCacheHitRate: rateOrNull(s.firstTurnCacheRead, s.firstTurnInput),
+    continuationRequests: s.continuationRequests,
+    continuationInputTokens: s.continuationInput,
+    continuationCacheReadTokens: s.continuationCacheRead,
+    continuationCacheHitRate: rateOrNull(s.continuationCacheRead, s.continuationInput),
+    firstTurnShare: rateOrNull(s.firstTurnRequests, s.firstTurnRequests + s.continuationRequests),
     requests: s.requests,
     failedRequests: s.failedRequests,
     accessFailureRate: rateOrNull(s.failedRequests, s.requests),
@@ -399,6 +408,9 @@ export function createUsageLedger(file, options = {}) {
         s.cacheWrite += nCacheWrite
         if (tokens.cacheReported === true) { s.cacheReportedResponses += 1; s.cacheReportedInput += nInput }
         else if (tokens.cacheReported === false) s.cacheMissingResponses += 1
+        // context.firstTurn 只有请求路径会传：true=首轮（messages ≤ 1），false=续聊；探活等无字段的不进拆分。
+        if (context.firstTurn === true) { s.firstTurnInput += nInput; s.firstTurnCacheRead += nCacheRead }
+        else if (context.firstTurn === false) { s.continuationInput += nInput; s.continuationCacheRead += nCacheRead }
         const ctx = detailContext(context)
         if (ctx.length) {
           const hour = detailHour(startOfHour(ts))
@@ -428,6 +440,8 @@ export function createUsageLedger(file, options = {}) {
       const ts = Number.isFinite(at) ? at : clock()
       const s = statAt(ts)
       s.requests += 1
+      if (event.firstTurn === true) s.firstTurnRequests += 1
+      else if (event.firstTurn === false) s.continuationRequests += 1
       if (event.failed) s.failedRequests += 1
       if (event.keySwitched) s.keySwitches += 1
       if (event.modelSwitched) s.modelSwitches += 1

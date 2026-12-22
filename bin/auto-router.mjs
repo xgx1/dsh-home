@@ -273,6 +273,25 @@ function sessionKey(body) {
 const FIXED_SESSION_KEY = -1
 const sessionKeyFor = (def, body) => def.fixedSession ? FIXED_SESSION_KEY : sessionKey(body)
 
+/** 首轮 = 只有一条（或没有）消息；多消息都算续聊（带历史/工具调用）。 */
+function isFirstTurnBody(body) {
+  const msgs = body?.messages
+  return !Array.isArray(msgs) || msgs.length <= 1
+}
+/** 历史里有工具调用/工具结果（OpenAI 或 Anthropic 形状）：Gemini 的 OpenAI 兼容层会因缺 thought_signature 对这类历史直接 400。 */
+function requestHasToolHistory(body) {
+  const msgs = body?.messages
+  if (!Array.isArray(msgs)) return false
+  return msgs.some(m => {
+    if (!m || typeof m !== 'object') return false
+    if (m.role === 'tool' || m.role === 'function') return true
+    if (Array.isArray(m.tool_calls) && m.tool_calls.length) return true
+    if (m.function_call) return true
+    if (Array.isArray(m.content)) return m.content.some(p => p && typeof p === 'object' && (p.type === 'tool_use' || p.type === 'tool_result'))
+    return false
+  })
+}
+
 /** 会话 → 成员的粘性表：优先命中同一 key 吃上游 prompt cache；落盘避免路由重启后满盘重洗。 */
 const pins = new Map()
 const PIN_MAX = 5000
@@ -344,13 +363,14 @@ function prunePinsForMember(member, now = Date.now()) {
  * 同负载才用「已转发数 ÷ 上限」轮转（priority 模型按池顺先用前池）。
  * exclude 排除本轮已试过失败的成员，确保 retry-elsewhere 真正换号而不是原地连撞。
  */
-function pickAny(modelId, sid, exclude) {
+function pickAny(modelId, sid, exclude, { rejectToolHistory = false } = {}) {
   const def = byModel.get(modelId)
   if (!def) return { reason: 'unknown-model' }
   if (def.inflight >= def.maxConcurrent) return { reason: 'model-busy' }
   const candidates = poolFor(def)
   const now = Date.now()
-  const free = (pool, m) => (!exclude || !exclude.has(m)) && usable(pool, m, now)
+  const memberAllowed = (m) => !(rejectToolHistory && m.rejectToolHistory === true)
+  const free = (pool, m) => memberAllowed(m) && (!exclude || !exclude.has(m)) && usable(pool, m, now)
   const pinned = def.sticky && sid != null ? pins.get(sid) : null
   const pinnedPool = pinned && candidates.find(p => p.id === pinned.poolId)
   if (pinnedPool && free(pinnedPool, pinned)) {
@@ -372,7 +392,7 @@ function pickAny(modelId, sid, exclude) {
     if (def.priority && best) break
   }
   if (!best) {
-    const hasUntried = candidates.some(p => p.members.some(m => hasAuth(m) && m.cooldownUntil <= now + 3000 && (!exclude || !exclude.has(m))))
+    const hasUntried = candidates.some(p => p.members.some(m => hasAuth(m) && m.cooldownUntil <= now + 3000 && memberAllowed(m) && (!exclude || !exclude.has(m))))
     return { reason: hasUntried ? 'all-busy' : 'exhausted' }
   }
   return { member: best.member, pool: best.pool, def }
@@ -463,7 +483,9 @@ function shouldSwitch(status, text) {
 // 网络错误（fetch failed / ECONNRESET）与并发、额度无关：只换号重试，绝不冷却 key
 const NET_COOL_MS = 5_000
 // 网络错（如共享 HTTP/2 连接被上游重置）不是某把 key 的问题：不占 tried 名额，先原地重试一次同成员，再错才换号
-const NET_RETRIES = 3
+// 2026-12-22：大请求上传中段被重置常见，原地重试加到 2 次（保 pin 与 prompt cache），第 3 次起排除换号，总上限 4。
+const NET_INPLACE_RETRIES = 2
+const NET_RETRIES = 4
 const NET_BACKOFF_MS = 250
 function noteNetError(member, err) {
   const cause = err?.cause
@@ -619,14 +641,15 @@ function classifyForwardFailure(reason, tried, netFailures, timeouts) {
 
 async function forward(rawBody, signal, inbound) {
   const metrics = { keySwitched: false, modelSwitched: false }
+  const firstTurn = isFirstTurnBody(rawBody)
   let out
   try {
     out = await forwardInner(rawBody, signal, inbound, metrics)
   } catch (err) {
-    recordRequestMetric({ failed: !signal?.aborted, keySwitched: metrics.keySwitched, modelSwitched: metrics.modelSwitched })
+    recordRequestMetric({ failed: !signal?.aborted, keySwitched: metrics.keySwitched, modelSwitched: metrics.modelSwitched, firstTurn })
     throw err
   }
-  recordRequestMetric({ failed: Boolean(out?.error) || (out?.res?.status ?? 0) >= 400, keySwitched: metrics.keySwitched, modelSwitched: metrics.modelSwitched })
+  recordRequestMetric({ failed: Boolean(out?.error) || (out?.res?.status ?? 0) >= 400, keySwitched: metrics.keySwitched, modelSwitched: metrics.modelSwitched, firstTurn })
   out.metrics = metrics
   return out
 }
@@ -636,6 +659,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
   const def = byModel.get(modelId)
   if (!def) return { error: 'unknown-model' }
   const { body, stats: sanitized } = sanitizeRequestBody(rawBody)
+  const hasToolHistory = requestHasToolHistory(body)
   if (sanitized.nuls > 0 || sanitized.surrogates > 0) {
     log('sanitize model=' + def.id + ' nuls=' + sanitized.nuls + ' surrogates=' + sanitized.surrogates)
   }
@@ -673,14 +697,14 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
       const m = retrySame
       retrySame = null
       const pool = poolsById.get(m.poolId)
-      if (pool && !tried.has(m) && usable(pool, m, Date.now())) return { member: m, pool, def }
+      if (pool && !tried.has(m) && usable(pool, m, Date.now()) && !(hasToolHistory && m.rejectToolHistory === true)) return { member: m, pool, def }
     }
-    if (!skipMember || tried.has(skipMember)) return pickAny(modelId, prefer, tried)
+    if (!skipMember || tried.has(skipMember)) return pickAny(modelId, prefer, tried, { rejectToolHistory: hasToolHistory })
     const ex = new Set(tried)
     ex.add(skipMember)
-    const alt = pickAny(modelId, prefer, ex)
+    const alt = pickAny(modelId, prefer, ex, { rejectToolHistory: hasToolHistory })
     if (alt.member || alt.reason === 'unknown-model' || alt.reason === 'model-busy') return alt
-    return pickAny(modelId, prefer, tried)
+    return pickAny(modelId, prefer, tried, { rejectToolHistory: hasToolHistory })
   }
   const callAttempt = async (target, attemptSignal) => {
     const res = await attempt(target, body, attemptSignal, inbound, def)
@@ -826,10 +850,10 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
       if (err?.name === 'AbortError') throw err
       netFailures++
       const { code } = noteNetError(member, err)
-      // 第 1 次网络错原地重试同一成员：socket 抖动不该换 key，pin 与上游 prompt cache 都要保住
-      if (netFailures === 1) {
+      // 前 NET_INPLACE_RETRIES 次网络错原地重试同一成员：socket 抖动不该换 key，pin 与上游 prompt cache 都要保住
+      if (netFailures <= NET_INPLACE_RETRIES) {
         retrySame = member
-        log('retry ' + member.id + ' in-place (' + netFailures + '/' + NET_RETRIES + '): ' + code)
+        log('retry ' + member.id + ' in-place (' + netFailures + '/' + NET_INPLACE_RETRIES + '): ' + code)
       } else {
         skipMember = member
         if (prefer != null && pins.get(prefer) === member) { pins.delete(prefer); schedulePinsSave() }
@@ -1899,7 +1923,7 @@ const server = createServer(async (req, res) => {
           }
           const used = tap.finish()
           if (used) {
-            usageLedger.record(used, Date.now(), memberMetricContext(member))
+            usageLedger.record(used, Date.now(), { ...memberMetricContext(member), firstTurn: isFirstTurnBody(body) })
             log('usage ' + member.id + ' in=' + used.input + ' out=' + used.output + ' cacheRead=' + used.cacheRead + ' cacheWrite=' + used.cacheWrite + (used.cacheReported ? '' : ' nocachefield'))
           }
           res.end()
@@ -1982,6 +2006,24 @@ async function selftest() {
   reset(); for (const m of allMembers) m.inflight = cap(m)
   assert(pickAny('auto', null).reason === 'all-busy', '全忙时不给成员')
   assert(pickAny('nope', 1).reason === 'unknown-model', '未知模型单独报')
+  // 带工具历史的请求避开 rejectToolHistory 成员（Gemini OpenAI 兼容层会因缺 thought_signature 400）
+  {
+    reset()
+    const flagged = oc.members[0]
+    flagged.rejectToolHistory = true
+    const thDef = { id: 'selftest-toolhist', pools: [oc.id], sticky: false, priority: true, inflight: 0, maxConcurrent: Infinity }
+    byModel.set(thDef.id, thDef)
+    try {
+      const ex = new Set(oc.members.filter(m => m !== flagged))
+      const hit = pickAny(thDef.id, null, ex, { rejectToolHistory: true })
+      assert(!hit.member && hit.reason === 'exhausted', '带 tool history 的请求跳过 rejectToolHistory 成员')
+      const hit2 = pickAny(thDef.id, null, ex)
+      assert(hit2.member === flagged, '无 tool history 时标记成员仍可选')
+      assert(requestHasToolHistory({ messages: [{ role: 'user', content: 'q' }, { role: 'assistant', tool_calls: [{ id: 't', type: 'function', function: { name: 'f', arguments: '{}' } }] }, { role: 'tool', content: 'ok' }] }), '识别 OpenAI 形状工具历史')
+      assert(requestHasToolHistory({ messages: [{ role: 'user', content: [{ type: 'tool_result', content: 'x' }] }] }), '识别 Anthropic 形状工具历史')
+      assert(!requestHasToolHistory({ messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }] }), '普通对话不算工具历史')
+    } finally { delete flagged.rejectToolHistory; byModel.delete('selftest-toolhist'); reset() }
+  }
   // 均衡：非 priority 的全池模型，一批新会话按并发上限比例摊到所有成员
   reset()
   const spreadDef = { id: 'selftest-spread', pools: pools.map(p => p.id), priority: false, sticky: false, inflight: 0, maxConcurrent: Infinity }
@@ -2204,7 +2246,7 @@ async function selftest() {
     assert(m0.inflight === 0, '重复 release 不重复扣减')
   } catch (e) { assert(false, '网络错重试自检抛错: ' + e?.message) }
   finally { globalThis.fetch = realFetch; reset() }
-  // 网络错先原地重试同成员（保住 pin 与缓存），第二次才换号并改钉新成员
+  // 网络错先原地重试同成员（保住 pin 与缓存），第 3 次才换号并改钉新成员
   reset()
   {
     const realFetchSwitch = globalThis.fetch
@@ -2216,13 +2258,13 @@ async function selftest() {
     globalThis.fetch = async (_url, init) => {
       switchCalls++
       switchAuths.push(init.headers.authorization)
-      if (switchCalls <= 2) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
+      if (switchCalls <= 3) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
       return new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } })
     }
     try {
       const swNet = await forward(switchReq, undefined, {})
-      assert(!swNet.error && swNet.member && swNet.member !== m0 && switchCalls === 3, '网络错首次原地重试同成员，第二次才换号')
-      assert(switchAuths.length === 3 && switchAuths[0] === switchAuths[1] && switchAuths[1] !== switchAuths[2], '先同 key 重试一次，再换另一把 key')
+      assert(!swNet.error && swNet.member && swNet.member !== m0 && switchCalls === 4, '网络错前两次原地重试同成员，第三次才换号')
+      assert(switchAuths.length === 4 && switchAuths[0] === switchAuths[1] && switchAuths[1] === switchAuths[2] && switchAuths[2] !== switchAuths[3], '先同 key 重试两次，再换另一把 key')
       assert(pins.get(switchSid) === swNet.member, '网络错换号成功后改钉新成员')
       assert(swNet.metrics?.keySwitched === true, '网络错换号计入 keySwitched')
       swNet.release?.()
@@ -2423,6 +2465,17 @@ async function selftest() {
     assert(ums.requests === 2 && ums.failedRequests === 1 && ums.accessFailureRate === 0.5, '用量摘要：访问失败率')
     assert(ums.keySwitches === 1 && ums.keySwitchRate === 0.5 && ums.modelSwitches === 1 && ums.modelSwitchRate === 0.5, '用量摘要：换 key/换模型转移率')
     assert(ums.upstreamAttempts === 2 && ums.upstreamFailures === 1 && ums.upstreamFailureRate === 0.5, '用量摘要：上游访问失败率')
+    const ut = createUsageLedger(null, { now: () => fakeNow })
+    ut.record({ input: 1000, output: 10, cacheRead: 600, cacheWrite: 0, total: 1010 }, fakeNow, { firstTurn: true })
+    ut.record({ input: 300, output: 10, cacheRead: 30, cacheWrite: 0, total: 310 }, fakeNow, { firstTurn: false })
+    ut.record({ input: 500, output: 10, cacheRead: 0, cacheWrite: 0, total: 510 }, fakeNow)
+    ut.recordRequest({ firstTurn: true }, fakeNow)
+    ut.recordRequest({ firstTurn: false }, fakeNow)
+    ut.recordRequest({ firstTurn: false }, fakeNow)
+    const uts = ut.summary(fakeNow).metrics.today
+    assert(uts.firstTurnRequests === 1 && uts.continuationRequests === 2 && uts.firstTurnShare === 1 / 3, '用量摘要：首轮/续聊请求数拆分')
+    assert(uts.firstTurnInputTokens === 1000 && uts.firstTurnCacheReadTokens === 600 && uts.firstTurnCacheHitRate === 0.6, '用量摘要：首轮输入与缓存命中率')
+    assert(uts.continuationInputTokens === 300 && uts.continuationCacheReadTokens === 30 && uts.continuationCacheHitRate === 0.1, '用量摘要：续聊输入与缓存命中率')
     const oldUl = createUsageLedger(null, { now: () => fakeNow })
     oldUl.replaceBuckets({ [new Date(2027, 0, 15, 1, 0, 0).getTime()]: 10 }, fakeNow)
     assert(oldUl.summary(fakeNow).metrics.today.requests === 0 && oldUl.summary(fakeNow).metrics.today.upstreamFailureRate === null, '用量摘要：旧台账兼容，无指标时计数 0、比率为 null')
