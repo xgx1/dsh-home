@@ -73,19 +73,9 @@
   },
   "pools": {
     "ocgo": {
-      "label": "OpenCode Go（4 个 org）",
-      "maxConcurrent": 68,
+      "label": "OpenCode Go（2 个 org：ocgo-2/ocgo-4）",
+      "maxConcurrent": 28,
       "members": [
-        {
-          "id": "ocgo-1",
-          "label": "opencode-go",
-          "baseURL": "https://opencode.ai/inference/go/openai/v1",
-          "keyRef": "OPENCODE_GO_API_KEY",
-          "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 20,
-          "aaScore": 40.6424255197576,
-          "contextWindow": 1000000
-        },
         {
           "id": "ocgo-2",
           "label": "opencode-go-2",
@@ -93,16 +83,6 @@
           "keyRef": "OPENCODE_GO_API_KEY_2",
           "model": "deepseek-v4.1-flash",
           "maxConcurrent": 8,
-          "aaScore": 40.6424255197576,
-          "contextWindow": 1000000
-        },
-        {
-          "id": "ocgo-3",
-          "label": "opencode-go-3",
-          "baseURL": "https://opencode.ai/inference/go/openai/v1",
-          "keyRef": "OPENCODE_GO_API_KEY_3",
-          "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 20,
           "aaScore": 40.6424255197576,
           "contextWindow": 1000000
         },
@@ -328,16 +308,6 @@
           "label": "opencode-go-2",
           "baseURL": "https://opencode.ai/inference/go/openai/v1",
           "keyRef": "OPENCODE_GO_API_KEY_2",
-          "model": "deepseek-v4.1-flash",
-          "maxConcurrent": 4,
-          "aaScore": 40.6424255197576,
-          "contextWindow": 1000000
-        },
-        {
-          "id": "low-fallback-tools-ocgo-3",
-          "label": "opencode-go-3",
-          "baseURL": "https://opencode.ai/inference/go/openai/v1",
-          "keyRef": "OPENCODE_GO_API_KEY_3",
           "model": "deepseek-v4.1-flash",
           "maxConcurrent": 4,
           "aaScore": 40.6424255197576,
