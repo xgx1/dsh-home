@@ -340,6 +340,22 @@
           "contextWindow": 1000000
         }
       ]
+    },
+    "ark": {
+      "label": "火山方舟（DeepSeek V4.1 Flash 经济版，按量付费+AI统一节省计划）",
+      "maxConcurrent": 8,
+      "members": [
+        {
+          "id": "ark-1",
+          "label": "volcengine-ark-payg",
+          "baseURL": "https://ark.cn-beijing.volces.com/api/v3",
+          "keyRef": "ARK_PAYG_API_KEY",
+          "model": "deepseek-v4-1-flash-economy-261214",
+          "maxConcurrent": 8,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1048576
+        }
+      ]
     }
   },
   "models": [
@@ -350,7 +366,8 @@
         "ocgo",
         "odgo",
         "sns",
-        "free-high"
+        "free-high",
+        "ark"
       ],
       "sticky": true,
       "contextWindow": 500000,
@@ -378,7 +395,8 @@
         "free-high",
         "ocgo",
         "odgo",
-        "sns"
+        "sns",
+        "ark"
       ],
       "sticky": true,
       "maxConcurrent": 4,
