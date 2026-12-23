@@ -41,4 +41,7 @@ fi
 [ -r "$HOME/.dsh/bin/zvec-warm.sh" ] && source "$HOME/.dsh/bin/zvec-warm.sh" && dsh_warm_zvec
 # P0-1：只从这一行开始给子 bash（tool-bash / terminal）导钩子；dsh-web 进程 env 带 BASH_ENV 是刻意的。
 export BASH_ENV="$HOME/.dsh/bin/agent-shell-env.sh"
+# 2026-12-23：11:13 dsh-web Node 堆 OOM（MemoryPeak≈4.8GiB，默认 V8 heap≈4.1GiB）→ 显式 8GiB 堆上限。
+# 回滚：删除本行并重启 dsh-web（NODE_OPTIONS 会被 Node 子进程继承）。
+export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=8192"
 exec dsh web --port 10001 --no-open
