@@ -406,6 +406,29 @@ function requestHasToolHistory(body) {
   })
 }
 
+/** 请求里带的音视频模态：input_audio/audio/audio_url → audio；video_url/video/input_video → video。图片不参与过滤（老成员未声明 input）。 */
+function requestMediaModalities(body) {
+  const needed = new Set()
+  const msgs = body?.messages
+  if (!Array.isArray(msgs)) return needed
+  for (const msg of msgs) {
+    if (!msg || !Array.isArray(msg.content)) continue
+    for (const part of msg.content) {
+      if (!part || typeof part !== 'object') continue
+      if (part.type === 'input_audio' || part.type === 'audio' || part.type === 'audio_url') needed.add('audio')
+      else if (part.type === 'video_url' || part.type === 'video' || part.type === 'input_video') needed.add('video')
+    }
+  }
+  return needed
+}
+/** 成员未声明 input 时视为不支持音视频；请求带音视频时只选声明了对应模态的成员。 */
+function memberSupportsMedia(member, requiredMedia) {
+  if (!requiredMedia || requiredMedia.size === 0) return true
+  const inputs = Array.isArray(member?.input) ? member.input : []
+  for (const mod of requiredMedia) if (!inputs.includes(mod)) return false
+  return true
+}
+
 /** 会话 → 成员的粘性表：优先命中同一 key 吃上游 prompt cache；落盘避免路由重启后满盘重洗。 */
 const pins = new Map()
 const PIN_MAX = 5000
@@ -477,13 +500,13 @@ function prunePinsForMember(member, now = Date.now()) {
  * 同负载才用「已转发数 ÷ 上限」轮转（priority 模型按池顺先用前池）。
  * exclude 排除本轮已试过失败的成员，确保 retry-elsewhere 真正换号而不是原地连撞。
  */
-function pickAny(modelId, sid, exclude, { rejectToolHistory = false } = {}) {
+function pickAny(modelId, sid, exclude, { rejectToolHistory = false, requiredMedia = null } = {}) {
   const def = byModel.get(modelId)
   if (!def) return { reason: 'unknown-model' }
   if (def.inflight >= def.maxConcurrent) return { reason: 'model-busy' }
   const candidates = poolFor(def)
   const now = Date.now()
-  const memberAllowed = (m) => !(rejectToolHistory && m.rejectToolHistory === true)
+  const memberAllowed = (m) => !(rejectToolHistory && m.rejectToolHistory === true) && memberSupportsMedia(m, requiredMedia)
   const free = (pool, m) => memberAllowed(m) && (!exclude || !exclude.has(m)) && usable(pool, m, now)
   const pinned = def.sticky && sid != null ? pins.get(sid) : null
   const pinnedPool = pinned && candidates.find(p => p.id === pinned.poolId)
@@ -513,11 +536,11 @@ function pickAny(modelId, sid, exclude, { rejectToolHistory = false } = {}) {
 }
 
 /** 距离下一次「可能腾出槽位」的时间：最近到期的冷却，或 0 表示已有空位在飞；全忙时给 Infinity。 */
-function earliestFreeIn(def, exclude) {
+function earliestFreeIn(def, exclude, requiredMedia = null) {
   const now = Date.now()
   let min = Infinity
   for (const pool of poolFor(def)) for (const m of pool.members) {
-    if (!hasAuth(m) || (exclude && exclude.has(m))) continue
+    if (!hasAuth(m) || (exclude && exclude.has(m)) || !memberSupportsMedia(m, requiredMedia)) continue
     if (usable(pool, m, now)) return 0
     if (m.cooldownUntil > now) min = Math.min(min, m.cooldownUntil - now)
   }
@@ -795,6 +818,9 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
   if (!def) return { error: 'unknown-model' }
   const { body, stats: sanitized } = sanitizeRequestBody(rawBody)
   const hasToolHistory = requestHasToolHistory(body)
+  // 音视频模态：只把带 input_audio / video_url 的请求发给声明支持该模态的成员，避免静默丢音频或被 400 拒。
+  const requiredMedia = requestMediaModalities(body)
+  if (requiredMedia.size) log('media-req ' + def.id + ' ' + [...requiredMedia].sort().join('+'))
   if (sanitized.nuls > 0 || sanitized.surrogates > 0) {
     log('sanitize model=' + def.id + ' nuls=' + sanitized.nuls + ' surrogates=' + sanitized.surrogates)
   }
@@ -832,14 +858,14 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
       const m = retrySame
       retrySame = null
       const pool = poolsById.get(m.poolId)
-      if (pool && !tried.has(m) && usable(pool, m, Date.now()) && !(hasToolHistory && m.rejectToolHistory === true)) return { member: m, pool, def }
+      if (pool && !tried.has(m) && usable(pool, m, Date.now()) && !(hasToolHistory && m.rejectToolHistory === true) && memberSupportsMedia(m, requiredMedia)) return { member: m, pool, def }
     }
-    if (!skipMember || tried.has(skipMember)) return pickAny(modelId, prefer, tried, { rejectToolHistory: hasToolHistory })
+    if (!skipMember || tried.has(skipMember)) return pickAny(modelId, prefer, tried, { rejectToolHistory: hasToolHistory, requiredMedia })
     const ex = new Set(tried)
     ex.add(skipMember)
-    const alt = pickAny(modelId, prefer, ex, { rejectToolHistory: hasToolHistory })
+    const alt = pickAny(modelId, prefer, ex, { rejectToolHistory: hasToolHistory, requiredMedia })
     if (alt.member || alt.reason === 'unknown-model' || alt.reason === 'model-busy') return alt
-    return pickAny(modelId, prefer, tried, { rejectToolHistory: hasToolHistory })
+    return pickAny(modelId, prefer, tried, { rejectToolHistory: hasToolHistory, requiredMedia })
   }
   const callAttempt = async (target, attemptSignal) => {
     const res = await attempt(target, body, attemptSignal, inbound, def)
@@ -849,7 +875,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
   for (let i = 0; i < maxTries; i++) {
     let hit = pickForAttempt()
     while (!hit.member && hit.reason !== 'unknown-model' && Date.now() < deadline && !signal?.aborted) {
-      const soon = earliestFreeIn(def, tried)
+      const soon = earliestFreeIn(def, tried, requiredMedia)
       // 真要等的是额度冷却（到期在 deadline 之后）：空等没意义，立刻把 429 交回去
       if (hit.reason === 'exhausted' && soon > deadline - Date.now()) break
       await new Promise(resolve => setTimeout(resolve, Math.min(250, Math.max(50, soon))))
@@ -1027,6 +1053,7 @@ function snapshot() {
         id: m.id,
         label: m.label ?? m.id,
         model: m.model,
+        input: Array.isArray(m.input) ? m.input : null,
         served: m.served,
         inflight: m.inflight,
         maxConcurrent: m.maxConcurrent ?? 5,
@@ -2172,6 +2199,38 @@ async function selftest() {
       assert(requestHasToolHistory({ messages: [{ role: 'user', content: [{ type: 'tool_result', content: 'x' }] }] }), '识别 Anthropic 形状工具历史')
       assert(!requestHasToolHistory({ messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }] }), '普通对话不算工具历史')
     } finally { delete flagged.rejectToolHistory; byModel.delete('selftest-toolhist'); reset() }
+  }
+  // 音视频模态：按请求内容过滤成员（audio 只给声明 audio 的成员，video 只给声明 video 的成员）
+  {
+    reset()
+    const omniPool = poolsById.get('omni')
+    const audioMembers = omniPool ? omniPool.members.filter(m => Array.isArray(m.input) && m.input.includes('audio')) : []
+    const videoMembers = omniPool ? omniPool.members.filter(m => Array.isArray(m.input) && m.input.includes('video')) : []
+    if (omniPool && (audioMembers.length || videoMembers.length)) {
+      assert(audioMembers.length >= 1, 'omni 池有声明 audio 的成员')
+      assert(videoMembers.length >= 1, 'omni 池有声明 video 的成员')
+      assert(audioMembers.every(m => !(Array.isArray(m.input) && m.input.includes('video'))) && videoMembers.every(m => !(Array.isArray(m.input) && m.input.includes('audio'))), 'omni 音频/视频成员按 input 声明分开')
+      const mediaDef = { id: 'selftest-media', pools: ['omni'], sticky: false, priority: true, inflight: 0, maxConcurrent: Infinity }
+      byModel.set(mediaDef.id, mediaDef)
+      const audioReq = { messages: [{ role: 'user', content: [{ type: 'input_audio', input_audio: { data: 'AA==', format: 'wav' } }] }] }
+      const videoReq = { messages: [{ role: 'user', content: [{ type: 'video_url', video_url: { url: 'data:video/mp4;base64,AA==' } }] }] }
+      try {
+        assert(requestMediaModalities(audioReq).has('audio') && !requestMediaModalities(audioReq).has('video'), '识别 input_audio')
+        assert(requestMediaModalities(videoReq).has('video') && !requestMediaModalities(videoReq).has('audio'), '识别 video_url')
+        assert(requestMediaModalities({ messages: [{ role: 'user', content: 'text only' }] }).size === 0, '纯文本请求不要求音视频模态')
+        const ah = pickAny(mediaDef.id, null, null, { requiredMedia: requestMediaModalities(audioReq) })
+        assert(ah.member && audioMembers.includes(ah.member), 'audio 请求只选声明 audio 的成员（选中 ' + ah.member?.id + '）')
+        const vh = pickAny(mediaDef.id, null, null, { requiredMedia: requestMediaModalities(videoReq) })
+        assert(vh.member && videoMembers.includes(vh.member), 'video 请求只选声明 video 的成员（选中 ' + vh.member?.id + '）')
+        // 音频成员全冷却时，video 请求仍应落到视频成员而不是被冻住（earliestFreeIn 也按模态过滤）
+        for (const m of audioMembers) m.cooldownUntil = Date.now() + 60_000
+        const vh2 = pickAny(mediaDef.id, null, null, { requiredMedia: requestMediaModalities(videoReq) })
+        assert(vh2.member && videoMembers.includes(vh2.member), 'audio 成员冷却不影响 video 请求选视频成员')
+        assert(earliestFreeIn(mediaDef, new Set(), requestMediaModalities(videoReq)) === 0, 'earliestFreeIn 忽略不支持该模态的冷却成员')
+        const ah2 = pickAny(mediaDef.id, null, null, { requiredMedia: requestMediaModalities(audioReq) })
+        assert(!ah2.member && ah2.reason === 'exhausted', 'audio 成员全冷却时 audio 请求报 exhausted 而不是选不支持音频的成员')
+      } finally { byModel.delete(mediaDef.id); reset() }
+    }
   }
   // 均衡：非 priority 的全池模型，一批新会话按并发上限比例摊到所有成员
   reset()

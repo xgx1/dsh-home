@@ -178,7 +178,7 @@
       ]
     },
     "omni": {
-      "label": "Omni（多模态：图片/音频/视频，Gemini 直连）",
+      "label": "Omni（多模态：图片/音频/视频，Gemini 直连 + MiniMax M4 付费）",
       "maxConcurrent": 2,
       "members": [
         {
@@ -187,6 +187,11 @@
           "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
           "keyRef": "GEMINI_API_KEY",
           "model": "gemini-3.8-flash",
+          "input": [
+            "text",
+            "image",
+            "audio"
+          ],
           "contextWindow": 1048576,
           "maxConcurrent": 1,
           "reasoningEffort": "high",
@@ -202,6 +207,11 @@
           "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
           "keyRef": "GEMINI_API_KEY",
           "model": "gemini-3.1-flash-lite",
+          "input": [
+            "text",
+            "image",
+            "audio"
+          ],
           "aaScore": 34,
           "contextWindow": 1048576,
           "maxConcurrent": 1,
@@ -211,6 +221,48 @@
             "store"
           ],
           "rejectToolHistory": true
+        },
+        {
+          "id": "minimax--minimax_m4",
+          "label": "minimax-m-plan",
+          "baseURL": "https://api.minimaxi.com/v1",
+          "keyRef": "MINIMAX_SUBSCRIPTION_KEY",
+          "model": "MiniMax-M4",
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "contextWindow": 1048576,
+          "maxConcurrent": 1,
+          "reasoningEffort": "high"
+        }
+      ]
+    },
+    "omni-low": {
+      "label": "Omni 低优先级兜底（Gemini 4 Argon，OpenCode Go 4）",
+      "maxConcurrent": 2,
+      "members": [
+        {
+          "id": "ocgo-gemini_4_argon",
+          "label": "opencode-go-4",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_GO_API_KEY_4",
+          "model": "gemini-4-argon",
+          "input": [
+            "text",
+            "image",
+            "audio"
+          ],
+          "contextWindow": 1048576,
+          "maxConcurrent": 1,
+          "reasoningEffort": "high",
+          "headers": {
+            "user-agent": "dsh-auto-router/1.0"
+          },
+          "dropBody": [
+            "store"
+          ]
         }
       ]
     },
@@ -223,6 +275,49 @@
           "label": "hawfbowdre@gmail.com",
           "usageKind": "agy-cli",
           "usageOnly": true
+        }
+      ]
+    },
+    "low-fallback": {
+      "label": "Low fallback（Google Gemini 3.1 Flash-Lite）",
+      "maxConcurrent": 20,
+      "members": [
+        {
+          "id": "google-ai-studio--gemini_3_1_flash_lite_fallback",
+          "label": "google-ai-studio",
+          "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
+          "keyRef": "GEMINI_API_KEY",
+          "model": "gemini-3.1-flash-lite",
+          "input": [
+            "text",
+            "image",
+            "audio"
+          ],
+          "aaScore": 34,
+          "contextWindow": 1048576,
+          "maxConcurrent": 10,
+          "reasoningEffort": "high",
+          "unlockAt": "2026-12-22T16:05:00+08:00",
+          "dropBody": [
+            "store"
+          ],
+          "rejectToolHistory": true
+        }
+      ]
+    },
+    "low-fallback-tools": {
+      "label": "Low fallback（工具历史可用：OpenCode Go）",
+      "maxConcurrent": 8,
+      "members": [
+        {
+          "id": "low-fallback-tools-ocgo-4",
+          "label": "opencode-go-4",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_GO_API_KEY_4",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 4,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
         }
       ]
     }
@@ -246,11 +341,14 @@
       "id": "auto-low",
       "name": "Auto-Low（上下文<500K 或 AA<30）",
       "pools": [
-        "free-low"
+        "free-low",
+        "low-fallback",
+        "low-fallback-tools"
       ],
       "contextWindow": 200000,
       "maxTokens": 65536,
-      "forceReasoningEffort": "max"
+      "forceReasoningEffort": "max",
+      "priority": true
     },
     {
       "id": "auto-bg",
@@ -270,14 +368,16 @@
     },
     {
       "id": "omni",
-      "name": "Omni（多模态：图片/音频/视频，Gemini 3.8/3.1）",
+      "name": "Omni（多模态：图片/音频/视频，MiniMax M4 + Gemini 3.8/3.1）",
       "pools": [
-        "omni"
+        "omni",
+        "omni-low"
       ],
       "sticky": true,
       "contextWindow": 1000000,
       "maxTokens": 65536,
-      "forceReasoningEffort": "high"
+      "forceReasoningEffort": "high",
+      "priority": true
     }
   ],
   "usagePollMs": 600000,
