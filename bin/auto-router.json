@@ -68,6 +68,14 @@
       {
         "id": "sns-1",
         "reason": "2026-12-23 巡检：持续 429 tpm/rpm 限流；今日 889/1406 上游尝试失败（63.2%）、59 次换号，最近两小时失败率 63-64%；临时隔离，恢复后手动删除"
+      },
+      {
+        "id": "google-ai-studio--gemini_4_hydrogen",
+        "reason": "2026-12-23 19:30 巡检：free-high 唯一可用成员，持续 503 high demand；18/19 时上游尝试 2/2 失败、无成功 usage 记录，冷却升至 1h；临时隔离，恢复后手动删除"
+      },
+      {
+        "id": "google-ai-studio--gemini_3_5_flash_lite",
+        "reason": "2026-12-23 19:30 巡检：free-low 唯一成员，持续 503 high demand/ECONNRESET；18 时 4/5 次尝试失败、19 时 3/3 失败，无有效缓存样本，冷却 10m；临时隔离，恢复后手动删除"
       }
     ]
   },
