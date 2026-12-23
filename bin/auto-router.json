@@ -318,6 +318,26 @@
           "maxConcurrent": 4,
           "aaScore": 40.6424255197576,
           "contextWindow": 1000000
+        },
+        {
+          "id": "low-fallback-tools-ocgo-2",
+          "label": "opencode-go-2",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_GO_API_KEY_2",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 4,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
+        },
+        {
+          "id": "low-fallback-tools-ocgo-3",
+          "label": "opencode-go-3",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_GO_API_KEY_3",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 4,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
         }
       ]
     }
