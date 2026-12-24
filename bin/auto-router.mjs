@@ -1143,7 +1143,10 @@ async function probeAll({ includeCooling = false } = {}) {
         else {
           const text = await res.text()
           m.lastError = res.status + ' ' + text.slice(0, 240)
-          if (shouldSwitch(res.status, text)) {
+          if (isTpmExhausted(res.status, text)) {
+            // tpm 桶限速不是成员故障：探活不冷却，免得每小时探活把刚恢复的号又禁 1 分钟
+            log('probe ' + m.id + ' -> ' + res.status + ' tpm (no cooldown)')
+          } else if (shouldSwitch(res.status, text)) {
             const cd = applyFailureCooldown(m, res, res.status, text)
             prunePinsForMember(m)
             log('probe ' + m.id + ' -> ' + res.status + ' cool ' + fmtDuration(cd) + (isQuotaExhausted(res.status, text) ? ' (quota#' + m.quotaStrikes + ')' : ''))
