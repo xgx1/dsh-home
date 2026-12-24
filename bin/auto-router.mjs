@@ -91,9 +91,11 @@ const REQUEST_TIMEOUT_MS = Math.max(0, config.requestTimeoutMs ?? 600_000)
 /** 流式请求（stream:true）的首包（响应头）时限：SSE 上游正常 1~2s 就回响应头（本机实测 1.5s），
  *  挂死的上游不该拖满 DSH 的 5 分钟流空闲超时——提前换号让这一轮还能拿到回答。0 = 用 REQUEST_TIMEOUT_MS。 */
 const STREAM_REQUEST_TIMEOUT_MS = Math.max(0, config.streamRequestTimeoutMs ?? 120_000)
-/** 慢上游超时冷却：6 分钟起（> PIN_KEEP_COOL_MS，才会解除会话粘性改钉到别人），连续超时翻倍，上限 1 小时。 */
-const TIMEOUT_COOL_MS = Math.max(0, config.timeoutCooldownMs ?? 360_000)
-const TIMEOUT_COOL_MAX_MS = 3_600_000
+/** 慢上游超时冷却：30 秒起倍增减式，封顶 5 分钟；连续第 10 次（含）起改冷却 24 小时。成功一次清零（见 forwardInner 的 2xx 分支）。 */
+const TIMEOUT_COOL_MS = Math.max(0, config.timeoutCooldownMs ?? 30_000)
+const TIMEOUT_COOL_MAX_MS = Math.max(TIMEOUT_COOL_MS, config.timeoutCooldownMaxMs ?? 5 * 60_000)
+const TIMEOUT_HARD_STRIKES = Math.max(1, Math.floor(config.timeoutHardStrikes ?? 10))
+const TIMEOUT_HARD_COOL_MS = Math.max(TIMEOUT_COOL_MAX_MS, config.timeoutHardCooldownMs ?? 24 * 3_600_000)
 /** 客户端（DSH 5 分钟流空闲超时 / 用户取消）等了这么久才断开，就把该成员按慢节点冷却，下一次重试换号。 */
 const ABORT_SLOW_MS = Math.max(1, config.abortSlowMs ?? 120_000)
 /** 超过这个耗时的请求在完成时补一条 slow 日志，方便看是哪个上游把槽占久。 */
@@ -140,14 +142,86 @@ function isTpmExhausted(status, text = '') {
   if (/EndpointTPMExceeded/i.test(code)) return true
   return false
 }
-// 上游有时直接给 reset_at：按它冷却比拍脑袋 3h/3d 准。
-const resetAtFrom = text => {
+// 上游给的重置提示优先于默认 3h/3d：reset_at/resets_at、Google retryDelay、"resets in 3d 23h"、Retry-After。
+function parseDurationMs(text) {
+  let total = 0
+  let found = false
+  const re = /(\d+(?:\.\d+)?)\s*(ms|milliseconds?|secs?|seconds?|s|mins?|minutes?|m|hrs?|hours?|h|days?|d|weeks?|w)\b/gi
+  for (const m of String(text ?? '').matchAll(re)) {
+    const n = Number(m[1])
+    if (!Number.isFinite(n)) continue
+    const u = m[2].toLowerCase()
+    const factor = u.startsWith('ms') || u.startsWith('milli') ? 1
+      : u.startsWith('s') ? 1_000
+      : u.startsWith('m') ? 60_000
+      : u.startsWith('h') ? 3_600_000
+      : u.startsWith('d') ? 86_400_000
+      : 7 * 86_400_000
+    total += n * factor
+    found = true
+  }
+  return found ? total : null
+}
+const resetAtFrom = (text, now = Date.now()) => {
   const raw = text ?? ''
-  const at = Date.parse(/"reset_at"\s*:\s*"([^"]+)"/.exec(raw)?.[1] ?? '')
-  if (Number.isFinite(at)) return Math.max(at - Date.now(), 60_000)
+  const field = /"(?:reset_at|resets_at|resetAt|resetsAt|reset_time|resetTime)"\s*:\s*(?:"([^"]+)"|(-?\d+(?:\.\d+)?))/i.exec(raw)
+  if (field) {
+    const val = (field[1] ?? field[2] ?? '').trim()
+    let at = NaN
+    if (/^-?\d+(?:\.\d+)?$/.test(val)) {
+      const n = Number(val)
+      at = n >= 1e12 ? n : n >= 1e9 ? n * 1000 : NaN
+    } else {
+      at = Date.parse(val)
+    }
+    if (Number.isFinite(at)) return Math.max(at - now, 1_000)
+  }
   // Google RPC error 的 retryDelay 是 proto duration 字符串（如 "57213s"）：按它冷却比拍 3h 准。
   const delay = Number(/"retryDelay"\s*:\s*"([0-9]+(?:\.[0-9]+)?)s"/.exec(raw)?.[1])
-  return Number.isFinite(delay) && delay > 0 ? Math.max(delay * 1000, 60_000) : null
+  if (Number.isFinite(delay) && delay > 0) return Math.max(delay * 1000, 1_000)
+  // OpenCode / OpenRouter 等上游的相对重置文案，如 "resets in 3d 23h"、"resets in 3h"。
+  const phrase = /\b(?:resets?|reset)\s+(?:in|after)\s+([0-9][0-9a-z.,\s-]{0,80})/i.exec(raw)?.[1]
+  if (phrase) {
+    const ms = parseDurationMs(phrase)
+    if (ms != null && ms > 0) return Math.max(ms, 1_000)
+  }
+  return null
+}
+/** 已采集的额度窗口带 resetsAt 时优先用它（上游给的准确重置时间）；按报错提到的周期挑窗口，避免猜错。 */
+function usageResetHint(member, text, now = Date.now()) {
+  const windows = Array.isArray(member?.usage?.windows) ? member.usage.windows : []
+  if (!windows.length) return null
+  const raw = String(text ?? '').toLowerCase()
+  const wanted = /\bweekly\b|\bweeks?\b|\bper[ _-]?week\b|每周|本周/.test(raw) ? 'weekly'
+    : /\bmonthly\b|\bmonths?\b|\bper[ _-]?month\b|每月|本月/.test(raw) ? 'monthly'
+    : /\bdaily\b|\bdays?\b|\bper[ _-]?day\b|每日|每天/.test(raw) ? 'daily'
+    : /\brolling\b|\b5[ _-]?h(?:our)?s?\b|5\s*小时/.test(raw) ? 'rolling'
+    : null
+  const periodMatch = w => {
+    const key = String(w?.key ?? '').toLowerCase()
+    const label = String(w?.label ?? '')
+    const both = key + ' ' + label
+    if (wanted === 'weekly') return key === 'weekly' || key === '7d' || /week|周/i.test(both)
+    if (wanted === 'monthly') return key === 'monthly' || key === '30d' || /month|月/i.test(both)
+    if (wanted === 'daily') return key === 'daily' || key === '24h' || /day|日/i.test(both)
+    if (wanted === 'rolling') return key === 'rolling' || key === '5h' || /5h|5\s*小时/i.test(both)
+    return false
+  }
+  const flagged = w => /rate[ _-]?limit|exhaust|limit|耗尽/i.test(String(w?.status ?? ''))
+  let pick = null
+  if (wanted) {
+    const samePeriod = windows.filter(periodMatch)
+    pick = samePeriod.find(flagged) ?? samePeriod[0] ?? null
+  }
+  if (!pick) {
+    const flaggedAll = windows.filter(flagged)
+    if (flaggedAll.length === 1) pick = flaggedAll[0]
+  }
+  if (!pick) return null
+  const at = Date.parse(String(pick.resetsAt ?? pick.resets_at ?? ''))
+  if (!Number.isFinite(at)) return null
+  const ms = at - now
+  return ms > 1_000 ? ms : null
 }
 const fmtDuration = ms => {
   const s = Math.max(1, Math.round(ms / 1000))
@@ -485,9 +559,9 @@ function pinSession(def, sid, member, now = Date.now()) {
   schedulePinsSave()
 }
 
-/** 成员长冷却后清掉仍指向它的会话粘性，避免下一次请求先撞冷却号再改钉；短暂冷却保留 pin。 */
-function prunePinsForMember(member, now = Date.now()) {
-  if (member.cooldownUntil - now <= PIN_KEEP_COOL_MS) return
+/** 成员长冷却后清掉仍指向它的会话粘性，避免下一次请求先撞冷却号再改钉；短暂冷却保留 pin，超时路径可传 force 强制清。 */
+function prunePinsForMember(member, now = Date.now(), force = false) {
+  if (!force && member.cooldownUntil - now <= PIN_KEEP_COOL_MS) return
   let removed = false
   for (const [sid, m] of pins) {
     if (m === member) { pins.delete(sid); removed = true }
@@ -547,13 +621,13 @@ function earliestFreeIn(def, exclude, requiredMedia = null) {
   return min
 }
 
-function retryAfterMs(res) {
+function retryAfterMs(res, maxMs = 600_000, now = Date.now()) {
   const h = res.headers.get('retry-after')
   if (!h) return null
   const secs = Number(h)
-  if (Number.isFinite(secs) && secs > 0) return Math.min(secs * 1000, 600_000)
+  if (Number.isFinite(secs) && secs > 0) return Math.min(secs * 1000, maxMs)
   const at = Date.parse(h)
-  return Number.isFinite(at) ? Math.min(Math.max(at - Date.now(), 1000), 600_000) : null
+  return Number.isFinite(at) ? Math.min(Math.max(at - now, 1_000), maxMs) : null
 }
 
 /** 可被请求 abort 打断的等待：调用方断开就别继续占着槽位等重试。 */
@@ -580,13 +654,15 @@ function cooldownFor(res, status) {
   return ra ?? COOLDOWN_MS
 }
 
-/** 流量/额度耗尽两级冷却：首次 3h；冷却到期恢复后仍耗尽升级为 3d。同批并发不重复升档。 */
+/** 流量/额度耗尽冷却：优先按上游给的准确重置时间（额度窗口 resetsAt / reset_at / retryDelay / retry-after / "resets in 3d 23h"）；拿不到才回退两级 3h→3d。同批并发不重复升档。 */
 function applyFailureCooldown(member, res, status, text = '', now = Date.now()) {
   const hold = member.holdUntil > now ? member.holdUntil : 0
   if (isQuotaExhausted(status, text)) {
     if (member.cooldownUntil > now) return member.cooldownUntil - now
     member.quotaStrikes = (member.quotaStrikes ?? 0) + 1
-    const cd = Math.max(retryAfterMs(res) ?? 0, resetAtFrom(text) ?? (member.quotaStrikes >= 2 ? QUOTA_COOL_2_MS : QUOTA_COOL_1_MS))
+    const usageReset = usageResetHint(member, text, now)
+    const exact = usageReset ?? Math.max(resetAtFrom(text, now) ?? 0, retryAfterMs(res, Infinity, now) ?? 0)
+    const cd = exact > 0 ? exact : (member.quotaStrikes >= 2 ? QUOTA_COOL_2_MS : QUOTA_COOL_1_MS)
     member.cooldownUntil = Math.max(hold, now + cd)
     scheduleStateSave()
     return cd
@@ -643,12 +719,14 @@ function noteNetError(member, err) {
 
 // undici 自带的 headers/body/connect 超时（默认 300s 没等到响应头）也是慢上游，不走网络错原地重试。
 const UNDICI_TIMEOUT_RE = /UND_ERR_(?:HEADERS|BODY|CONNECT)_TIMEOUT/
-/** 慢上游超时（自身超时、undici 超时、客户端久等断开）：倍增减式冷却该成员；成功一次清零（见 forwardInner 的 2xx 分支）。 */
+/** 慢上游超时（自身超时、undici 超时、客户端久等断开）：30s 起倍增减式，封顶 5m；第 10 次起 24h；成功一次清零（见 forwardInner 的 2xx 分支）。 */
 function noteTimeout(member, why, now = Date.now()) {
   member.timeoutStrikes = (member.timeoutStrikes ?? 0) + 1
   member.lastError = 'timeout ' + why
   member.lastErrorAt = now
-  const cd = Math.min(TIMEOUT_COOL_MS * 2 ** Math.min(4, member.timeoutStrikes - 1), TIMEOUT_COOL_MAX_MS)
+  const cd = member.timeoutStrikes >= TIMEOUT_HARD_STRIKES
+    ? TIMEOUT_HARD_COOL_MS
+    : Math.min(TIMEOUT_COOL_MS * 2 ** Math.min(10, member.timeoutStrikes - 1), TIMEOUT_COOL_MAX_MS)
   member.cooldownUntil = Math.max(member.cooldownUntil, now + cd)
   scheduleStateSave()
   return cd
@@ -988,7 +1066,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
         // 否则 DSH 10s 后的重试还会撞回同一个慢成员（2026-12-22 08:36 stepfun 连续 4 次 5 分钟超时）。
         if (age >= ABORT_SLOW_MS) {
           const cd = noteTimeout(member, 'aborted ' + fmtDuration(age))
-          prunePinsForMember(member)
+          prunePinsForMember(member, Date.now(), true)
           recordSwitchMetric(memberMetricContext(member))
           log('switch ' + member.id + ' -> abort-slow cool ' + fmtDuration(cd) + ' (' + fmtDuration(age) + ')')
         }
@@ -999,7 +1077,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
         if (undiciTimeout) noteNetError(member, err)
         const cd = noteTimeout(member, why)
         tried.add(member)
-        prunePinsForMember(member)
+        prunePinsForMember(member, Date.now(), true)
         timeouts++
         recordSwitchMetric(memberMetricContext(member))
         log('switch ' + member.id + ' -> timeout cool ' + fmtDuration(cd) + ' (' + why + ')')
@@ -2098,7 +2176,7 @@ const server = createServer(async (req, res) => {
           const idle = Date.now() - lastChunkAt
           if (idle >= ABORT_SLOW_MS) {
             const cd = noteTimeout(member, 'stalled ' + fmtDuration(idle))
-            prunePinsForMember(member)
+            prunePinsForMember(member, Date.now(), true)
             recordSwitchMetric(memberMetricContext(member))
             log('switch ' + member.id + ' -> stream-stall cool ' + fmtDuration(cd) + ' (' + fmtDuration(idle) + ')')
           }
@@ -2307,7 +2385,10 @@ async function selftest() {
   pinSession(autoDef, 56, pc)
   pc.cooldownUntil = Date.now() + 5_000
   prunePinsForMember(pc)
-  assert(pins.get(56) === pc, '5s 超时冷却不清会话 pin')
+  assert(pins.get(56) === pc, '5s 短暂冷却保留会话 pin（非超时）')
+  prunePinsForMember(pc, Date.now(), true)
+  assert(!pins.has(56), '超时路径 force 清 pin：冷却只有 5s 也换号')
+  pinSession(autoDef, 56, pc)
   pc.cooldownUntil = Date.now() + 3_600_000
   prunePinsForMember(pc)
   assert(!pins.has(56), '长冷却（1h）清掉会话 pin')
@@ -2369,6 +2450,27 @@ async function selftest() {
   assert(resetAtFrom('no reset here') === null, '没有 reset_at 时返回 null 走默认档')
   assert(resetAtFrom('{"error":{"details":[{"retryDelay":"57213s"}]}}') === 57213_000 || Math.abs((resetAtFrom('{"error":{"details":[{"retryDelay":"57213s"}]}}') ?? 0) - 57_213_000) < 1, 'Google retryDelay 转成冷却毫秒')
   const t0 = 1_700_000_000_000
+  const ocgoLimitMsg = '{"error":{"message":"OpenCode Go usage limit reached (weekly, resets in 3d 23h)"}}'
+  assert(resetAtFrom(ocgoLimitMsg, t0) === 342_000_000, 'OpenCode resets in 3d 23h 转成准确冷却毫秒')
+  assert(resetAtFrom('{"error":{"message":"Rate limit exceeded: free-models-per-day (resets in 3h)"}}', t0) === 10_800_000, 'OpenRouter resets in 3h 转成冷却毫秒')
+  assert(resetAtFrom('{"resets_at":"' + new Date(t0 + 3_600_000).toISOString() + '"}', t0) === 3_600_000, 'resets_at 别名解析')
+  assert(resetAtFrom('{"reset_at": ' + Math.floor((t0 + 7_200_000) / 1000) + '}', t0) === 7_200_000, '秒级数字 reset_at 解析')
+  assert(applyFailureCooldown(qm, fakeRes0([['retry-after', '7200']]), 402, 'insufficient_balance', t0) === 7_200_000 && qm.quotaStrikes === 1, '限额优先用上游 Retry-After 精确值（不被 10 分钟截断、也不套 3h）')
+  qm.quotaStrikes = 0; qm.cooldownUntil = 0
+  const shortResetText = '{"error":{"message":"quota exhausted","reset_at":"' + new Date(t0 + 2 * 3_600_000).toISOString() + '"}}'
+  assert(applyFailureCooldown(qm, fakeRes0(), 402, shortResetText, t0) === 2 * 3_600_000, 'reset_at 比 3h 短时按准确时间冷却')
+  qm.quotaStrikes = 0; qm.cooldownUntil = 0
+  assert(applyFailureCooldown(qm, fakeRes0(), 429, ocgoLimitMsg, t0) === 342_000_000, 'OpenCode 限额按 resets in 3d 23h 准确冷却')
+  qm.usage = { status: 'ok', windows: [
+    { key: 'rolling', label: '5 小时', resetsAt: new Date(t0 + 3_600_000).toISOString(), status: 'ok' },
+    { key: 'weekly', label: '本周', resetsAt: new Date(t0 + 4 * 86_400_000).toISOString(), status: 'rate-limited' },
+    { key: 'monthly', label: '本月', resetsAt: new Date(t0 + 20 * 86_400_000).toISOString(), status: 'ok' },
+  ] }
+  qm.quotaStrikes = 0; qm.cooldownUntil = 0
+  assert(applyFailureCooldown(qm, fakeRes0(), 429, ocgoLimitMsg, t0) === 4 * 86_400_000, '已采集额度窗口 resetsAt 优先于相对文案')
+  qm.quotaStrikes = 0; qm.cooldownUntil = 0
+  assert(applyFailureCooldown(qm, fakeRes0(), 429, '{"error":{"message":"usage limit reached"}}', t0) === 4 * 86_400_000, '无周期关键字时仅一个标记耗尽的窗口可用其 resetsAt')
+  qm.usage = null; qm.quotaStrikes = 0; qm.cooldownUntil = 0
   assert(applyFailureCooldown(qm, fakeRes0(), 402, 'insufficient_balance', t0) === QUOTA_COOL_1_MS && qm.quotaStrikes === 1, '首次耗尽冷却 3h')
   assert(shouldSkipProbe(qm, t0 + 3_600_000) === true, '耗尽冷却期内探活跳过')
   applyFailureCooldown(qm, fakeRes0(), 402, 'insufficient_balance', t0 + 500)
@@ -2524,18 +2626,21 @@ async function selftest() {
     } catch (e) { assert(false, '网络错上限自检抛错: ' + e?.message) }
     finally { globalThis.fetch = realFetch3; reset() }
   }
-  // 慢上游超时冷却：6 分钟起倍增减式（封顶 1h）；undici 超时按超时换号，不按网络错原地重试
+  // 慢上游超时冷却：30 秒起倍增减式（封顶 5 分钟），第 10 次起 24 小时；undici 超时按超时换号，不按网络错原地重试
   reset()
   {
+    assert(TIMEOUT_COOL_MS === 30_000 && TIMEOUT_COOL_MAX_MS === 300_000 && TIMEOUT_HARD_STRIKES === 10 && TIMEOUT_HARD_COOL_MS === 86_400_000, '超时冷却阶梯配置：30s 起 / 封顶 5m / 第 10 次 24h')
     const tm = oc.members[0]
-    const cd1 = noteTimeout(tm, 'selftest')
-    assert(cd1 === TIMEOUT_COOL_MS, '超时冷却从 ' + fmtDuration(TIMEOUT_COOL_MS) + ' 起步')
-    assert(tm.cooldownUntil - Date.now() > PIN_KEEP_COOL_MS, '超时冷却比 pin 保留阈值长（换号后改钉）')
-    const cd2 = noteTimeout(tm, 'selftest')
-    assert(cd2 === TIMEOUT_COOL_MS * 2, '连续超时冷却翻倍（' + fmtDuration(cd2) + '）')
-    for (let i2 = 0; i2 < 5; i2++) noteTimeout(tm, 'selftest')
-    const lastCd = tm.cooldownUntil - Date.now()
-    assert(lastCd >= TIMEOUT_COOL_MAX_MS - 50 && lastCd <= TIMEOUT_COOL_MAX_MS + 50, '连续超时冷却封顶 ' + fmtDuration(TIMEOUT_COOL_MAX_MS))
+    const ladder = [30_000, 60_000, 120_000, 240_000, 300_000, 300_000, 300_000, 300_000, 300_000]
+    for (let i2 = 0; i2 < ladder.length; i2++) {
+      const cd = noteTimeout(tm, 'selftest')
+      assert(cd === ladder[i2] && tm.timeoutStrikes === i2 + 1, '第 ' + (i2 + 1) + ' 次超时冷却 ' + fmtDuration(ladder[i2]))
+    }
+    const hardCd = noteTimeout(tm, 'selftest')
+    assert(hardCd === TIMEOUT_HARD_COOL_MS && tm.timeoutStrikes === 10, '第 10 次超时冷却 24 小时')
+    assert(tm.cooldownUntil - Date.now() > PIN_KEEP_COOL_MS, '24h 超时冷却超过 pin 保留阈值')
+    const hardCd2 = noteTimeout(tm, 'selftest')
+    assert(hardCd2 === TIMEOUT_HARD_COOL_MS && tm.timeoutStrikes === 11, '第 10 次之后继续超时仍冷却 24 小时')
     assert(STREAM_REQUEST_TIMEOUT_MS > 0 && STREAM_REQUEST_TIMEOUT_MS < REQUEST_TIMEOUT_MS, '流式请求首包时限短于总时限（' + fmtDuration(STREAM_REQUEST_TIMEOUT_MS) + ' < ' + fmtDuration(REQUEST_TIMEOUT_MS) + '）')
   }
   // undici 自带 headers timeout（默认 300s 等不到响应头）：按超时换号并冷却，不做「网络错原地重试」
@@ -2554,7 +2659,7 @@ async function selftest() {
     try {
       const hdrOut = await forward(hdrReq, undefined, {})
       assert(!hdrOut.error && hdrCalls === 2 && hdrOut.member !== m0, 'undici headers 超时直接换号（不原地重试同一成员）')
-      assert(m0.cooldownUntil - Date.now() > PIN_KEEP_COOL_MS, 'undici headers 超时触发分钟级冷却')
+      assert(m0.timeoutStrikes === 1 && m0.cooldownUntil - Date.now() > TIMEOUT_COOL_MS - 5_000 && m0.cooldownUntil - Date.now() <= TIMEOUT_COOL_MS + 50, 'undici headers 超时按新阶梯从 30s 冷却')
       assert(pins.get(hdrSid) === hdrOut.member, 'undici headers 超时换号成功后改钉新成员')
       hdrOut.release?.()
     } catch (e) { assert(false, 'undici 超时换号自检抛错: ' + e?.message) }
@@ -2589,7 +2694,7 @@ async function selftest() {
       let abErrName = null
       try { await pendingAb } catch (err) { abErrName = err?.name }
       assert(abErrName === 'AbortError', '客户端中止保持 AbortError 语义')
-      assert(m0.cooldownUntil - Date.now() > PIN_KEEP_COOL_MS, '客户端等了 5 分钟才中止 → 该成员按慢节点冷却')
+      assert(m0.timeoutStrikes === 1 && m0.cooldownUntil - Date.now() > TIMEOUT_COOL_MS - 5_000 && m0.cooldownUntil - Date.now() <= TIMEOUT_COOL_MS + 50, '客户端等了 5 分钟才中止 → 该成员按超时阶梯冷却 30s')
       assert(!pins.has(abSid), '客户端久等中止后清掉指向慢成员的会话粘性')
       Date.now = realNowAb
       const abOut = await forward(abReq, undefined, {})
