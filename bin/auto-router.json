@@ -8,6 +8,13 @@
   "timeoutHardStrikes": 10,
   "timeoutHardCooldownMs": 86400000,
   "abortSlowMs": 120000,
+  "imageShrink": {
+    "enabled": true,
+    "maxTotalBase64Bytes": 1572864,
+    "maxDimension": 2048,
+    "maxPixels": 4194304,
+    "qualities": [85, 75, 60]
+  },
   "streamRequestTimeoutMs": 280000,
   "waitMs": 240000,
   "probeIntervalMs": 3600000,

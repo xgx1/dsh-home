@@ -18,6 +18,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createUsageLedger, createUsageTap, normalizeUsage } from './auto-router-usage.mjs'
+import { createImageShrinker, imagePayloadStats, selftestImageShrink } from './auto-router-image.mjs'
 
 const HOME = homedir()
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -100,6 +101,13 @@ const TIMEOUT_HARD_COOL_MS = Math.max(TIMEOUT_COOL_MAX_MS, config.timeoutHardCoo
 const ABORT_SLOW_MS = Math.max(1, config.abortSlowMs ?? 120_000)
 /** 超过这个耗时的请求在完成时补一条 slow 日志，方便看是哪个上游把槽占久。 */
 const SLOW_LOG_MS = Math.max(0, config.slowLogMs ?? 60_000)
+// 请求图片预算守卫：任意外部客户端（OpenViking 等）的超大图片在出本机前确定性重编码（见 auto-router-image.mjs）。
+const imageShrinker = config.imageShrink?.enabled === false
+  ? null
+  : createImageShrinker(
+      { ...(config.imageShrink ?? {}), sharpPath: config.imageShrink?.sharpPath ?? config.sharpPath },
+      { log },
+    )
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
 const QUOTA_COOL_2_MS = 3 * 86_400_000  // 恢复后仍耗尽升级冷却 3d
 // SenseNova 的分钟级 TPM 桶打满（429 tpm exhausted / EndpointTPMExceeded）不是额度用光：
@@ -2102,10 +2110,22 @@ const server = createServer(async (req, res) => {
       let body
       try { body = JSON.parse(raw) } catch { return sendError(res, 400, 'invalid json') }
 
+      const imageStatsBefore = imagePayloadStats(body)
+      if (imageShrinker && imageStatsBefore.base64Bytes > imageShrinker.budgetBase64Bytes) {
+        try {
+          const shrunk = await imageShrinker.shrink(body)
+          log('image-shrink model=' + body?.model + ' imgs=' + shrunk.count + ' b64=' + shrunk.beforeBase64Bytes + '->' + shrunk.afterBase64Bytes
+            + ' reencoded=' + shrunk.replaced + ' cached=' + shrunk.cached + ' skipped=' + shrunk.skipped + ' ms=' + shrunk.ms)
+        } catch (err) {
+          log('image-shrink failed model=' + body?.model + ': ' + String(err?.message ?? err).slice(0, 200))
+        }
+      }
+      const imageStatsAfter = imagePayloadStats(body)
       {
         const r = body ?? {}
         log('req model=' + r.model + ' stream=' + r.stream + ' reasoning_effort=' + (r.reasoning_effort ?? r.reasoning?.effort ?? '-')
-          + ' thinking=' + (r.thinking ?? '-') + ' max_tokens=' + (r.max_tokens ?? '-') + ' msgs=' + (r.messages?.length ?? 0))
+          + ' thinking=' + (r.thinking ?? '-') + ' max_tokens=' + (r.max_tokens ?? '-') + ' msgs=' + (r.messages?.length ?? 0)
+          + ' bytes=' + Buffer.byteLength(raw) + ' imgs=' + imageStatsAfter.count + ' imgB64=' + imageStatsAfter.base64Bytes)
       }
       const ctl = new AbortController()
       res.on('close', () => { if (!res.writableEnded) ctl.abort() })
@@ -3026,6 +3046,8 @@ async function selftest() {
     try { await pendingR } catch (e) { rname = e?.name }
     assert(rname === 'AbortError' && rcalls === 1 && Date.now() - t0 < 1_000, '客户端取消打断 5s 重试等待并保持 AbortError')
   }
+  // 请求图片压缩守卫：预算内不动、超预算确定性重编码到预算内
+  await selftestImageShrink(assert)
   console.log('selftest done')
 }
 

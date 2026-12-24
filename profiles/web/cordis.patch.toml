@@ -241,6 +241,12 @@ apiKeyEnv = "AUTO_ROUTER_KEY"
 api = "openai-completions"
 baseURL = "http://127.0.0.1:10003/v1"
 reasoning = "max"
+# 2026-12-24：家宽上行实测 ~1Mbps（100~125 KB/s），默认 20MiB 图片请求预算等于每次传 3 分钟。
+# 压到 1.5MiB base64（约 12 秒），每张按 3 份均分（0.5MiB base64 / 393KB raw）。
+maxRequestImageBytes = 1572864
+requestImageBudgetCount = 3
+requestImageMaxDimension = 2048
+requestImagePixelBudget = 4194304
 
 [entry.config.providers.auto-router.compat]
 supportsDeveloperRole = false
