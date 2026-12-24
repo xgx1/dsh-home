@@ -16,6 +16,10 @@
 [ -n "${_DSH_AGENT_SHELL_ENV:-}" ] && return 0
 _DSH_AGENT_SHELL_ENV=1
 
+# UE 的 UnrealBuildTool/MSBuild 每跑一次都会留下 27 个 /nodeReuse:true 的 dotnet 工人（合计 1~3GB，不退），
+# 会话频繁跑 UnrealEditor-Cmd 时几分钟就攒到 10GB+；禁掉 MSBuild 节点复用。
+export MSBUILDDISABLENODEREUSE=1
+
 # 记下生产桌面的值。**不要从当前环境继承着算**：这层 shell 可能已经被钩子改成了
 # agent 桌面（WAYLAND_DISPLAY=wayland-3、DISPLAY=:9），继承下来就把"生产"记错了。
 # 本机生产桌面固定是 wayland-1 / :0，niri socket 用活着的那个 glob 出来。
