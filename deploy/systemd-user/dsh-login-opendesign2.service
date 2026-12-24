@@ -4,7 +4,8 @@ After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/helium-browser --headless=new --disable-gpu --user-data-dir=%h/.local/share/dsh-login/opendesign2 --remote-debugging-port=9226 --no-first-run --no-default-browser-check about:blank
+Environment=LD_LIBRARY_PATH=/opt/helium-browser-bin:/opt/helium-browser-bin/lib:/opt/helium-browser-bin/lib.target
+ExecStart=/opt/helium-browser-bin/helium --headless=new --disable-gpu --disable-extensions --disable-component-extensions-with-background-pages --renderer-process-limit=1 --js-flags=--max-old-space-size=128 --password-store=gnome-libsecret --user-data-dir=%h/.local/share/dsh-login/opendesign2 --remote-debugging-port=9226 --no-first-run --no-default-browser-check about:blank
 Restart=on-failure
 RestartSec=5
 
