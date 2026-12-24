@@ -101,7 +101,7 @@ const SLOW_LOG_MS = Math.max(0, config.slowLogMs ?? 60_000)
 const QUOTA_COOL_1_MS = 3 * 3_600_000   // 流量/额度首次耗尽冷却 3h
 const QUOTA_COOL_2_MS = 3 * 86_400_000  // 恢复后仍耗尽升级冷却 3d
 // SenseNova 的分钟级 TPM 桶打满（429 tpm exhausted / EndpointTPMExceeded）不是额度用光：
-// 不通知调用方，原地每秒重试，最多 5 次；仍是同一个错误再冷却换号（2026-12-22 用户口径）。
+// 不通知调用方，原地每秒重试，最多 5 次；仍是同一个错误就把上游 429 原样返回（2026-12-24 用户口径）。
 const TPM_RETRY_DELAY_MS = Math.max(0, config.tpmRetryDelayMs ?? 1_000)
 const TPM_MAX_RETRIES = Math.max(0, config.tpmMaxRetries ?? 5)
 /** 整轮失败（上游报错或中间环节报错）后等待 5s 再重试，最多 5 次；仍失败把最后一次错误交回消费端。 */
@@ -930,7 +930,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
       }
       let text = await res.text()
       // SenseNova tpm 桶打满：不冷却不换号，隔 1s 原地重试，最多 5 次；
-      // 5 次后还是同一个错误就落到下面的换号路径（冷却该成员、换下一成员/池）。
+      // 5 次后还是同一个错误就把上游 429 原样返回调用方（不冷却、不换号）。
       if (isTpmExhausted(res.status, text)) {
         let retries = 0
         member.lastError = res.status + ' ' + text.slice(0, 240)
@@ -951,7 +951,13 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
           return { res, member, pool, release }
         }
         if (isTpmExhausted(res.status, text)) {
-          log('tpm-giveup ' + member.id + ' after ' + retries + ' retries -> ' + res.status + ' switch')
+          member.lastError = res.status + ' ' + text.slice(0, 240)
+          scheduleStateSave()
+          log('tpm-giveup ' + member.id + ' after ' + retries + ' retries -> ' + res.status + ' passthrough')
+          const headers = new Map([['content-type', res.headers.get('content-type') ?? 'application/json']])
+          const retryAfter = res.headers.get('retry-after')
+          if (retryAfter) headers.set('retry-after', retryAfter)
+          return { res: { status: res.status, headers, textBody: text }, member, pool, release }
         }
       }
       member.lastError = res.status + ' ' + text.slice(0, 240)
@@ -2643,6 +2649,25 @@ async function selftest() {
       outTpm.release?.()
     } catch (e) { assert(false, 'tpm 429 原地重试自检抛错: ' + e?.message) }
     finally { globalThis.fetch = realFetchTpm; reset() }
+  }
+  // SenseNova tpm 429 重试仍失败：把上游 429 原样返回调用方（不冷却、不换号）
+  reset()
+  {
+    const realFetchTpmGiveUp = globalThis.fetch
+    let tpmGiveUpCalls = 0
+    const tpmGiveUpBody = '{"error":{"message":"resource pool tpm exhausted","type":"quota_exceeded_error","code":"8"}}'
+    globalThis.fetch = async () => {
+      tpmGiveUpCalls++
+      return new Response(tpmGiveUpBody, { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '7' } })
+    }
+    try {
+      const outTpmGiveUp = await forward({ model: 'auto', messages: [{ role: 'user', content: 'tpm-giveup-selftest' }] }, undefined, {})
+      assert(!outTpmGiveUp.error && outTpmGiveUp.res.status === 429 && outTpmGiveUp.res.textBody === tpmGiveUpBody, 'tpm 重试 ' + TPM_MAX_RETRIES + ' 次仍失败：原样返回 429 body')
+      assert(tpmGiveUpCalls === TPM_MAX_RETRIES + 1 && outTpmGiveUp.res.headers.get('retry-after') === '7', 'tpm 重试次数 ' + (TPM_MAX_RETRIES + 1) + ' 且保留 retry-after')
+      assert(allMembers.every(m => m.cooldownUntil <= Date.now()), 'tpm 重试用尽不冷却成员')
+      outTpmGiveUp.release?.()
+    } catch (e) { assert(false, 'tpm 429 用尽原样返回自检抛错: ' + e?.message) }
+    finally { globalThis.fetch = realFetchTpmGiveUp; reset() }
   }
   // 登录巡检：文案、状态初值与账号接口结构（纯函数，不触网/不起浏览器）
   assert(loginReasonMessage('no_session').includes('未登录'), '登录检查文案：未登录')
