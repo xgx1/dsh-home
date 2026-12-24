@@ -8,9 +8,9 @@ WATCH_DIR=/home/sx/dsh-watch
 MONITOR=/home/sx/.dsh/bin/dsh-watch/monitor.mjs
 while true; do
   echo "[$(date -Is)] supervisor: starting $MONITOR"
-  /usr/bin/node "$MONITOR"
+  /home/sx/.local/bin/node "$MONITOR"
   code=$?
-  reason=$(/usr/bin/node -e "try{const s=JSON.parse(require('fs').readFileSync('$WATCH_DIR/state.json','utf8'));console.log((s.exitReason==='deadline' && Date.now()-s.exitedAt<120000)?'deadline':'other')}catch{console.log('other')}")
+  reason=$(/home/sx/.local/bin/node -e "try{const s=JSON.parse(require('fs').readFileSync('$WATCH_DIR/state.json','utf8'));console.log((s.exitReason==='deadline' && Date.now()-s.exitedAt<120000)?'deadline':'other')}catch{console.log('other')}")
   if [ "$reason" = "deadline" ]; then
     echo "[$(date -Is)] supervisor: monitor reached deadline (code=$code); supervisor exiting"
     exit 0
