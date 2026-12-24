@@ -34,14 +34,6 @@
       {
         "id": "google-ai-studio--gemini_4_hydrogen",
         "reason": "2026-12-23 19:30 巡检：free-high 唯一可用成员，持续 503 high demand；18/19 时上游尝试 2/2 失败、无成功 usage 记录，冷却升至 1h；临时隔离，恢复后手动删除"
-      },
-      {
-        "id": "sns-1",
-        "reason": "2026-12-24 15:34 巡检：sns-1(deepseek-flash) 持续 429 tpm exhausted（单请求 cacheRead≈110K 超过 TPM 100K，5h 积分窗仅 17.6% 未满）；临时隔离至恢复/复核，删除本项并重载"
-      },
-      {
-        "id": "sns-2",
-        "reason": "2026-12-24 15:45 巡检：sns-2 maxConcurrent=1，auto/auto-bg 排队 1–2 分钟，导致会话请求 300s idle timeout、反复重试；临时隔离让 auto 走 ark-1（100 并发），恢复后删除本项并重载"
       }
     ]
   },
