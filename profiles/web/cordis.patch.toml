@@ -247,12 +247,9 @@ supportsDeveloperRole = false
 maxTokensField = "max_tokens"
 supportsReasoningEffort = true
 
-# 2026-12-18 能力分流（不按免费/付费分池，付费池 ocgo/odgo/sns 与免费池一起参与选路）：
-# auto = AA≥30 且上下文≥500K；auto-low = 上下文<500K 或 AA<30（ctx<200K 不进任何池）。
-# auto 上下文窗口 500K；auto-low 200K；两者都强制最高思考档位。
 [[entry.config.providers.auto-router.models]]
 id = "auto"
-name = "Auto（AA≥30 且上下文≥500K）"
+name = "Auto"
 contextWindow = 500000
 maxTokens = 65536
 input = [ "text", "image" ]
@@ -262,27 +259,12 @@ low = "low"
 high = "high"
 max = "max"
 
-# auto-low 是能力更低的模型池（ctx<500K 或 AA<30），不是低思考池：路由侧同样强制 reasoning_effort=max。
-[[entry.config.providers.auto-router.models]]
-id = "auto-low"
-name = "Auto-Low（上下文<500K 或 AA<30）"
-contextWindow = 200000
-maxTokens = 65536
-input = [ "text", "image" ]
-
-[entry.config.providers.auto-router.models.reasoningEfforts]
-low = "low"
-high = "high"
-max = "max"
-
-# 2026-12-22 用户要求：omni 池专供多模态（图片/音频/视频）任务，成员含 MiniMax-M4 付费视频与 Gemini 直连音频。
-# pi-ai 1.11 起模态词汇表含 audio/video，DSH 将用户消息中的音频/视频附件经适配器以 input_audio / video_url 块下发。
 [[entry.config.providers.auto-router.models]]
 id = "omni"
-name = "Omni（多模态：图/音/视频，MiniMax M4 + Gemini 3.8/3.1）"
+name = "Omni"
 contextWindow = 1000000
 maxTokens = 65536
-input = [ "text", "image" ]
+input = [ "text", "image", "audio", "video" ]
 
 [entry.config.providers.auto-router.models.reasoningEfforts]
 low = "low"
@@ -359,10 +341,6 @@ enabled = true
 [[entry.config.allowedModels]]
 provider = "auto-router"
 model = "auto"
-
-[[entry.config.allowedModels]]
-provider = "auto-router"
-model = "auto-low"
 
 [[entry.config.allowedModels]]
 provider = "auto-router"
@@ -502,7 +480,7 @@ name = "@deepseek-ai/dsh-compaction-basic"
 [entry.insert.config.plugins.config.config]
 auto = true
 # 2026-12-18：用户要求「占用到 80% 就自动压缩」。阈值 = contextWindow × thresholdRatio：
-# auto（500K）→ 400K 触发；auto-low（200K）→ 160K 触发。
+# auto（500K）→ 400K 触发；omni（1000K）→ 800K 触发。
 thresholdRatio = 0.8
 retainRatio = 0.05
 

@@ -397,7 +397,7 @@ def e2e_probe(t, res, findings):
     if not res.get('models'):
         return None
     choice = None
-    for pref in ('auto', 'auto-low', 'auto-bg'):
+    for pref in ('auto', 'auto-bg'):
         if res['models'].get(pref, {}).get('available', 0) > 0:
             choice = pref
             break

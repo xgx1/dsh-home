@@ -11,22 +11,15 @@ ROOT = os.path.join(HOME, ".dsh", "api-pool")
 DB_PATH = os.path.join(ROOT, "pool.db")
 CRED_PATH = os.path.join(ROOT, "credentials.json")
 
-# 分层规则（与免费/付费无关，只看模型能力）：
-#   auto     = AA Intelligence Index >= 30 且 上下文 >= 500K
-#   auto-low = 上下文 < 500K 或 AA < 30（AA < 10 不收；上下文 < 200K 不进任何池）
+# 入池规则（与免费/付费无关，只看模型能力）：
+#   auto = AA Intelligence Index >= 30 且 上下文 >= 500K；其余模型不入池
 AUTO_MIN_AA = 30
 AUTO_MIN_CTX = 500_000
-LOW_MIN_AA = 10
-MIN_CTX = 200_000
 
 def model_tier(score, ctx):
-    if score is None or score < LOW_MIN_AA:
+    if score is None or score < AUTO_MIN_AA or (ctx or 0) < AUTO_MIN_CTX:
         return None
-    if (ctx or 0) < MIN_CTX:
-        return None
-    if score >= AUTO_MIN_AA and ctx >= AUTO_MIN_CTX:
-        return "auto"
-    return "low"
+    return "auto"
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -187,17 +180,15 @@ def cmd_status(a):
     prov={r[0]:r[1] for r in c.execute("SELECT status,COUNT(*) FROM providers GROUP BY status")}
     tiers=[dict(r) for r in c.execute("SELECT COALESCE(tier,'none') tier, verified, COUNT(*) n FROM models GROUP BY tier, verified")]
     total=c.execute("SELECT COUNT(*) FROM providers").fetchone()[0]
-    verified=c.execute("SELECT COUNT(DISTINCT provider_id) FROM models WHERE verified=1 AND aa_score>=? AND COALESCE(context_window,0)>=?",(LOW_MIN_AA,MIN_CTX)).fetchone()[0]
     high=c.execute("SELECT COUNT(DISTINCT provider_id) FROM models WHERE verified=1 AND aa_score>=? AND COALESCE(context_window,0)>=?",(AUTO_MIN_AA,AUTO_MIN_CTX)).fetchone()[0]
-    low=c.execute("SELECT COUNT(DISTINCT provider_id) FROM models WHERE verified=1 AND aa_score>=? AND COALESCE(context_window,0)>=? AND (aa_score<? OR COALESCE(context_window,0)<?)",(LOW_MIN_AA,MIN_CTX,AUTO_MIN_AA,AUTO_MIN_CTX)).fetchone()[0]
-    out={"providers_total":total,"providers_by_status":prov,"verified_eligible_providers":verified,"verified_high_providers":high,"verified_low_providers":low,"tiers":tiers,"db":DB_PATH}
+    out={"providers_total":total,"providers_by_status":prov,"verified_high_providers":high,"tiers":tiers,"db":DB_PATH}
     print(json.dumps(out,ensure_ascii=False,indent=1))
 
 def cmd_export(a):
     c=conn()
-    high=[]; low=[]
+    high=[]
     # 基础配置（auto-router.json）里已有的 (baseURL, model, keyRef) 不重复导出：
-    # 同一账号/模型重复进池会把并发上限翻倍（例：sensenova 的 sns 池并发 1）。
+    # 同一账号/模型重复进池会把并发上限翻倍。
     base_path=os.environ.get("AUTO_ROUTER_CONFIG") or os.path.join(HOME,".dsh","bin","auto-router.json")
     existing=set()
     try:
@@ -213,7 +204,7 @@ def cmd_export(a):
          ORDER BY m.aa_score DESC"""
     # 2026-12-22 用户口径：免费池只留 Google（google-ai-studio），其余免费 provider 成功率低、拖累整体。
     FREE_TIER_PROVIDERS={"google-ai-studio"}
-    for r in c.execute(q, (LOW_MIN_AA, MIN_CTX)).fetchall():
+    for r in c.execute(q, (AUTO_MIN_AA, AUTO_MIN_CTX)).fetchall():
         if r["provider_id"] not in FREE_TIER_PROVIDERS: continue
         if not r["api_base"]: continue
         if (r["api_base"].rstrip("/"), r["model_id"], r["key_ref"] or None) in existing: continue
@@ -228,16 +219,14 @@ def cmd_export(a):
         if r["provider_id"]=="google-ai-studio":
             item["dropBody"]=["store"]  # Gemini OpenAI 兼容层不认 store 字段
             item["rejectToolHistory"]=True  # 带工具历史（缺 thought_signature）会被 Gemini OpenAI 兼容层 400
-        if model_tier(r["aa_score"], r["context_window"])=="auto": high.append(item)
-        else: low.append(item)
+        high.append(item)
     high_label="Auto 池（AA≥30 且上下文≥500K）"
-    low_label="Low 池（上下文<500K 或 AA<30）"
-    cfg={"generatedAt":now(),"pools":{"free-high":{"label":high_label,"maxConcurrent":a.default_concurrency*max(1,len(high)),"members":high},"free-low":{"label":low_label,"maxConcurrent":a.default_concurrency*max(1,len(low)),"members":low}}}
+    cfg={"generatedAt":now(),"pools":{"free-high":{"label":high_label,"maxConcurrent":a.default_concurrency*max(1,len(high)),"members":high}}}
     path=os.path.join(HOME,".dsh","bin","auto-router.pools.json") if not a.out else a.out
     tmp=path+".tmp"; json.dump(cfg,open(tmp,"w"),ensure_ascii=False,indent=1); os.replace(tmp,path)
-    print(json.dumps({"ok":True,"path":path,"high_models":len(high),"low_models":len(low)}))
+    print(json.dumps({"ok":True,"path":path,"high_models":len(high)}))
     # status summary to stderr-free stdout? separate stats line
-    c.execute("INSERT INTO events(provider_id,action,detail,at) VALUES ('*','export',?,?)",(json.dumps({"high":len(high),"low":len(low)}),now())); c.commit()
+    c.execute("INSERT INTO events(provider_id,action,detail,at) VALUES ('*','export',?,?)",(json.dumps({"high":len(high)}),now())); c.commit()
 
 def cmd_import_seed(a):
     # seed from models.dev JSON and AA score JSON; metadata only

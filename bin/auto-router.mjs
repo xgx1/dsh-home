@@ -2232,9 +2232,10 @@ async function selftest() {
   const assert = (cond, msg) => { if (!cond) { console.error('FAIL ' + msg); process.exitCode = 1 } else console.log('ok ' + msg) }
   const oc = pools.find(p => p.id === 'ocgo')
   assert(oc && oc.members.length >= 2, 'ocgo 池有成员')
-  const quarantinedModel = 'nvidia/nemotron-3-ultra-550b-a55b:free'
-  assert(QUARANTINE.models.has(quarantinedModel) && !allMembers.some(m => m.model === quarantinedModel), '隔离模型不进入任何转发池')
-  assert(snapshot().quarantine.models.some(x => x.id === quarantinedModel), '状态快照暴露隔离清单与原因')
+  for (const quarantinedModel of QUARANTINE.models.keys()) {
+    assert(!allMembers.some(m => m.model === quarantinedModel), '隔离模型不进入任何转发池：' + quarantinedModel)
+  }
+  assert(snapshot().quarantine.models.length === QUARANTINE.models.size, '状态快照暴露隔离清单与原因')
   if (QUARANTINE.members.size) {
     const qmId = [...QUARANTINE.members.keys()][0]
     assert(!allMembers.some(m => m.id === qmId), '隔离成员不进入转发池')
@@ -2349,10 +2350,13 @@ async function selftest() {
     const bgCfg = byModel.get('auto-bg')
     if (bgCfg) {
       assert(bgCfg.priority !== true && !bgCfg.fixedSession, 'auto-bg 不设 priority/fixedSession')
-      for (const pid of ['free-low', 'free-high', 'ocgo', 'odgo', 'sns']) assert(bgCfg.pools.includes(pid), 'auto-bg pools 含 ' + pid)
+      for (const pid of ['free-high', 'ocgo', 'odgo', 'sns']) assert(bgCfg.pools.includes(pid), 'auto-bg pools 含 ' + pid)
     }
-    const lowCfg = byModel.get('auto-low')
-    if (lowCfg) assert(lowCfg.pools.includes('free-low'), 'auto-low pools 含 free-low')
+    assert(!byModel.has('auto-low'), 'auto-low 已移除')
+    for (const pid of ['free-low', 'low-fallback', 'low-fallback-tools']) assert(!poolsById.has(pid), pid + ' 池已移除')
+    const snsPool = poolsById.get('sns')
+    assert(snsPool && snsPool.maxConcurrent === 2 && snsPool.members.length === 2, 'sns 池并发 2 / 双成员')
+    assert(snsPool.members.map(m => m.model).sort().join(',') === 'deepseek-flash,sensenova-6.9-flash', 'sns 池覆盖 deepseek-flash 与 sensenova-6.9-flash')
   }
   // 空闲优先（非 priority 摊平时）：已有在飞请求的 key 不再抢新请求，先把还没占上的 key 填满
   reset(); oc.members.forEach(m => { m.inflight = 1 })

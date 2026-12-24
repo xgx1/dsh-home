@@ -10,3 +10,42 @@
 - id: tool-skill
   config:
     catalogDescriptionMaxLength: 100
+# 2026-12-21：deepseek-official 的 API key 上游已 401（/models 返回 401、对话接口 AUTH 失败），
+# 且 base 把 agent-default-model 默认成 deepseek-official/deepseek-flash，导致 headless 一跑就
+# MISSING_CREDENTIAL/AUTH 失败。改走与 web 一致的本地 auto-router（127.0.0.1:10003，auto）。
+- id: llm-pi-ai
+  config:
+    providers:
+      auto-router:
+        displayName: "Auto（本地自动路由）"
+        apiKeyEnv: AUTO_ROUTER_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:10003/v1
+        reasoning: max
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+          supportsReasoningEffort: true
+        models:
+          - id: auto
+            name: "Auto（AA≥30 且上下文≥500K）"
+            contextWindow: 500000
+            maxTokens: 65536
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+# deepseek-official 已不可用，置空 models 与 web 对齐，避免被选中
+- id: llm-deepseek
+  config:
+    thinking: enabled
+    reasoningEffort: max
+    models: []
+    apiKeyEnv: DEEPSEEK_API_KEY
+- id: agent-default-model
+  config:
+    provider: auto-router
+    model: auto
