@@ -25,7 +25,7 @@ MAP = [
  ("/mnt/Video2/XianXia", "/home/sx/projects/XianXia"),
  ("/mnt/Video2/lizi-dsh", "/home/sx/projects/lizi-ai"),
  ("/mnt/Video2/empty", "/mnt/Storage/tmp/empty-scratch"),
- ("/mnt/Video2/计划", "/mnt/Storage/归档/docs-moved-合并-20261129/计划"),
+ ("/mnt/Video2/计划", "/mnt/Storage/projects/计划"),
  ("/home/sx/projects/MyAI", "/mnt/Storage/projects-legacy/MyAI"),
  ("/home/sx/projects/MyAI/deepseek-harness", "/mnt/Storage/projects-legacy/MyAI/deepseek-harness"),
  ("/home/sx/projects/hgame", "/mnt/Storage/projects/hgame"),

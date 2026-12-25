@@ -101,6 +101,9 @@ cp ~/.dsh/keys.example.yaml ~/.dsh/.credentials.yaml && chmod 600 ~/.dsh/.creden
 | unit | 作用 |
 |---|---|
 | `dsh-web.service` | DSH 生产实例（10001），同时**拉起全部 MCP 子进程**；本机服务总入口 http://127.0.0.1:10000/ |
+| `xerj.service` | XERJ 代码检索节点（127.0.0.1:9200，本机 `--insecure`；`--embed-mode lexical` 内置特征哈希，离线最快，不加载神经模型） |
+| `xerj-myai-watch.service` | XERJ MyAI 工作区增量 watcher（`autoindex /mnt/Storage/projects/MyAI --prefix myai --no-graph --watch`） |
+| `codebase-memory.service` | CBM 代码图谱 daemon + UI（127.0.0.1:10010），auto_index + watcher |
 | `dsh-auto-router.service` | 本地模型路由（10003），池成员额度每 10 分钟轮询一次，并每小时巡检登录态；失败时调用 `bin/dsh-login.mjs` 自动重登 |
 | `api-pool-watchdog.timer` → `.service` | 每小时巡检 10003 / 10004 两个 router 的 key 池、journal 错误与 /v1 E2E；能自动修的就修（拉起挂掉的 router / 代理端口），修不了发桌面通知 |
 | `dsh-login-sensenova.service` | 无头 Helium（CDP 9224），保存 SenseNova 登录态 |
@@ -169,12 +172,20 @@ auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录
 
 | MCP | 命令 | 安装方式 | 本机版本 |
 |---|---|---|---|
-| cbm | `codebase-memory-mcp` | `uv tool install codebase-memory-mcp` | v0.10.8 |
+| cbm | `codebase-memory-mcp` | `uv tool install codebase-memory-mcp` | v0.12.1 |
+| xerj | `xerj` | 官方发布二进制放入 `~/.local/bin/xerj`（配 `xerj.service`，说明见下节） | v1.0.0-rc.107 |
 | playwright | `playwright-mcp` | `npm i -g @playwright/mcp`（软链到 `~/.local/bin`） | 0.0.80 |
 
 装完用 `command -v <命令>` 逐个确认，再重启 `dsh-web.service`（MCP 子进程由它拉起）。
 `http` 型（如 `mcp-ue` 的 `127.0.0.1:8000`）不依赖命令，依赖那台设备的服务在跑。
 
+
+## 代码索引（XERJ + CBM，2026-12-24）
+
+- XERJ 节点 `127.0.0.1:9200`（`xerj.service`，数据 `~/.local/share/xerj-data`），`code-search` 组 MCP 用 `xerj mcp --tools all --url http://127.0.0.1:9200 --no-autostart`；embedding 固定 `--embed-mode lexical`（内置特征哈希，离线、最快；154 个 autoindex 数据集下 CPU 神经 MiniLM 逐数据集回填过慢，不用模型）。
+- 索引：`xerj autoindex /mnt/Storage/projects/MyAI --prefix myai --no-graph --max-minutes 0 --yes`；增量由 `xerj-myai-watch.service` 跑同一命令加 `--watch`（`--watch` 必须配 `--no-graph`，不写 relationship edges）。重建：`xerj autoindex remove --prefix myai --yes` 后再索引；`xerj autoindex status` 可看 resume/进度。
+- CBM daemon `10010`（`codebase-memory.service`，auto_index + watcher）；当前覆盖工作区 27 个主 git 仓库（另有基线 `home-sx-projects-hoja`）。更新二进制后必须 `systemctl --user restart codebase-memory.service`。
+- `context-groups.toml` 的 `code-search` 组两个 MCP 都是 `toolLoading = "eager"`：`load_group(["code-search"])` 一次加载后 XERJ/CBM 工具直接可用。使用规则见 `AGENTS.md` 与工作区 AGENTS.md。
 
 ## OpenViking 记忆后端（本机，`127.0.0.1:10006`，单实例共用）
 
@@ -228,7 +239,7 @@ auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录
 
 **`windows` 分支已退役**：两台机器都跟 `main`，不再有平台分支。历史上的「Linux 推进 main、Windows 常驻 windows」
 是为了安放当时的平台差异（YAML/TOML 配置、独立 profile 集）；现在平台文件本来就都在 `main` 上——`deploy/windows/`、
-`dsh-web-launch.ps1`、`bin/restart-dsh-web.ps1`、`bin/zg-mcp.cmd` 两边内容一致，`profiles/web/package.json` 的 `link:`
+`dsh-web-launch.ps1`、`bin/restart-dsh-web.ps1` 两边内容一致，`profiles/web/package.json` 的 `link:`
 也都是同样的相对路径，分支只剩维护成本（退役前它已落后 main 45 个提交）。
 
 ```powershell
@@ -345,5 +356,5 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
 ### 模型目录
 
 - 所有模型（任何项目/工具加载的）一律存放在 `~/.model/<工具或项目名>/`；工具或项目原本的位置只留软链接指回 `~/.model`，实体不入库、不重复拷贝；同一模型的不同量化/版本只保留实际在用的一份（以运行进程、`/proc/<pid>/cwd` 与配置里的引用为准，不靠猜）。
-- 例外（迁不动）：zvec-grep 嵌入模型在 `~/.zvec-grep/models/`；fcitx vinput 的 sherpa-onnx ASR 在 `~/.local/share/vinput/models/`。
+- 例外（迁不动）：fcitx vinput 的 sherpa-onnx ASR 在 `~/.local/share/vinput/models/`。
 - 本机当前没有本地大模型（2026-10-15 弃用并清空配置）。要重用得先重下权重按上面约定落 `~/.model/`，再往 profile 的 `llm-pi-ai` provider 表加条目。

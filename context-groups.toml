@@ -72,7 +72,7 @@ skills = [
 [[groups]]
 id = "code-search"
 name = "代码检索与图谱"
-description = "代码知识图谱与语义检索工具（cbm 图谱优先、zvecgrep 语义/精确检索、技能投票检索）。使用代码检索、调用链、影响面分析前加载。"
+description = "代码索引检索（XERJ）与代码知识图谱（CBM）：非小规模单文件简单修改前必须加载；本组一层门控，加载后 XERJ/CBM 工具一次全开。"
 skills = [
   "cbm-graph-first",
   "graph-query-first-prompt",
@@ -81,18 +81,16 @@ skills = [
 
 [[groups.mcp]]
 serverName = "cbm"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
+toolLoading = "eager"
 transport = "stdio"
-command = "codebase-memory-mcp"
+command = "/home/sx/.local/bin/codebase-memory-mcp"
 
 [[groups.mcp]]
-serverName = "zvecgrep"
-toolLoading = "on-demand"
-catalogDescriptionMaxLength = 100
+serverName = "xerj"
+toolLoading = "eager"
 transport = "stdio"
-command = "/home/sx/.dsh/bin/zg-autoidx.mjs"
-args = ["--server", "--stdio", "--mcp-toolset", "full"]
+command = "/home/sx/.local/bin/xerj"
+args = ["mcp", "--tools", "all", "--url", "http://127.0.0.1:9200", "--no-autostart"]
 
 # ===== software-dev — 通用软件工程 =====
 [[groups]]

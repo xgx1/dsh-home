@@ -1,0 +1,17 @@
+# XERJ search node (port 9200, loopback only). lexical embedder: offline and fast;
+# neural MiniLM embeds too slowly across 154 autoindex datasets on this CPU.
+[Unit]
+Description=XERJ search node
+After=network.target
+
+[Service]
+Type=simple
+Environment=HOME=/home/sx
+ExecStart=/home/sx/.local/bin/xerj --insecure --port 9200 --data-dir /home/sx/.local/share/xerj-data --embed-mode lexical
+WorkingDirectory=/home/sx/.local/share/xerj-data
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

@@ -210,7 +210,7 @@ def cmd_export(a):
         if (r["api_base"].rstrip("/"), r["model_id"], r["key_ref"] or None) in existing: continue
         item={"id": (r["provider_id"]+"--"+sanitize(r["model_id"])).lower(), "label": r["pname"] or r["provider_id"], "baseURL": r["api_base"], "model": r["model_id"],
               "aaScore": r["aa_score"], "contextWindow": r["context_window"], "maxConcurrent": a.default_concurrency,
-              "reasoningEffort": r["reasoning_mode"] or "max"}
+              "reasoningEffort": r["reasoning_mode"] or "high"}
         if r["key_ref"]: item["keyRef"]=r["key_ref"]
         else:
             item["noAuth"]=True
@@ -265,7 +265,7 @@ def cmd_import_seed(a):
             sc=max([v for v in [sc,my] if isinstance(v,(int,float))], default=None)
             lim=(m.get("limit") or {}).get("context") or 0
             tier=model_tier(sc, lim)
-            c.execute("INSERT INTO models(provider_id,model_id,name,aa_score,context_window,tier,verified,reasoning_mode,reasoning_param,tool_call,source,notes,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(provider_id,model_id) DO UPDATE SET name=excluded.name,aa_score=COALESCE(excluded.aa_score,models.aa_score),context_window=excluded.context_window,tier=COALESCE(excluded.tier,models.tier),tool_call=excluded.tool_call,source=excluded.source,updated_at=excluded.updated_at",(key,mid,m.get("name") or mid,sc,lim,tier,0,"max",None,1 if m.get("tool_call") else 0,"models.dev",None,now()))
+            c.execute("INSERT INTO models(provider_id,model_id,name,aa_score,context_window,tier,verified,reasoning_mode,reasoning_param,tool_call,source,notes,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(provider_id,model_id) DO UPDATE SET name=excluded.name,aa_score=COALESCE(excluded.aa_score,models.aa_score),context_window=excluded.context_window,tier=COALESCE(excluded.tier,models.tier),tool_call=excluded.tool_call,source=excluded.source,updated_at=excluded.updated_at",(key,mid,m.get("name") or mid,sc,lim,tier,0,"high",None,1 if m.get("tool_call") else 0,"models.dev",None,now()))
             n_m+=1
     c.commit(); print(json.dumps({"ok":True,"providers":n_p,"models":n_m}))
 

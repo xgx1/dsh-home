@@ -59,9 +59,7 @@ bin/*
 # 2026-11-29：dsh-guard / dsh-observe 从 sessions.db 只读查会话的公共入口
 # （writer 持排他锁，python sqlite3 读不到，只有 turso 驱动能并发读），两个脚本都依赖它。
 !bin/dsh-sessions-db.mjs
-# 2026-10-23：这两个是本机运行链路的一部分（profile 的 MCP command 直接指 zg-autoidx），
-# 必须入库，否则换机/回滚后 zvec 自动建索引与 scope 清理就没了。
-!bin/zg-autoidx.mjs
+# 2026-10-23：dsh 运行时清理脚本，运行链路的一部分，必须入库
 !bin/dsh-janitor.sh
 # 2026-11-05：会话监察（只读扫各会话越界动作），运行链路的一部分，必须入库
 !bin/dsh-guard.py
@@ -163,8 +161,10 @@ redteam/engagements/
 redteam/preset-declare.json
 redteam/setup.sh
 
-# Windows 本机：zg 的 MCP stdio 垫片（DSH 在 Windows 上 cmd /c 逐参数加引号，子命令必须收进脚本）
-!bin/zg-mcp.cmd
-
 # 空白模式的常驻 Rust 程序（构建产物在 ~/.cache/rust_run）
 rust_run/
+
+# secrets (never commit)
+phone-notify/token
+pi-selfheal/
+/venvs

@@ -4,15 +4,13 @@
 # 事故来源：15:13 之后 run_code 全线失败时，发现 5 个 dsh-subprocess-*.scope 从
 # 00:01 / 15:06 起一直挂着 —— 载荷（bash -c）早已退出，但 scope 里还留着
 # `MSBuild.dll /nodeReuse:true` 和 `adb` 这类常驻子进程，systemd 只在「从有到无」
-# 时才回收 scope，于是一挂十几小时。另外 zvec daemon 的 server.log 一天涨到 310MB
-# （每条 /healthz 一行）。
+# 时才回收 scope，于是一挂十几小时。
 #
 # 用法：直接跑（幂等）；由 dsh-janitor.timer 每 15 分钟跑一次。
-# 只做四件低风险的事，不动任何用户进程：
+# 只做三件低风险的事，不动任何用户进程：
 #   1) 停掉「runner.js 已消失」的 dsh-subprocess scope
 #   2) 杀掉 MSBuild node-reuse 残留（UE 构建 fork 出来的，dsh scope 里最常泄漏的）
-#   3) zvec daemon 日志超 100MB 就截断保留末尾 2MB
-#   4) 打印一行摘要到 /tmp/dsh-janitor.log
+#   3) 打印一行摘要到 /tmp/dsh-janitor.log
 set -uo pipefail
 LOG=/tmp/dsh-janitor.log
 STAMP=$(date '+%F %T')
@@ -45,18 +43,7 @@ while read -r pid cmd; do
     fi
 done < <(ps -eo pid=,args= 2>/dev/null | grep -F 'nodeReuse:true' | grep -v grep | grep -v dsh-janitor)
 
-# 3) zvec daemon 日志
-ZVEC_LOG="$HOME/.zvec-grep/daemon/logs/server.log"
-trimmed=0
-if [[ -f "$ZVEC_LOG" ]]; then
-    size=$(stat -c %s "$ZVEC_LOG" 2>/dev/null || echo 0)
-    if [[ "$size" -gt 104857600 ]]; then
-        tail -c 2097152 "$ZVEC_LOG" >"$ZVEC_LOG.tmp" 2>/dev/null && mv "$ZVEC_LOG.tmp" "$ZVEC_LOG"
-        trimmed=$((size / 1048576))
-    fi
-fi
-
-if [[ "$stopped_scopes" -gt 0 || "$killed_msbuild" -gt 0 || "$trimmed" -gt 0 ]]; then
-    log "stopped_scopes=$stopped_scopes killed_msbuild=$killed_msbuild zvec_log_trimmed_mb=$trimmed"
+if [[ "$stopped_scopes" -gt 0 || "$killed_msbuild" -gt 0 ]]; then
+    log "stopped_scopes=$stopped_scopes killed_msbuild=$killed_msbuild"
 fi
 exit 0

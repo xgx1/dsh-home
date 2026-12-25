@@ -48,8 +48,8 @@ importers:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-dracula-theme
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-dracula-theme
       dsh-ego-browser:
-        specifier: ^0.8.6
-        version: 0.8.6
+        specifier: 0.17.3
+        version: 0.17.3(schemastery@3.18.0)
       dsh-evalopt:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evalopt
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evalopt
@@ -63,17 +63,14 @@ importers:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
       dsh-openviking-enhance:
-        specifier: ^0.3.0
-        version: 0.3.0
+        specifier: 0.3.2
+        version: 0.3.2
       dsh-openviking-manager:
         specifier: ^0.9.1
         version: 0.9.1(@openviking/dsh-memory-plugin@mnt+Storage+projects-legacy+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin)
       dsh-perf-mode:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-perf-mode
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-perf-mode
-      dsh-ptc-lean:
-        specifier: link:/home/sx/projects/dsh-ptc-lean
-        version: link:/home/sx/projects/dsh-ptc-lean
       dsh-scoped-input:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-scoped-input
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-scoped-input
@@ -95,6 +92,9 @@ importers:
       dsh-task-manager:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
+      dsh-tool-mask:
+        specifier: link:/mnt/Storage/projects/MyAI/dsh-extensions/plugins/dsh-tool-mask
+        version: link:/mnt/Storage/projects/MyAI/dsh-extensions/plugins/dsh-tool-mask
       dsh-view-panel:
         specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel
         version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel
@@ -121,9 +121,9 @@ packages:
   cosmokit@1.8.1:
     resolution: {integrity: sha512-PDBv4l90xZKrUsZ0vtoycgZpO/j4iFsqJXrAxsyBDsnQRI7ZMJXIjgDJsKNjd5L8jnVnnlrDCdhkFbTncgCVjQ==}
 
-  dsh-ego-browser@0.8.6:
-    resolution: {integrity: sha512-bG503gvHBLCC9LdxALGHofEQpXAY3KZsv2Zq78RnlQKqgXn4CxAi6z61ZWxCy4I/TXJgb3ELQ2/hT/oiSYKpig==}
-    engines: {node: '>=22'}
+  dsh-ego-browser@0.17.3:
+    resolution: {integrity: sha512-9pW1DfIT9pupNoC0ZhwwUp+zxvPDuVlY3hriijwYiupBWJRDEdPK5qCYKgstNKil7N0PGwNC+jIxO6SYSzHRCg==}
+    engines: {dsh: '>=0.1.2-rc.1', node: '>=22'}
     peerDependencies:
       '@deepseek-ai/dsh-client-locale': '>=0.1.2-rc.1'
       '@deepseek-ai/dsh-client-store': '>=0.1.2-rc.1'
@@ -131,7 +131,9 @@ packages:
       '@deepseek-ai/dsh-client-ui-slots': '>=0.1.2-rc.1'
       '@deepseek-ai/dsh-settings': '>=0.1.2-rc.1'
       '@deepseek-ai/dsh-tools': '>=0.1.2-rc.1'
+      '@deepseek-ai/dsh-typert-protocol': '>=0.2.2-rc.1'
       react: ^18.2.0
+      schemastery: ^3.18.0
     peerDependenciesMeta:
       '@deepseek-ai/dsh-client-locale':
         optional: true
@@ -145,11 +147,15 @@ packages:
         optional: true
       '@deepseek-ai/dsh-tools':
         optional: true
+      '@deepseek-ai/dsh-typert-protocol':
+        optional: true
       react:
         optional: true
+      schemastery:
+        optional: true
 
-  dsh-openviking-enhance@0.3.0:
-    resolution: {integrity: sha512-qrKVyejDkH/7y3xatP+PRC7HIAZ+EsyYFTYGz93uzJsuSURRBZZ7XXHDdpxhtDGS+K+U/Knrx6IJqfbAS3Fk8A==}
+  dsh-openviking-enhance@0.3.2:
+    resolution: {integrity: sha512-FLRbhAsZI2yUYTCeWqt23m82fX6wb8HnNkY0dRNInR3I5gw9YfSo4PpGppmRif59j7jeYUzEmlSxT8bQ7L2Njw==}
     engines: {dsh: '>=0.2.0-rc.2 || >=0.2.1-rc.2 || >=0.2.2-rc.1', node: ^22.19.0 || >=24}
     peerDependencies:
       '@deepseek-ai/dsh': '>=0.2.0-rc.2 || >=0.2.1-rc.2 || >=0.2.2-rc.1'
@@ -189,12 +195,12 @@ snapshots:
 
   cosmokit@1.8.1: {}
 
-  dsh-ego-browser@0.8.6:
+  dsh-ego-browser@0.17.3(schemastery@3.18.0):
     dependencies:
       '@deepseek-ai/schemastery': 3.18.5
       schemastery: 3.18.0
 
-  dsh-openviking-enhance@0.3.0: {}
+  dsh-openviking-enhance@0.3.2: {}
 
   dsh-openviking-manager@0.9.1(@openviking/dsh-memory-plugin@mnt+Storage+projects-legacy+MyAI+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin):
     dependencies:

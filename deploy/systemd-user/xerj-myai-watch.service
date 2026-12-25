@@ -1,0 +1,16 @@
+# XERJ incremental watcher for the MyAI workspace
+[Unit]
+Description=XERJ incremental watcher (MyAI workspace, prefix myai)
+After=xerj.service
+Wants=xerj.service
+
+[Service]
+Type=simple
+Environment=HOME=/home/sx
+ExecStart=/home/sx/.local/bin/xerj autoindex /mnt/Storage/projects/MyAI --prefix myai --no-graph --watch --max-minutes 0 --yes --debounce 1000 --quiet
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

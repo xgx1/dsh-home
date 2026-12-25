@@ -133,8 +133,8 @@ def run_one(provider, model, base, key, effort, timeout, record=True, extra_head
             exists=c.execute("SELECT 1 FROM models WHERE provider_id=? AND model_id=?",(provider,model)).fetchone()
             if not exists:
                 # 未先 add-model 就测试：补一行无能元数据的占位，避免 UPDATE 静默落空
-                c.execute("INSERT INTO models(provider_id,model_id,name,verified,reasoning_mode,source,updated_at) VALUES (?,?,?,0,?,'e2e',?)",(provider,model,model,"max",ts))
-            c.execute("UPDATE models SET verified=1,reasoning_mode=?,updated_at=? WHERE provider_id=? AND model_id=?",(out.get("effort_accepted") or effort or "max",ts,provider,model))
+                c.execute("INSERT INTO models(provider_id,model_id,name,verified,reasoning_mode,source,updated_at) VALUES (?,?,?,0,?,'e2e',?)",(provider,model,model,"high",ts))
+            c.execute("UPDATE models SET verified=1,reasoning_mode=?,updated_at=? WHERE provider_id=? AND model_id=?",(out.get("effort_accepted") or effort or "high",ts,provider,model))
             c.execute("UPDATE providers SET status='verified', updated_at=? WHERE id=?",(ts,provider))
         else:
             has=c.execute("SELECT 1 FROM models WHERE provider_id=? AND verified=1",(provider,)).fetchone()
@@ -146,7 +146,7 @@ def run_one(provider, model, base, key, effort, timeout, record=True, extra_head
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--provider",required=True); ap.add_argument("--model",required=True); ap.add_argument("--base",required=True)
-    ap.add_argument("--key-ref"); ap.add_argument("--effort",default="max"); ap.add_argument("--timeout",type=int,default=240)
+    ap.add_argument("--key-ref"); ap.add_argument("--effort",default="high"); ap.add_argument("--timeout",type=int,default=240)
     ap.add_argument("--no-record",action="store_true")
     ap.add_argument("--header",action="append",default=[],help="extra HTTP header as 'Name: value'; repeatable")
     ap.add_argument("--extra-body",default="",help="JSON object merged into every request payload")

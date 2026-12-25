@@ -29,7 +29,7 @@ def main():
     keep = []
     for it in items:
         provider, model = it['provider'], it['model']
-        cmd = [sys.executable, TEST, '--provider', provider, '--model', model, '--base', it['base'], '--effort', it.get('effort', 'max')]
+        cmd = [sys.executable, TEST, '--provider', provider, '--model', model, '--base', it['base'], '--effort', it.get('effort', 'high')]
         if it.get('key_ref'):
             cmd += ['--key-ref', it['key_ref']]
         if it.get('temperature') is not None:
@@ -47,7 +47,7 @@ def main():
         if out.get('ok'):
             a = [sys.executable, CLI, 'add-model', '--provider', provider, '--model', model,
                  '--aa_score', str(it['aa_score']), '--context', str(it['context']), '--verified', '1',
-                 '--json', json.dumps({'reasoning_mode': it.get('effort', 'max')})]
+                 '--json', json.dumps({'reasoning_mode': it.get('effort', 'high')})]
             subprocess.run(a, capture_output=True, text=True, timeout=120)
             log('VERIFIED %s/%s (effort=%s) in %.0fs' % (provider, model, it.get('effort'), time.time() - tick))
             changed = True

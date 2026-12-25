@@ -143,11 +143,11 @@ for i in "${!UNITS[@]}"; do
   log "unit=$unit state=$state port=$port warnings=$warn"
   [ "$state" = active ] || fail=1
 done
-if command -v zg >/dev/null 2>&1; then
-  if zg --server status --check-ready >/dev/null 2>&1; then
-    log "zvec-grep: ready"
+if systemctl --user list-unit-files xerj.service --no-legend 2>/dev/null | grep -q '^xerj.service'; then
+  if curl -fsS --max-time 3 http://127.0.0.1:9200/ >/dev/null 2>&1; then
+    log "xerj: ready"
   else
-    log "zvec-grep: NOT ready"
+    log "xerj: NOT ready"
     fail=1
   fi
 fi

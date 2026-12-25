@@ -1,6 +1,6 @@
 # AGENTS.md — DSH 全局规则（用户级）
 
-- 端口：DSH 10001 · auto-router 10003/10004 · dsh-view 10005 · OpenViking 10006 · zvec 10009 · CBM 10010；总入口 http://127.0.0.1:10000/（Windows web 仍 3080）。其它见 ~/.dsh/README.md。
+- 端口：DSH 10001 · auto-router 10003/10004 · dsh-view 10005 · OpenViking 10006 · CBM 10010 · XERJ 9200；总入口 http://127.0.0.1:10000/（Windows web 仍 3080）。其它见 ~/.dsh/README.md。
 - 两台机器共用 main：profiles/web/package.json 的 link:/mnt/Storage/projects-legacy/... 是唯一权威路径，Windows 用目录联接解析；Windows 专属差异只放 profiles/web/cordis.patch.windows.toml，经 `dsh web --patch <file> --no-open` 传入（--patch 必须在 app 参数前）。
 
 只放任何工作区都成立的规则；工作区特有事实写在各自 AGENTS.md。
@@ -13,11 +13,18 @@
 
 ## 并行取全信息与 token 使用观（2026-12-18）
 
-- 读：同一 run_code 内独立读/检索 Promise.all；多文件优先 lean_read_many；不重复读同一份内容。
+- 读：同一 run_code 内独立读/检索 Promise.all；不重复读同一份内容。
 - 命令：互不依赖的只读/探测命令用 tools.bash({run_in_background:true}) 一次发出，再 job_output({wait:true}) 收；大输出重定向到 ~/.dsh/tmp/*.log，方便回看尾部与全文。
 - 输出：run_code 里先筛出关键结果再展示；需要完整证据时保留到文件或汇报，不为少输出而丢证据。
-- 边界：需看全文才能判断的照旧读全；上下文压缩交给 dsh-ptc-lean，重要结论写入 timeline / task_report / 文件，不依赖对话记忆。
+- 边界：需看全文才能判断的照旧读全；上下文压缩交给宿主内置压缩（compaction-basic），重要结论写入 timeline / task_report / 文件，不依赖对话记忆。
 - **Token 使用观（2026-12-18）**：鼓励大胆用足 token，不要为省 token 缩手缩脚。复杂任务要广泛检索、多方案对照、充分推演、逐项自检、写足证据与文档，产出更多过程与努力而不是精简。上下文预算不由你省：不因「怕费 token」跳过步骤、少读文件、省略验证或以摘要代替证据。大胆用 token 指推理、验证与产物的过程投入，不等于编造、不复核对或啰嗦用户答复——面向用户的答复仍按 speak-human 与既有规则（用户要求简洁时简洁；任务台执行会话按 task-exec 不写结尾总结）。
+
+## 代码索引与检索（必须遵守）
+
+- **只要不是小规模、单个文件的简单修改，动手前都必须调用 `load_group` 加载 `code-search` 上下文组。** 不要因为工具列表里还没看到代码索引工具就跳过，改用 raw grep/glob 扫全仓或凭记忆回答。
+- `code-search` 是**一层门控**：`load_group(["code-search"])` 一次加载后，组内 XERJ 与 CBM MCP 工具全部直接可用（`toolLoading = "eager"`），无需按需二次 discovery；组内技能在下一轮进入技能目录。
+- 分工：代码文本/语义搜索、定义、引用优先 **XERJ**（`127.0.0.1:9200`，`xerj.service`）；调用链、影响面、结构关系与架构优先 **CBM**（端口 10010，`codebase-memory.service`，UI 同端口）。两者对当前工作区自动 watch 增量索引。
+- 只有确实属于小规模、单个文件的简单修改，才可以不加载 `code-search` 直接读/改该文件。
 
 ## 模型报错与交接
 
@@ -57,7 +64,6 @@
 - 改完配置就自己重启并自测：重启完开空白模式会话实测，核对 ~/.dsh/sessions.db 的 request/header 与 system/message。重启会断当前会话，用 systemd-run --user --on-active=25s 延时触发，回复先发。
 - 重启用 dsh-all-restart.sh（自己再入独立 systemd unit；日志 ~/.dsh/logs/dsh-all-restart.log）；不要 /tmp 脚本 + setsid。
 - 会话库：dsh-db-maintain.sh --dry-run 先看统计，真跑会停实例 → 按 --keep-days（默认 30）删旧会话 → VACUUM → session-search.db 轮换重建 → 重新拉起。
-- zvec-grep 冷启动：dsh-web-launch.sh source ~/.dsh/bin/zvec-warm.sh && dsh_warm_zvec；手动体检 zg --server status --check-ready。
 
 Windows 服务与重建判据、会话监察（dsh-guard）、其他桌面观察（dsh-desktops/dsh-view）、磁盘回收、模型目录：见 ~/.dsh/README.md「运维备忘」各节。
 

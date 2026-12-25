@@ -240,7 +240,7 @@ displayName = "Auto（本地自动路由）"
 apiKeyEnv = "AUTO_ROUTER_KEY"
 api = "openai-completions"
 baseURL = "http://127.0.0.1:10003/v1"
-reasoning = "max"
+reasoning = "high"
 # 2026-12-24：家宽上行实测 ~1Mbps（100~125 KB/s），默认 20MiB 图片请求预算等于每次传 3 分钟。
 # 压到 1.5MiB base64（约 12 秒），每张按 3 份均分（0.5MiB base64 / 393KB raw）。
 maxRequestImageBytes = 1572864
@@ -269,8 +269,9 @@ max = "max"
 id = "omni"
 name = "Omni"
 contextWindow = 1000000
-maxTokens = 65536
-input = [ "text", "image", "audio", "video" ]
+# 2026-12-25：dsh 0.4.0-alpha.1 起 llm-pi-ai 只接受 text/image（PiAiModality），
+# 旧的 audio/video 会让整条 llm-pi-ai 配置 schema 校验失败 → 所有 provider 不激活。
+input = [ "text", "image" ]
 
 [entry.config.providers.auto-router.models.reasoningEfforts]
 low = "low"
@@ -306,7 +307,7 @@ name = "@deepseek-ai/dsh-client-ui-chat"
 
 [entry.config]
 transcriptView = "verbose"
-performanceUsage = "detailed"
+performanceUsage = "compact"
 
 # ── 0.2.1 settings.yaml 迁移补遗（2026-10-14）──────────────────────────────
 # 0.2.1 启动时把 $DSH_HOME/settings.yaml 改名成 settings.yaml.imported，并把可写字段
@@ -325,7 +326,7 @@ id = "llm-deepseek"
 
 [entry.config]
 thinking = "enabled"
-reasoningEffort = "max"
+reasoningEffort = "high"
 models = []
 apiKeyEnv = "DEEPSEEK_API_KEY"
 
@@ -345,16 +346,16 @@ id = "subagent-model-selection-settings"
 enabled = true
 
 [[entry.config.allowedModels]]
-provider = "auto-router"
-model = "auto"
+provider = "agy-acp"
+model = "gemini-4-neon"
 
 [[entry.config.allowedModels]]
-provider = "auto-router"
-model = "omni"
+provider = "agy-acp"
+model = "claude-opus-5-5"
 
 [entry.config.defaultModel]
-provider = "auto-router"
-model = "auto"
+provider = "agy-acp"
+model = "gemini-4-neon"
 
 # 2026-11-13 用户要求：7 个类型预设合并成一个 preset-all（所有项目类型共用，
 # ue / unity / blender / cua 四个类型专属行全部挂上）；生成器与 preset-base.yml、
@@ -394,9 +395,6 @@ disabled = true
 id = "computer-use-cua-native"
 disabled = true
 
-[[entry]]
-id = "dsh-blender-plugin"
-disabled = true
 
 [[entry]]
 [[entry.insert]]
@@ -415,6 +413,10 @@ name = "@deepseek-ai/dsh-persona"
 [entry.insert.config.plugins.config]
 prefix = "只使用当前会话工具目录里列出的工具：没列出的（包括任何 MCP 工具）就不要假设它存在。遇到复杂任务大胆用足推理与工具预算：广泛检索、多方案对照、充分推演、逐项自检，不要为省 token 缩手缩脚，产出充分的过程与证据而不是精简。"
 
+
+[[entry.insert.config.plugins]]
+id = "progress-updates"
+name = "@deepseek-ai/dsh-progress-updates"
 
 [[entry.insert.config.plugins]]
 id = "agent-instructions"
@@ -499,8 +501,6 @@ id = "delegation"
 name = "cordis:group"
 group = true
 
-[entry.insert.config.plugins.isolate]
-workflowEngine = true
 
 
 [[entry.insert.config.plugins.config]]
@@ -523,26 +523,6 @@ toolName = "subagent_fork"
 backgroundMode = "continuable"
 
 [[entry.insert.config.plugins.config]]
-id = "workflow-ptc"
-name = "@deepseek-ai/dsh-workflow-ptc"
-
-[entry.insert.config.plugins.config.config]
-provider = "spawn"
-
-[[entry.insert.config.plugins.config]]
-id = "tool-workflow"
-name = "@deepseek-ai/dsh-tool-workflow"
-
-[[entry.insert.config.plugins.config]]
-id = "tool-ralph"
-name = "@deepseek-ai/dsh-tool-ralph"
-
-[entry.insert.config.plugins.config.config]
-subagentProvider = "spawn"
-maxRounds = 64
-
-# 2026-12-16：FreeHand ACP 子 agent（仅暴露在预设 all；maxDepth 必须 provider-managed，勿开 modelSelection/agentPreset/agentOptions）
-[[entry.insert.config.plugins.config]]
 id = "tool-subagent-freehand"
 name = "@deepseek-ai/dsh-tool-subagent"
 
@@ -562,16 +542,6 @@ name = "@deepseek-ai/dsh-tool-web"
 [entry.insert.config.plugins.config]
 fetch = false
 searchTimeoutMs = 60000
-
-
-[[entry.insert.config.plugins]]
-id = "tool-presentation"
-name = "@deepseek-ai/dsh-agent-tool-presentation"
-
-[entry.insert.config.plugins.config]
-mode = "ptc"
-
-
 
 
 [[entry.insert.config.plugins]]
@@ -624,6 +594,10 @@ prefix = "你是任务台的大管理器：只做路由——根据任务描述�
 
 
 [[entry.insert.config.plugins]]
+id = "progress-updates"
+name = "@deepseek-ai/dsh-progress-updates"
+
+[[entry.insert.config.plugins]]
 id = "compaction"
 name = "cordis:group"
 group = true
@@ -673,6 +647,10 @@ prefix = "你是这个项目的项目管理器：只负责拆单、自主重构�
 
 
 [[entry.insert.config.plugins]]
+id = "progress-updates"
+name = "@deepseek-ai/dsh-progress-updates"
+
+[[entry.insert.config.plugins]]
 id = "compaction"
 name = "cordis:group"
 group = true
@@ -720,6 +698,10 @@ name = "@deepseek-ai/dsh-persona"
 [entry.insert.config.plugins.config]
 prefix = "你是任务台的执行会话：拥有完整的命令执行、文件读写、技能与工具能力。请严格按简报把活干完并自测验证；多步骤计划与进度请使用官方 @deepseek-ai/dsh-timeline（timeline_tree / timeline_tasks）管理，任务台只维护任务清单；遇到必须人拍板或出错导致无法继续的问题时，调用 task_question 挂到卡片上（阻塞当前与后续依赖时传 blocking=true）；若本轮属于验收打回后的升级模型返工交接，请结合完整会话历史彻底修复；完成后必须调用 task_report 把 Markdown 汇报与证据路径写回卡片（status=done 或 failed）；task_report 支持多次/再次汇报，每次处理完用户答复、追问或返工后都必须再次调用 task_report，把最新答复与汇报同步展示到任务管理面板。**最终答复一律不要写「结论」「总结」「回顾」「结尾语」之类的收尾段落或客套句；任务结果只通过 task_report 写回任务卡片，对话正文非必要不输出文字，需要时只作极简的一句说明。**执行任务时大胆用足推理与工具预算：广泛检索、多方案对照、充分推演、逐项自检、写足证据与文档，不要为省 token 缩手缩脚或偷工减料；重要结论落 timeline / task_report / 文件，不依赖对话记忆。"
 
+
+[[entry.insert.config.plugins]]
+id = "progress-updates"
+name = "@deepseek-ai/dsh-progress-updates"
 
 [[entry.insert.config.plugins]]
 id = "agent-instructions"
@@ -802,8 +784,6 @@ id = "delegation"
 name = "cordis:group"
 group = true
 
-[entry.insert.config.plugins.isolate]
-workflowEngine = true
 
 
 [[entry.insert.config.plugins.config]]
@@ -825,25 +805,6 @@ provider = "fork"
 toolName = "subagent_fork"
 backgroundMode = "continuable"
 
-[[entry.insert.config.plugins.config]]
-id = "workflow-ptc"
-name = "@deepseek-ai/dsh-workflow-ptc"
-
-[entry.insert.config.plugins.config.config]
-provider = "spawn"
-
-[[entry.insert.config.plugins.config]]
-id = "tool-workflow"
-name = "@deepseek-ai/dsh-tool-workflow"
-
-[[entry.insert.config.plugins.config]]
-id = "tool-ralph"
-name = "@deepseek-ai/dsh-tool-ralph"
-
-[entry.insert.config.plugins.config.config]
-subagentProvider = "spawn"
-maxRounds = 64
-
 [[entry.insert.config.plugins]]
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
@@ -855,16 +816,6 @@ name = "@deepseek-ai/dsh-tool-web"
 [entry.insert.config.plugins.config]
 fetch = false
 searchTimeoutMs = 60000
-
-
-[[entry.insert.config.plugins]]
-id = "tool-presentation"
-name = "@deepseek-ai/dsh-agent-tool-presentation"
-
-[entry.insert.config.plugins.config]
-mode = "ptc"
-
-
 
 
 [[entry.insert.config.plugins]]
@@ -906,6 +857,7 @@ egoBin = "/home/sx/.local/share/ego-lite-runtime/bin/ego-shared.mjs"
 idleTimeoutMin = 0
 chromePath = "/opt/helium-browser-bin/helium"
 chromeArgs = "--load-extension=/usr/local/share/browser-themes/dracula --enable-features=VerticalTabs,VaapiVideoDecoder,VaapiIgnoreDriverChecks"
+tuiAutoOpenPanel = true
 
 # ── 2026-11-24 用户要求：停掉「配置」治理 ─────────────────────────────────────
 # 新会话区那个「配置: N」chip 与设置页里的「技能 / MCP / 工具配置」总览背后是
@@ -919,20 +871,20 @@ chromeArgs = "--load-extension=/usr/local/share/browser-themes/dracula --enable-
 # 所以原来的 `disabled = true` patch 变成 `patch: entry ... not found` 的空补丁，
 # 已删掉——新树默认就是「全部技能 / MCP / 工具对每个工作区可见」，意图已由上游满足。
 
-# 2026-12-12 用户要求：Antigravity 只留 Opus 最高档（high）与 Neon 最高档（xhigh）。
+# 2026-12-12 用户要求：Antigravity 只留 Opus 与 Neon 各一档；2026-12-25 起两档都设为高（high）。
 # allowedModels 是 dsh-agy-native 的 raw modelId 白名单；清空即恢复全部模型。
 [[entry]]
 id = "agy-acp"
 
 [entry.config]
-allowedModels = [ "claude-opus-5-5-high", "gemini-4-neon-xhigh" ]
+allowedModels = [ "claude-opus-5-5-high", "gemini-4-neon-high" ]
 
 [[entry]]
 id = "agent-default-model"
 name = "@deepseek-ai/dsh-agent-default-model"
 
 # 2026-12-11：默认模型切到本地自动路由（池内 5 个账号自动选号、每 key 5 并发、429 冷却换号）。
-# reasoningEffort = max 显式写死，不依赖各 provider 自己的默认档。
+# 2026-12-25 用户要求所有模型思考等级设到高：reasoningEffort = high 显式写死，不依赖 provider 默认档。
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
@@ -1069,42 +1021,14 @@ recallTokenBudget = 600
 recallMaxTokens = 600
 recallMaxContentChars = 250
 
-# ② 技能系插件全部禁用（9 个宿主插件）；技能目录改由 dsh-context-groups 提供（官方 tool-skill 在根层已 disabled，preset 内见下方 2026-12-22 覆盖）
-[[entry]]
-id = "skillopt"
-disabled = true
 
-[[entry]]
-id = "skill-search"
-disabled = true
 
-[[entry]]
-id = "dsh-darwin"
-disabled = true
 
-[[entry]]
-id = "dsh-skillevaluator"
-disabled = true
 
-[[entry]]
-id = "dsh-skilllens"
-disabled = true
 
-[[entry]]
-id = "dsh-evalopt"
-disabled = true
 
-[[entry]]
-id = "dsh-skill-evolve"
-disabled = true
 
-[[entry]]
-id = "dsh-evolution-status"
-disabled = true
 
-[[entry]]
-id = "dsh-auto-evolution"
-disabled = true
 
 # ③ 工具级 deny 名单（dsh-tool-mask，软链在 profiles/web/node_modules）：先砍 ego 里少用的 8 个
 [[entry]]
@@ -1126,14 +1050,6 @@ deny = [
 ]
 
 
-# ④ timeline 只保留模型侧（规划/进度工具）：关掉后台定时报告与自动弹侧栏；讨论回复工具 timeline_reply 已加入 tool-mask deny
-[[entry]]
-id = "timeline-experimental"
-
-[entry.config]
-reportsEnabled = false
-autoOpenSidebar = false
-
 # 2026-12-22: upstream web-app/presets/standard.patch.toml restated to disable official tool-skill;
 # dsh-context-groups supplies the skill tool and group visibility policy for this preset.
 [[entry]]
@@ -1150,6 +1066,10 @@ name = "@deepseek-ai/dsh-persona"
 
 [entry.config.plugins.config]
 prefix = "你是一个由 {{model}} 模型驱动的编码 agent。"
+
+[[entry.config.plugins]]
+id = "progress-updates"
+name = "@deepseek-ai/dsh-progress-updates"
 
 [[entry.config.plugins]]
 id = "agent-instructions"
@@ -1260,9 +1180,6 @@ id = "delegation"
 name = "cordis:group"
 group = true
 
-[entry.config.plugins.isolate]
-workflowEngine = true
-
 [[entry.config.plugins.config]]
 id = "tool-subagent-control"
 name = "@deepseek-ai/dsh-tool-subagent-control"
@@ -1287,17 +1204,6 @@ name = "@deepseek-ai/dsh-tool-subagent"
 [entry.config.plugins.config.config]
 provider = "fork"
 toolName = "subagent_fork"
-
-[[entry.config.plugins.config]]
-id = "workflow-ptc"
-name = "@deepseek-ai/dsh-workflow-ptc"
-
-[entry.config.plugins.config.config]
-provider = "spawn"
-
-[[entry.config.plugins.config]]
-id = "tool-workflow"
-name = "@deepseek-ai/dsh-tool-workflow"
 
 [[entry.config.plugins]]
 id = "tool-ask-user"
@@ -1358,6 +1264,10 @@ name = "@deepseek-ai/dsh-persona"
 prefix = "你是一个由 {{model}} 模型驱动的编码 agent。"
 
 [[entry.config.plugins]]
+id = "progress-updates"
+name = "@deepseek-ai/dsh-progress-updates"
+
+[[entry.config.plugins]]
 id = "agent-instructions"
 name = "@deepseek-ai/dsh-agent-instructions"
 
@@ -1466,9 +1376,6 @@ id = "delegation"
 name = "cordis:group"
 group = true
 
-[entry.config.plugins.isolate]
-workflowEngine = true
-
 [[entry.config.plugins.config]]
 id = "tool-subagent-control"
 name = "@deepseek-ai/dsh-tool-subagent-control"
@@ -1493,19 +1400,6 @@ name = "@deepseek-ai/dsh-tool-subagent"
 [entry.config.plugins.config.config]
 provider = "fork"
 toolName = "subagent_fork"
-
-[[entry.config.plugins.config]]
-id = "workflow-ptc"
-name = "@deepseek-ai/dsh-workflow-ptc"
-disabled = true
-
-[entry.config.plugins.config.config]
-provider = "spawn"
-
-[[entry.config.plugins.config]]
-id = "tool-workflow"
-name = "@deepseek-ai/dsh-tool-workflow"
-disabled = true
 
 [[entry.config.plugins]]
 id = "tool-ask-user"
@@ -1564,6 +1458,10 @@ name = "@deepseek-ai/dsh-persona"
 
 [entry.config.plugins.config]
 prefix = "You are a coding agent powered by the {{model}} model. You help the user customize DeepSeek Harness itself."
+
+[[entry.config.plugins]]
+id = "progress-updates"
+name = "@deepseek-ai/dsh-progress-updates"
 
 [[entry.config.plugins]]
 id = "agent-instructions"
@@ -1659,9 +1557,6 @@ id = "delegation"
 name = "cordis:group"
 group = true
 
-[entry.config.plugins.isolate]
-workflowEngine = true
-
 [[entry.config.plugins.config]]
 id = "tool-subagent-control"
 name = "@deepseek-ai/dsh-tool-subagent-control"
@@ -1686,17 +1581,6 @@ name = "@deepseek-ai/dsh-tool-subagent"
 [entry.config.plugins.config.config]
 provider = "fork"
 toolName = "subagent_fork"
-
-[[entry.config.plugins.config]]
-id = "workflow-ptc"
-name = "@deepseek-ai/dsh-workflow-ptc"
-
-[entry.config.plugins.config.config]
-provider = "spawn"
-
-[[entry.config.plugins.config]]
-id = "tool-workflow"
-name = "@deepseek-ai/dsh-tool-workflow"
 
 [[entry.config.plugins]]
 id = "tool-ask-user"
@@ -1749,3 +1633,22 @@ disabled = "js:!ctx.get('profileContext')"
 id = "tool-plugin-market"
 name = "@deepseek-ai/dsh-plugin-market/tools"
 disabled = "js:!ctx.get('profileContext')"
+
+[[entry]]
+id = "auxiliary-model"
+name = "@deepseek-ai/dsh-auxiliary-model"
+
+# 2026-12-25 用户要求所有模型思考等级设到高（辅助模型原 low）。
+[entry.config]
+reasoningEffort = "high"
+
+[entry.config.model]
+provider = "auto-router"
+model = "auto"
+
+[[entry]]
+id = "ui-settings"
+name = "@deepseek-ai/dsh-client-ui-settings"
+
+[entry.config]
+enabled = false

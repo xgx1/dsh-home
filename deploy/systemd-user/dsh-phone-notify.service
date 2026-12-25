@@ -1,0 +1,14 @@
+[Unit]
+Description=dsh-phone-notify: DSH 会话/任务事件桥，给 Android 手机推送提醒 (0.0.0.0:10022)
+Documentation=file:///home/sx/.dsh/AGENTS.md
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /home/sx/.dsh/bin/dsh-phone-notify.mjs
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target
