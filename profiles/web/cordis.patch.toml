@@ -490,7 +490,8 @@ auto = true
 # 2026-12-18：用户要求「占用到 80% 就自动压缩」。阈值 = contextWindow × thresholdRatio：
 # auto（500K）→ 400K 触发；omni（1000K）→ 800K 触发。
 thresholdRatio = 0.8
-retainRatio = 0.05
+retainTail = true
+retainRatio = 0.08
 
 [[entry.insert.config.plugins.config]]
 id = "command-compact"
@@ -614,7 +615,8 @@ name = "@deepseek-ai/dsh-compaction-basic"
 [entry.insert.config.plugins.config.config]
 auto = true
 thresholdRatio = 0.8
-retainRatio = 0.05
+retainTail = true
+retainRatio = 0.08
 
 [[entry.insert.config.plugins]]
 id = "task-console-global-tools"
@@ -667,7 +669,8 @@ name = "@deepseek-ai/dsh-compaction-basic"
 [entry.insert.config.plugins.config.config]
 auto = true
 thresholdRatio = 0.8
-retainRatio = 0.05
+retainTail = true
+retainRatio = 0.08
 
 [[entry.insert.config.plugins]]
 id = "task-console-project-tools"
@@ -773,7 +776,8 @@ name = "@deepseek-ai/dsh-compaction-basic"
 [entry.insert.config.plugins.config.config]
 auto = true
 thresholdRatio = 0.8
-retainRatio = 0.05
+retainTail = true
+retainRatio = 0.08
 
 [[entry.insert.config.plugins.config]]
 id = "command-compact"
@@ -945,7 +949,7 @@ enabled = false
 id = "spill-policy"
 
 [entry.config]
-maxInlineTokens = 30000
+maxInlineTokens = 12000
 
 [[entry]]
 id = "tool-result-pruner"
@@ -1015,6 +1019,7 @@ env = { FREEHAND_HOME = "/home/sx/.local/state/freehand-home" }
 id = "openviking-memory-runtime"
 
 [entry.config]
+profileTokenBudget = 1500
 skillCatalog = false
 skillCatalogTokenBudget = 300
 recallTokenBudget = 600

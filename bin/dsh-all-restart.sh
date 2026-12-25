@@ -51,8 +51,31 @@ for u in "${UNITS[@]}"; do
   esac
 done
 
-# ── 自身再入到独立 cgroup（关键修复）──────────────────────────────────────
+# ── 重启前 TOML 语法 + 关键字段预检（防手抖写坏配置全线崩盘）───────────────
+PATCH_TOML="${DSH_HOME:-$HOME/.dsh}/profiles/web/cordis.patch.toml"
+LAST_GOOD="${DSH_HOME:-$HOME/.dsh}/tmp/cordis.patch.toml.last-good"
+validate_patch_toml() {
+  [ -f "$PATCH_TOML" ] || return 0
+  python3 - "$PATCH_TOML" <<'PY'
+import sys, tomllib
+p = sys.argv[1]
+try:
+    with open(p, "rb") as f:
+        data = tomllib.load(f)
+except Exception as e:
+    print(f"dsh-all-restart: TOML 语法校验失败 ({p}): {e}", file=sys.stderr)
+    sys.exit(1)
+entries = data.get("entry")
+if not isinstance(entries, list) or len(entries) == 0:
+    print(f"dsh-all-restart: {p} 缺少 [[entry]] 配置列表", file=sys.stderr)
+    sys.exit(1)
+PY
+}
 if [ -z "${DSH_ALL_RESTART_DETACHED:-}" ]; then
+  if ! validate_patch_toml; then
+    printf 'dsh-all-restart: 拒绝重启（请先修复 %s）\n' "$PATCH_TOML" >&2
+    exit 1
+  fi
   mkdir -p "$LOG_DIR"
   if command -v systemd-run >/dev/null 2>&1 \
     && systemd-run --user --quiet --collect --unit="dsh-all-restart-$$-$(date +%s)" \
@@ -143,6 +166,18 @@ for i in "${!UNITS[@]}"; do
   log "unit=$unit state=$state port=$port warnings=$warn"
   [ "$state" = active ] || fail=1
 done
+if [ "$ready" -eq 1 ] && [ "$fail" -eq 0 ] && [ -f "$PATCH_TOML" ]; then
+  mkdir -p "$(dirname "$LAST_GOOD")"
+  cp -f "$PATCH_TOML" "$LAST_GOOD" 2>/dev/null || true
+  log "saved last-good config -> $LAST_GOOD"
+elif [ "$ready" -eq 0 ] && [ -f "$LAST_GOOD" ] && [ -f "$PATCH_TOML" ] && ! cmp -s "$PATCH_TOML" "$LAST_GOOD"; then
+  log "ERROR: health check failed; rolling back $PATCH_TOML from $LAST_GOOD"
+  cp -f "$PATCH_TOML" "$PATCH_TOML.failed-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
+  cp -f "$LAST_GOOD" "$PATCH_TOML"
+  systemctl --user restart "${UNITS[@]}" >>"$LOG" 2>&1 || true
+  sleep 5
+  log "rollback restart issued"
+fi
 if systemctl --user list-unit-files xerj.service --no-legend 2>/dev/null | grep -q '^xerj.service'; then
   if curl -fsS --max-time 3 http://127.0.0.1:9200/ >/dev/null 2>&1; then
     log "xerj: ready"

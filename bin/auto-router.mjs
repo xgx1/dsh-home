@@ -455,19 +455,40 @@ function poolFor(def) {
   return def.pools.map(id => poolsById.get(id)).filter(Boolean)
 }
 
-/** 会话指纹：首条 user 消息在同一会话里恒定。上游 prompt cache 按账号隔离，换号就吃不到缓存，所以拿它钉住同一个 key。 */
-function sessionKey(body) {
-  const msgs = body?.messages
-  if (!Array.isArray(msgs) || !msgs.length) return null
-  const anchor = msgs.find(m => m?.role === 'user') ?? msgs[0]
-  const s = typeof anchor.content === 'string' ? anchor.content : JSON.stringify(anchor.content ?? '')
+/** 稳定字符串哈希为非负 31-bit 整数。 */
+function hashSessionStr(s) {
   let h = 0
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
   return Math.abs(h)
 }
+/** 去掉 OpenViking/系统提醒包裹，避免不同会话因共用同一段 OV 画像首块发生哈希碰撞。 */
+function stripInjectedEnvelope(text) {
+  return String(text || '')
+    .replace(/<openviking-context[\s\S]*?<\/openviking-context>/gi, '')
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '')
+    .replace(/<runtime_context>[\s\S]*?<\/runtime_context>/gi, '')
+    .trim()
+}
+/** 会话指纹：优先显式 X-DSH-Session-Id 头；回退首条去除注入壳后的实质 user 消息。 */
+function sessionKey(body, inbound = null) {
+  const explicit = inbound?.['x-dsh-session-id'] || inbound?.['x-session-id']
+  if (typeof explicit === 'string' && explicit.trim()) return hashSessionStr('hdr:' + explicit.trim())
+  const msgs = body?.messages
+  if (!Array.isArray(msgs) || !msgs.length) return null
+  let fallback = null
+  for (const m of msgs) {
+    if (m?.role !== 'user') continue
+    const raw = typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')
+    if (fallback === null) fallback = raw
+    const stripped = stripInjectedEnvelope(raw)
+    if (stripped.length > 0) return hashSessionStr(stripped)
+  }
+  const anchor = fallback ?? (typeof msgs[0]?.content === 'string' ? msgs[0].content : JSON.stringify(msgs[0]?.content ?? ''))
+  return hashSessionStr(anchor)
+}
 /** 固定会话键：后台模型（auto-bg）所有请求共用同一把 key，避免无缓存的冷调用摊到所有付费 key 上。 */
 const FIXED_SESSION_KEY = -1
-const sessionKeyFor = (def, body) => def.fixedSession ? FIXED_SESSION_KEY : sessionKey(body)
+const sessionKeyFor = (def, body, inbound = null) => def.fixedSession ? FIXED_SESSION_KEY : sessionKey(body, inbound)
 
 /** 首轮 = 只有一条（或没有）消息；多消息都算续聊（带历史/工具调用）。 */
 function isFirstTurnBody(body) {
@@ -556,12 +577,28 @@ const cap = m => m.maxConcurrent ?? 5
 const usable = (pool, m, now) => hasAuth(m) && m.cooldownUntil <= now
   && m.inflight < cap(m) && pool.inflight < pool.maxConcurrent
 
-/** 仅在请求拿到 2xx 后才落盘粘性，避免新会话先钉死到故障 key；原钉只是暂满借用时保留原钉。 */
+const borrowStreak = new Map()
+const REPIN_BORROW_THRESHOLD = Math.max(2, Number(config.repinBorrowThreshold ?? 2))
+
+/** 仅在请求拿到 2xx 后才落盘粘性；单次暂满借道保留原钉，连续借道成功 ≥2 次则改钉新成员防窒息（如并发 2 的 sns）。 */
 function pinSession(def, sid, member, now = Date.now()) {
   if (!def.sticky || sid == null) return
   const cur = pins.get(sid)
-  // 原钉可用或只是短暂冷却（剩 ≤PIN_KEEP_COOL_MS）时保留原钉：本次借别人，恢复后回到缓存热的成员。
-  if (cur && cur !== member && hasAuth(cur) && cur.cooldownUntil - now <= PIN_KEEP_COOL_MS && def.pools.includes(cur.poolId)) return
+  if (cur === member) {
+    borrowStreak.delete(sid)
+    return
+  }
+  if (cur && hasAuth(cur) && cur.cooldownUntil - now <= PIN_KEEP_COOL_MS && def.pools.includes(cur.poolId)) {
+    const prev = borrowStreak.get(sid)
+    const count = prev && prev.member === member ? prev.count + 1 : 1
+    if (count < REPIN_BORROW_THRESHOLD) {
+      borrowStreak.set(sid, { member, count })
+      return
+    }
+    borrowStreak.delete(sid)
+  } else {
+    borrowStreak.delete(sid)
+  }
   pins.delete(sid); pins.set(sid, member)
   if (pins.size > PIN_MAX) pins.delete(pins.keys().next().value)
   schedulePinsSave()
@@ -914,7 +951,7 @@ async function forwardInner(rawBody, signal, inbound, metrics) {
     def.effortLogged = true
     log('effort-pin ' + def.id + ' -> reasoning_effort=' + def.forceReasoningEffort)
   }
-  const prefer = def.sticky ? sessionKeyFor(def, body) : null
+  const prefer = def.sticky ? sessionKeyFor(def, body, inbound) : null
   // opencode 的 WAF 按 session 拦并发：粘性对话按会话哈希，非粘性后台请求每次独立 session
   if (inbound) inbound['x-opencode-session'] = def.sticky
     ? 'ses_ar_' + (prefer ?? 0).toString(36)
