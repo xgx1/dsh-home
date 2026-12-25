@@ -110,7 +110,7 @@
       ]
     },
     "sns": {
-      "label": "SenseNova（deepseek-flash / sensenova-6.8-flash-lite，并发 2）",
+      "label": "SenseNova（sensenova-6.9-flash / sensenova-6.8-flash-lite，并发 2）",
       "maxConcurrent": 2,
       "members": [
         {
@@ -118,7 +118,7 @@
           "label": "sensenova",
           "baseURL": "https://token.sensenova.cn/v1",
           "keyRef": "SENSENOVA_API_KEY",
-          "model": "deepseek-flash",
+          "model": "sensenova-6.9-flash",
           "maxConcurrent": 1,
           "browserPort": 9224,
           "login": {
@@ -129,7 +129,7 @@
               "entryRef": "SENSENOVA_LOGIN_KEEPASS_ENTRY"
             }
           },
-          "aaScore": 40.6424255197576,
+          "aaScore": 59.0,
           "contextWindow": 1048576
         },
         {

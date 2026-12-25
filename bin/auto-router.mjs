@@ -2376,7 +2376,7 @@ async function selftest() {
     for (const pid of ['free-low', 'low-fallback', 'low-fallback-tools']) assert(!poolsById.has(pid), pid + ' 池已移除')
     const snsPool = poolsById.get('sns')
     assert(snsPool && snsPool.maxConcurrent === 2 && snsPool.members.length === 2, 'sns 池并发 2 / 双成员')
-    assert(snsPool.members.map(m => m.model).sort().join(',') === 'deepseek-flash,sensenova-6.8-flash-lite', 'sns 池覆盖 deepseek-flash 与 sensenova-6.8-flash-lite')
+    assert(snsPool.members.map(m => m.model).sort().join(',') === 'sensenova-6.8-flash-lite,sensenova-6.9-flash', 'sns 池覆盖 sensenova-6.8-flash-lite 与 sensenova-6.9-flash')
   }
   // 空闲优先（非 priority 摊平时）：已有在飞请求的 key 不再抢新请求，先把还没占上的 key 填满
   reset(); oc.members.forEach(m => { m.inflight = 1 })
