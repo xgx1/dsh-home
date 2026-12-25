@@ -9,98 +9,98 @@ importers:
   .:
     dependencies:
       '@deepseek-ai/dsh-computer-use':
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/deepseek-harness/packages/computer-use/computer-use
-        version: link:/mnt/Storage/projects/MyAI-refactor/deepseek-harness/packages/computer-use/computer-use
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/computer-use/computer-use
+        version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/computer-use/computer-use
       '@deepseek-ai/dsh-experimental-computer-use-cua-driver-native':
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/deepseek-harness/packages/experimental/computer-use-cua-driver-native
-        version: link:/mnt/Storage/projects/MyAI-refactor/deepseek-harness/packages/experimental/computer-use-cua-driver-native
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/experimental/computer-use-cua-driver-native
+        version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/experimental/computer-use-cua-driver-native
       '@deepseek-ai/dsh-hooks-claude-code':
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/deepseek-harness/packages/experimental/hooks-claude-code
-        version: link:/mnt/Storage/projects/MyAI-refactor/deepseek-harness/packages/experimental/hooks-claude-code
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/experimental/hooks-claude-code
+        version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/experimental/hooks-claude-code
       '@deepseek-ai/dsh-session-persistence-turso':
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/deepseek-harness/packages/session/session-persistence-turso
-        version: link:/mnt/Storage/projects/MyAI-refactor/deepseek-harness/packages/session/session-persistence-turso
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/session/session-persistence-turso
+        version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/session/session-persistence-turso
       '@deepseek-ai/dsh-subagent-acp':
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/deepseek-harness/packages/subagent/subagent-acp
-        version: link:/mnt/Storage/projects/MyAI-refactor/deepseek-harness/packages/subagent/subagent-acp
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/subagent/subagent-acp
+        version: link:/mnt/Storage/projects-legacy/MyAI/deepseek-harness/packages/subagent/subagent-acp
       '@dsh-external/dsh-blender-plugin':
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-blender-plugin
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-blender-plugin
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-blender-plugin
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-blender-plugin
       '@openviking/dsh-memory-plugin':
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
       dsh-agy-native:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-agy-native
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-agy-native
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-agy-native
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-agy-native
       dsh-auto-continue:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-auto-continue
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-auto-continue
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-continue
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-continue
       dsh-auto-evolution:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-auto-evolution
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-auto-evolution
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-evolution
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-auto-evolution
       dsh-context:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-context
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-context
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-context
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-context
       dsh-context-groups:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-context-groups
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-context-groups
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-context-groups
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-context-groups
       dsh-darwin:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-darwin
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-darwin
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-darwin
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-darwin
       dsh-dracula-theme:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-dracula-theme
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-dracula-theme
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-dracula-theme
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-dracula-theme
       dsh-ego-browser:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-ego-browser
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-ego-browser
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-ego-browser
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-ego-browser
       dsh-evalopt:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-evalopt
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-evalopt
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evalopt
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evalopt
       dsh-evolution-status:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-evolution-status
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-evolution-status
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evolution-status
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-evolution-status
       dsh-key-pool:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-key-pool
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-key-pool
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-key-pool
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-key-pool
       dsh-llm-retry-schedule:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-llm-retry-schedule
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-llm-retry-schedule
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-llm-retry-schedule
       dsh-openviking-enhance:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-openviking-enhance
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-openviking-enhance
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-openviking-enhance
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-openviking-enhance
       dsh-openviking-manager:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-openviking-manager
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-openviking-manager
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-openviking-manager
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-openviking-manager
       dsh-perf-mode:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-perf-mode
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-perf-mode
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-perf-mode
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-perf-mode
       dsh-scoped-input:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-scoped-input
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-scoped-input
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-scoped-input
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-scoped-input
       dsh-skill-evolve:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skill-evolve
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skill-evolve
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-evolve
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-evolve
       dsh-skill-search:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skill-search
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skill-search
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-search
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skill-search
       dsh-skillevaluator:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skillevaluator
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skillevaluator
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillevaluator
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillevaluator
       dsh-skilllens:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skilllens
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skilllens
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skilllens
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skilllens
       dsh-skillopt:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skillopt
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skillopt
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-skillopt
       dsh-task-manager:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-task-manager
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-task-manager
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager
       dsh-tool-mask:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-tool-mask
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-tool-mask
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-tool-mask
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-tool-mask
       dsh-view-panel:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-view-panel
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-view-panel
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel
       dsh-voice-target:
-        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-voice-target
-        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-voice-target
+        specifier: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-voice-target
+        version: link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-voice-target
