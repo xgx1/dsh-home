@@ -277,11 +277,11 @@
       "sticky": true,
       "contextWindow": 500000,
       "maxTokens": 65536,
-      "forceReasoningEffort": "max"
+      "forceReasoningEffort": "high"
     },
     {
       "id": "auto-bg",
-      "name": "Auto-BG（后台，200K，最高思考）",
+      "name": "Auto-BG（后台，200K，关思考，尊重请求 reasoning_effort）",
       "pools": [
         "free-high",
         "ocgo",
@@ -293,7 +293,7 @@
       "maxConcurrent": 4,
       "contextWindow": 200000,
       "maxTokens": 65536,
-      "forceReasoningEffort": "max"
+      "forceReasoningEffort": "none"
     },
     {
       "id": "omni",
