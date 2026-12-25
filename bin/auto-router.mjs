@@ -123,9 +123,9 @@ const RATE_WINDOW_RE = /(?:^|[^a-z])(?:tpm|rpm|tpd|rpd|per[ _-]?minute|rate[ _-]
 // 长周期窗口（日/周/月）是额度耗尽，即使正文同时提到 per minute（Google 免费层 429 会同时列分钟和每日配额）：
 // 例如 OpenRouter 的 free-models-per-day、Cohere 的 1000 API calls per month、Google 的 per day limit exceeded。
 const LONG_QUOTA_WINDOW_RE = /free-models-per-day|(?:^|[^a-z])(?:per[ _-]?(?:day|week|month)|daily|weekly|monthly|perday)(?:[^a-z]|$)|\/\s*(?:day|week|month)\b/i
-// 兼容层偶发的 400：DEGRADED function / Function call is missing a thought_signature。
-// 这类不是用户请求内容有问题，换同池下个账号/模型常能直接成功；其余 400 仍原样透传。
-const PROVIDER_400_RETRY_RE = /degraded function|missing(?: a)? thought[ _-]?signature/i
+// 兼容层/单家上游偶发的 400：DEGRADED function、missing thought_signature、SenseNova 模糊 400（inference request is invalid）
+// 以及单家内容审核 400（rejected for security reasons / content safety）。换同池下个账号/模型常能直接成功；其余 400 仍原样透传。
+const PROVIDER_400_RETRY_RE = /degraded function|missing(?: a)? thought[ _-]?signature|inference request is invalid|rejected for security reasons|inappropriate input\/output|content safety|content filter/i
 // 422 也会带账户级额度文案（实测 kilo 转发 upstage：422 "... Key limit exceeded (daily limit)"）：换号+冷却；其余 422 仍走内容安全/透传分支。
 const QUOTA_422_RE = /(?:key|account|daily|monthly|weekly|usage|credit|quota|plan|billing)[ _-]?limit|(?:quota|credits?)[ _-]?(?:exceeded|exhausted)|insufficient[ _-]?(?:quota|credits?|balance)/i
 function isQuotaExhausted(status, text = '') {
@@ -3083,6 +3083,10 @@ async function selftest() {
     try { await pendingR } catch (e) { rname = e?.name }
     assert(rname === 'AbortError' && rcalls === 1 && Date.now() - t0 < 1_000, '客户端取消打断 5s 重试等待并保持 AbortError')
   }
+  // 单家上游 400（SenseNova 模糊 400 / 内容审核 400）切号重试；普通参数 400 仍透传
+  assert(shouldSwitch(400, '{"error":{"message":"inference request is invalid","type":"invalid_request_error","code":"400"}}'), 'SenseNova 模糊 400 触发切号重试')
+  assert(shouldSwitch(400, '{"message":"Inappropriate input/output rejected for security reasons","type":"invalid_request_error","code":"18"}'), '上游内容审核 400 触发切号重试')
+  assert(!shouldSwitch(400, '{"error":{"message":"temperature must be between 0 and 2","type":"invalid_request_error"}}'), '普通参数 400 不切号直接透传')
   // 请求图片压缩守卫：预算内不动、超预算确定性重编码到预算内
   await selftestImageShrink(assert)
   console.log('selftest done')
