@@ -1,0 +1,18 @@
+[Unit]
+Description=DSH Overnight 5-Stage Skill Evolution Pipeline (21:00-06:45, auto-bg, <=2 concurrency, 0 auto-publish)
+After=network-online.target dsh-auto-router.service dsh-web.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=DSH_SKILL_EVO_STATE_DIR=%h/.local/state/dsh-skill-evolution
+Environment=DSH_AUTO_EVOLUTION_MODEL=auto-bg
+Environment=DSH_AUTO_EVOLUTION_PARALLEL=2
+ExecStart=/home/sx/.local/bin/node %h/.dsh/bin/dsh-skill-evo-overnight.mjs
+TimeoutStartSec=9h45m
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+# 模板默认保持 disabled，待全量切换验收完成后再执行 systemctl --user enable --now dsh-skill-evo-overnight.timer
+WantedBy=default.target

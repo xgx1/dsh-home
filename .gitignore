@@ -168,3 +168,6 @@ rust_run/
 phone-notify/token
 pi-selfheal/
 /venvs
+!bin/dsh-mode-toggle.sh
+!bin/dsh-skill-evo-overnight.mjs
+!bin/migrate-auto-skills.mjs

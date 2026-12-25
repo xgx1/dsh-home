@@ -22,7 +22,7 @@
     "dsh-key-pool": "link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-key-pool",
     "dsh-llm-retry-schedule": "link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-llm-retry-schedule",
     "dsh-openviking-enhance": "link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-openviking-enhance",
-    "dsh-openviking-manager": "^0.9.1",
+    "dsh-openviking-manager": "link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-openviking-manager",
     "dsh-perf-mode": "link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-perf-mode",
     "dsh-scoped-input": "link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-scoped-input",
     "dsh-skill-evolve": "link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-skill-evolve",

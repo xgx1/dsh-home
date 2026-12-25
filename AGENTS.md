@@ -67,7 +67,4 @@
 
 Windows 服务与重建判据、会话监察（dsh-guard）、其他桌面观察（dsh-desktops/dsh-view）、磁盘回收、模型目录：见 ~/.dsh/README.md「运维备忘」各节。
 
-## 表达与决策默认规则（2026-12-14）
 
-- 说人话（speak-human）：默认程序员模式——结论先行、因果直说、禁官腔黑话、删防御废话；改代码/跑命令/排障/调研必须区分已验证、仅读源码推断、未实跑。task-exec 例外：最终答复不输出收尾段，只走 task_report / task_acceptance_submit。用户说「讲给外行听」→ 普通人模式（零术语 + 一次一件事 + 生活例子）；说「说人话 / 没听懂」→ speak-human 救火。架构/流程复杂或对比表超 4 行 3 列 → 优先 visual-explainer 单页 HTML。「大胆用 token」指的是分析与验证过程的投入，不改变面向用户答复的篇幅规则。
-- 选项光谱（option-spectrum）：开放方案/选型/多路线取舍 → 拍 3–4 档（保守→常规→激进→极端），末尾明确推荐；极端档写全 6 项（收益天花板、最坏翻车、隐含前提、可逆性/回滚、二阶副作用、止损底线）；按需联动 thinking-first-principles / pre-mortem / reversibility / second-order；单一事实查询、明确单步指令、已拍板执行不触发。

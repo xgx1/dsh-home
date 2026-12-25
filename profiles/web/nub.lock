@@ -69,8 +69,8 @@ importers:
         specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-openviking-enhance
         version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-openviking-enhance
       dsh-openviking-manager:
-        specifier: ^0.9.1
-        version: 0.9.1(@openviking/dsh-memory-plugin@mnt+Storage+projects+MyAI-refactor+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin)
+        specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-openviking-manager
+        version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/dsh-openviking-manager
       dsh-perf-mode:
         specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-perf-mode
         version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-perf-mode
@@ -104,36 +104,3 @@ importers:
       dsh-voice-target:
         specifier: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-voice-target
         version: link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/plugins/dsh-voice-target
-
-packages:
-
-  acorn@8.19.0:
-    resolution: {integrity: sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw==}
-    engines: {node: '>=0.4.0'}
-    hasBin: true
-
-  dsh-openviking-manager@0.9.1:
-    resolution: {integrity: sha512-6wXndaJRkh59Z0t3m/9mzcj+MGZgin1ns6Z7hzXekL58iPjJ/lPqnrGOVhvIREhnqPG3rIhw6EWSLVYpPBNehQ==}
-    engines: {dsh: '>=0.2.2-rc.1', node: '>=22'}
-    peerDependencies:
-      '@deepseek-ai/cordis': '>=4.0.2'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.2-rc.1'
-      '@deepseek-ai/dsh-client-ui-plugin-manager': '>=0.2.2-rc.1'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.2-rc.1'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.2-rc.1'
-      '@deepseek-ai/dsh-host-webserver': '>=0.2.2-rc.1'
-      '@openviking/dsh-memory-plugin': '>=0.5.29'
-      react: ^18.3.1 || ^19.3.1
-    peerDependenciesMeta:
-      '@openviking/dsh-memory-plugin':
-        optional: true
-
-snapshots:
-
-  acorn@8.19.0: {}
-
-  dsh-openviking-manager@0.9.1(@openviking/dsh-memory-plugin@mnt+Storage+projects+MyAI-refactor+dsh-extensions+vendor+OpenViking+examples+dsh-memory-plugin):
-    dependencies:
-      acorn: 8.19.0
-    optionalDependencies:
-      '@openviking/dsh-memory-plugin': link:/mnt/Storage/projects/MyAI-refactor/dsh-extensions/vendor/OpenViking/examples/dsh-memory-plugin
