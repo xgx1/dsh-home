@@ -358,3 +358,8 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
 - 所有模型（任何项目/工具加载的）一律存放在 `~/.model/<工具或项目名>/`；工具或项目原本的位置只留软链接指回 `~/.model`，实体不入库、不重复拷贝；同一模型的不同量化/版本只保留实际在用的一份（以运行进程、`/proc/<pid>/cwd` 与配置里的引用为准，不靠猜）。
 - 例外（迁不动）：fcitx vinput 的 sherpa-onnx ASR 在 `~/.local/share/vinput/models/`。
 - 本机当前没有本地大模型（2026-10-15 弃用并清空配置）。要重用得先重下权重按上面约定落 `~/.model/`，再往 profile 的 `llm-pi-ai` provider 表加条目。
+
+### Node 28 实验版与 esbuild（2026-12-27）
+
+- 本机 node 是 `v28.0.0-v8exp-temporal`（带 prerelease 后缀），esbuild 只接受纯 `X.Y.Z` 目标版本号，直接报 `Invalid version`。
+- 修法是在调用方归一化：`node${process.versions.node.replace(/[-+].*$/, "")}`。`deepseek-harness` 的 `tsx@4.23.16` 已走 `nub patch`（`patches/tsx@4.23.16.patch` + `patchedDependencies`）；OpenViking `web-studio` 的 `tsx` 与 `vite@7`（bundleConfigFile）是直接改 `node_modules`（npm 重装会丢，升 vite 8 或上游修复后即可去掉）。
