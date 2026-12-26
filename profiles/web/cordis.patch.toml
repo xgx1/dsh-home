@@ -537,6 +537,10 @@ maxDepth = "provider-managed"
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
 
+[entry.insert.config.plugins.config]
+mode = "timed"
+timeout = 1800
+
 [[entry.insert.config.plugins]]
 id = "tool-web"
 name = "@deepseek-ai/dsh-tool-web"
@@ -559,13 +563,6 @@ name = "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native"
 disabled = true
 
 
-[[entry.insert.config.plugins]]
-id = "task-manager-general-tools"
-name = "dsh-task-manager/tools"
-
-[entry.insert.config.plugins.config]
-role = "general"
-
 # 2026-12-17：受控桌面输入/观察（dsh-scoped-input，不依赖 computerUse 单例；任务台各预设与 all 都挂）。
 
 [[entry.insert.config.plugins]]
@@ -575,7 +572,7 @@ name = "dsh-scoped-input"
 # ── 任务台统一两层管理器 + 全功能执行会话（ADR-0017，2026-12-05）────────────
 # 大管理器：全局唯一路由，用 task_dispatch 派给对应项目的项目管理器。
 # 项目管理器：按项目隔离，自主用 task_refactor 重构项目编排图（功能目标圈 + 中途/最终验收圈 + 去重合并与插队重排）、拆成多执行对话并按依赖自动流转，支持按任务自动选模。
-# 执行会话：挂载与 preset-all 完整等价的全部工作工具 + 执行面任务工具（role = exec）。
+# 执行会话：挂载与 preset-all 完整等价的全部工作工具（不再挂任务台工具；任务台工具只在 大管理器/项目管理器）。
 
 [[entry]]
 [[entry.insert]]
@@ -803,6 +800,10 @@ backgroundMode = "continuable"
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
 
+[entry.insert.config.plugins.config]
+mode = "timed"
+timeout = 1800
+
 [[entry.insert.config.plugins]]
 id = "tool-web"
 name = "@deepseek-ai/dsh-tool-web"
@@ -818,13 +819,6 @@ name = "@dsh-external/dsh-blender-plugin"
 
 # 注：cua-driver-native 注册宿主级单实例 provider，多执行会话并发挂载会报 already registered，故不挂入 task-exec
 disabled = true
-
-[[entry.insert.config.plugins]]
-id = "task-exec-tools"
-name = "dsh-task-manager/tools"
-
-[entry.insert.config.plugins.config]
-role = "exec"
 
 
 [[entry.insert.config.plugins]]
@@ -884,6 +878,7 @@ name = "@deepseek-ai/dsh-agent-default-model"
 [entry.config]
 provider = "auto-router"
 model = "auto"
+reasoningEffort = "low"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -1200,6 +1195,10 @@ toolName = "subagent_fork"
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
 
+[entry.config.plugins.config]
+mode = "timed"
+timeout = 1800
+
 [[entry.config.plugins]]
 id = "tool-todo"
 name = "@deepseek-ai/dsh-tool-todo"
@@ -1393,6 +1392,10 @@ toolName = "subagent_fork"
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
 
+[entry.config.plugins.config]
+mode = "timed"
+timeout = 1800
+
 [[entry.config.plugins]]
 id = "tool-todo"
 name = "@deepseek-ai/dsh-tool-todo"
@@ -1570,6 +1573,10 @@ toolName = "subagent_fork"
 [[entry.config.plugins]]
 id = "tool-ask-user"
 name = "@deepseek-ai/dsh-tool-ask-user"
+
+[entry.config.plugins.config]
+mode = "timed"
+timeout = 1800
 
 [[entry.config.plugins]]
 id = "tool-todo"
