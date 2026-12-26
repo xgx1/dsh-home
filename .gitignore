@@ -171,3 +171,10 @@ pi-selfheal/
 !bin/dsh-mode-toggle.sh
 !bin/dsh-skill-evo-overnight.mjs
 !bin/migrate-auto-skills.mjs
+
+# ── 本机运行态（不入库，2026-12-27） ───────────────────────────────────────
+# dsh-blender 插件的运行目录：python venv / 日志 / jobs / sessions
+/dsh-blender/
+# 运行时生成的 dsh 运行时目录与 tmp 软链
+/runtime/
+/tmp
