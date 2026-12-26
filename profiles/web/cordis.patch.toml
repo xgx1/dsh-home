@@ -132,6 +132,16 @@ provider = "fork"
 toolName = "subagent_fork"
 backgroundMode = "one-shot"
 
+# ── 用户要求（2026-12-26）：智能体团队协作默认开启 ─────────────────────────
+# 新根会话（含普通分叉）在首个模型步骤前自动保存 team/mode = 开启；已有选择与恢复会话不受影响。
+# patch 整行替换 config，必须连同 base 的 maxTasks 一起写。
+[[entry]]
+id = "agent-team"
+
+[entry.config]
+maxTasks = 256
+defaultEnabled = true
+
 # ── 用户要求关闭（2026-08-23）：精简能力面 ─────────────────────────────
 # 关闭：会话日志导出 / Ralph 循环 / 审批 seam / read-before-edit 强制策略 /
 # GUI plan 模式。（目标系统全套与 GUI 目标栏已于 2026-09-25 恢复，见下。）
