@@ -470,6 +470,7 @@ name = "@deepseek-ai/dsh-command-goal"
 [[entry.insert.config.plugins]]
 id = "tool-goal"
 name = "@deepseek-ai/dsh-tool-goal"
+disabled = true
 
 [[entry.insert.config.plugins]]
 id = "compaction"
@@ -746,6 +747,7 @@ name = "@deepseek-ai/dsh-command-goal"
 [[entry.insert.config.plugins]]
 id = "tool-goal"
 name = "@deepseek-ai/dsh-tool-goal"
+disabled = true
 
 [[entry.insert.config.plugins]]
 id = "compaction"
@@ -1121,6 +1123,7 @@ name = "@deepseek-ai/dsh-command-goal"
 [[entry.config.plugins]]
 id = "tool-goal"
 name = "@deepseek-ai/dsh-tool-goal"
+disabled = true
 
 [[entry.config.plugins]]
 id = "planning"
@@ -1313,6 +1316,7 @@ name = "@deepseek-ai/dsh-command-goal"
 [[entry.config.plugins]]
 id = "tool-goal"
 name = "@deepseek-ai/dsh-tool-goal"
+disabled = true
 
 [[entry.config.plugins]]
 id = "planning"
@@ -1490,6 +1494,7 @@ name = "@deepseek-ai/dsh-command-goal"
 [[entry.config.plugins]]
 id = "tool-goal"
 name = "@deepseek-ai/dsh-tool-goal"
+disabled = true
 
 [[entry.config.plugins]]
 id = "planning"
