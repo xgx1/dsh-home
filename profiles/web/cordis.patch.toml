@@ -193,6 +193,11 @@ disabled = true
 id = "ui-plan"
 disabled = true
 
+# 2026-12-27: 关闭交付物文件链接指南段（ui:deliverable-file-references，约 363 token）
+[[entry]]
+id = "deliverable-file-references"
+disabled = true
+
 # 顺手关闭：OTel 遥测管道（默认 DISABLED 不发送，但整体移除更干净）
 [[entry]]
 id = "session-telemetry-otel"
@@ -1006,12 +1011,12 @@ env = { FREEHAND_HOME = "/home/sx/.local/state/freehand-home" }
 id = "openviking-memory-runtime"
 
 [entry.config]
-profileTokenBudget = 1500
+profileTokenBudget = 800
 skillCatalog = false
 skillCatalogTokenBudget = 300
-recallTokenBudget = 600
-recallMaxTokens = 600
-recallMaxContentChars = 250
+recallTokenBudget = 400
+recallMaxTokens = 400
+recallMaxContentChars = 150
 
 
 
