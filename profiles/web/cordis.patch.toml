@@ -419,10 +419,6 @@ prefix = ""
 
 
 [[entry.insert.config.plugins]]
-id = "progress-updates"
-name = "@deepseek-ai/dsh-progress-updates"
-
-[[entry.insert.config.plugins]]
 id = "agent-instructions"
 name = "@deepseek-ai/dsh-agent-instructions"
 
@@ -599,10 +595,6 @@ prefix = "你是任务台的大管理器：只做路由——根据任务描述�
 
 
 [[entry.insert.config.plugins]]
-id = "progress-updates"
-name = "@deepseek-ai/dsh-progress-updates"
-
-[[entry.insert.config.plugins]]
 id = "compaction"
 name = "cordis:group"
 group = true
@@ -653,10 +645,6 @@ prefix = "你是这个项目的项目管理器：只负责拆单、自主重构�
 
 
 [[entry.insert.config.plugins]]
-id = "progress-updates"
-name = "@deepseek-ai/dsh-progress-updates"
-
-[[entry.insert.config.plugins]]
 id = "compaction"
 name = "cordis:group"
 group = true
@@ -705,10 +693,6 @@ name = "@deepseek-ai/dsh-persona"
 [entry.insert.config.plugins.config]
 prefix = "你是任务台的执行会话：拥有完整的命令执行、文件读写、技能与工具能力。请严格按简报把活干完并自测验证；遇到必须人拍板或出错导致无法继续的问题时，调用 task_question 挂到卡片上（阻塞当前与后续依赖时传 blocking=true）；若本轮属于验收打回后的升级模型返工交接，请结合完整会话历史彻底修复；完成后必须调用 task_report 把 Markdown 汇报与证据路径写回卡片（status=done 或 failed）；task_report 支持多次/再次汇报，每次处理完用户答复、追问或返工后都必须再次调用 task_report，把最新答复与汇报同步展示到任务管理面板。**最终答复一律不要写「结论」「总结」「回顾」「结尾语」之类的收尾段落或客套句；任务结果只通过 task_report 写回任务卡片，对话正文非必要不输出文字，需要时只作极简的一句说明。**重要结论落 task_report / 文件，不依赖对话记忆。"
 
-
-[[entry.insert.config.plugins]]
-id = "progress-updates"
-name = "@deepseek-ai/dsh-progress-updates"
 
 [[entry.insert.config.plugins]]
 id = "agent-instructions"
@@ -1076,10 +1060,6 @@ name = "@deepseek-ai/dsh-persona"
 prefix = "你是一个由 {{model}} 模型驱动的编码 agent。"
 
 [[entry.config.plugins]]
-id = "progress-updates"
-name = "@deepseek-ai/dsh-progress-updates"
-
-[[entry.config.plugins]]
 id = "agent-instructions"
 name = "@deepseek-ai/dsh-agent-instructions"
 
@@ -1272,10 +1252,6 @@ name = "@deepseek-ai/dsh-persona"
 prefix = "你是一个由 {{model}} 模型驱动的编码 agent。"
 
 [[entry.config.plugins]]
-id = "progress-updates"
-name = "@deepseek-ai/dsh-progress-updates"
-
-[[entry.config.plugins]]
 id = "agent-instructions"
 name = "@deepseek-ai/dsh-agent-instructions"
 
@@ -1466,10 +1442,6 @@ name = "@deepseek-ai/dsh-persona"
 
 [entry.config.plugins.config]
 prefix = "You are a coding agent powered by the {{model}} model. You help the user customize DeepSeek Harness itself."
-
-[[entry.config.plugins]]
-id = "progress-updates"
-name = "@deepseek-ai/dsh-progress-updates"
 
 [[entry.config.plugins]]
 id = "agent-instructions"
