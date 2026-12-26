@@ -189,13 +189,14 @@ def do_action(payload):
 
 PAGE = Template('''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DSH 观察台</title>
 <style>
 :root{--bg:#0f1115;--card:#171a21;--line:#262b36;--fg:#e6e9ef;--dim:#8b93a1;--acc:#4c9aff;--ok:#3fb950;--warn:#d29922}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 -apple-system,"Segoe UI","Noto Sans CJK SC",sans-serif}
 a{color:var(--acc)}
-header{position:sticky;top:0;z-index:5;display:flex;gap:14px;align-items:center;padding:10px 16px;background:#12151c;border-bottom:1px solid var(--line)}
+ header{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:10px 16px;background:#12151c;border-bottom:1px solid var(--line)}
 header h1{font-size:15px;margin:0;font-weight:600}
 .pill{padding:1px 8px;border:1px solid var(--line);border-radius:99px;color:var(--dim);font-size:12px}
 .pill.ok{color:var(--ok);border-color:#1f3d26}
@@ -206,14 +207,14 @@ button.primary{background:#173a63;border-color:#2b5f9e}
 main{padding:14px 16px 40px;max-width:1800px;margin:0 auto}
 section{margin-bottom:18px}
 h2{font-size:13px;color:var(--dim);font-weight:600;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
 .card.focused{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
 .card img{width:100%;height:190px;object-fit:cover;object-position:top left;background:#0b0d11;cursor:zoom-in;display:block}
 .card .meta{padding:8px 10px;display:flex;flex-direction:column;gap:4px}
 .card .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card .s{color:var(--dim);font-size:12px;display:flex;gap:8px;flex-wrap:wrap}
-.card .row{display:flex;gap:6px;margin-top:4px}
+ .card .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .badge{font-size:11px;padding:0 6px;border-radius:4px;background:#202634;color:var(--dim)}
 .badge.f{background:#173a63;color:#9cc7ff}
 .badge.ws{background:#232b1f;color:#a6d189}
@@ -240,7 +241,29 @@ td.dim{color:var(--dim)}
 .card.desk.click img{cursor:crosshair}
 .card.desk button.win{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card.desk button.win.f{border-color:var(--acc);color:#9cc7ff}
-.card.desk input{background:#0d1015;border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:4px 8px;font-size:12px}
+ .card.desk input{flex:1 1 120px;min-width:0;background:#0d1015;border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:4px 8px;font-size:12px}
+ #events{overflow-x:auto}
+
+/* Phone viewport (the DSH panel embeds this page in an iframe): the header
+   wraps instead of squeezing its pills into vertical text, and every control
+   reaches a 44px touch target. */
+@media (max-width:720px){
+  body{font-size:14px}
+ header{padding:8px 10px;gap:6px 10px}
+  header h1{font-size:16px}
+  .pill{font-size:11px;max-width:100%}
+  .pill[style]{margin-left:0!important}
+  main{padding:10px 10px 32px}
+  h2{font-size:12px}
+  button{min-height:44px;padding:8px 12px;font-size:13px}
+  .chip{font-size:13px}
+  .card img{height:auto;max-height:190px}
+  .card.desk img{height:auto;max-height:230px}
+  .card.desk button.win{max-width:calc(50% - 4px)}
+  .strip figure,.strip img{width:150px}
+  .strip img{height:88px}
+  .card .row{gap:8px}
+}
 </style></head>
 <body>
 <header>
