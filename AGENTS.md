@@ -11,13 +11,12 @@
 - ~/.dsh 是 git 仓库（main → xgx1/dsh-home），只跟踪配置层；密钥与运行时数据永不入库（排除清单见 ~/.dsh/README.md）。
 - 只有一个 DSH home ~/.dsh；隔离开发用临时 git worktree，用完删。失效软链用 `find ~/.dsh/profiles/node_modules -xtype l` 查。
 
-## 并行取全信息与 token 使用观（2026-12-18）
+## 并行取全信息（2026-12-18）
 
 - 读：同一 run_code 内独立读/检索 Promise.all；不重复读同一份内容。
 - 命令：互不依赖的只读/探测命令用 tools.bash({run_in_background:true}) 一次发出，再 job_output({wait:true}) 收；大输出重定向到 ~/.dsh/tmp/*.log，方便回看尾部与全文。
 - 输出：run_code 里先筛出关键结果再展示；需要完整证据时保留到文件或汇报，不为少输出而丢证据。
-- 边界：需看全文才能判断的照旧读全；上下文压缩交给宿主内置压缩（compaction-basic），重要结论写入 timeline / task_report / 文件，不依赖对话记忆。
-- **Token 使用观（2026-12-18）**：鼓励大胆用足 token，不要为省 token 缩手缩脚。复杂任务要广泛检索、多方案对照、充分推演、逐项自检、写足证据与文档，产出更多过程与努力而不是精简。上下文预算不由你省：不因「怕费 token」跳过步骤、少读文件、省略验证或以摘要代替证据。大胆用 token 指推理、验证与产物的过程投入，不等于编造、不复核对或啰嗦用户答复——面向用户的答复仍按 speak-human 与既有规则（用户要求简洁时简洁；任务台执行会话按 task-exec 不写结尾总结）。
+- 边界：需看全文才能判断的照旧读全；上下文压缩交给宿主内置压缩（compaction-basic），重要结论写入 task_report / 文件，不依赖对话记忆。
 
 ## 代码索引与检索（必须遵守）
 
