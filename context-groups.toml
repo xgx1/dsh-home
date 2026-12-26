@@ -91,6 +91,7 @@ skills = [
   "ai-model-service-selection",
   "credential-authorization-boundaries",
   "storage-config-defaults",
+  "byted-supabase",
 ]
 skill_roots = [
   "/mnt/Storage/projects/MyAI/dsh-extensions/skills/obra-superpowers",
@@ -271,6 +272,7 @@ skills = [
   "qmd",
   "recap",
   "writing-functional-docs",
+  "office",
 ]
 skill_roots = [
   "/mnt/Storage/projects/MyAI/dsh-extensions/skills/visual-explainer",
@@ -287,6 +289,11 @@ skills = [
   "install-dsh-skills-catalog",
   "installing-dsh-extensions",
   "memory-oversize-maintenance",
+  "openviking-memory",
+  "openviking-rule-search",
+  "openviking-skills",
+  "ov-experience-memory",
+  "ov-memory-doctor",
 ]
 
 # ===== 14. desktop-ops — Linux 桌面、代理、硬件与后台窗口控制 =====
@@ -345,6 +352,7 @@ skills = [
   "scanned-doc-ocr-extraction",
   "screenshot-intake-normalize",
   "video-transcribe-cn-env",
+  "byted-mediakit-*",
 ]
 
 # ===== 16a. browser — 网页自动化（ego_* 按需门控） =====
@@ -353,6 +361,7 @@ id = "browser"
 name = "浏览器自动化"
 description = "通过 ego-browser 浏览网页、抓取快照、填表点击、等待响应与处理人工验证（加载后释放全部 ego_* 工具）。"
 tools = ["ego_*"]
+skills = ["byted-util-ark-cua"]
 
 # ===== 16b. reverse-eng — 逆向工程与安全分析 =====
 [[groups]]
