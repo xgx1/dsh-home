@@ -58,7 +58,7 @@ skills = [
 [[groups]]
 id = "code-search"
 name = "代码检索与图谱"
-description = "XERJ 代码检索 + CBM 代码知识图谱；非单文件小改前必须加载。"
+description = "XERJ 查文本/定义/引用、CBM 查调用链/架构与图谱；非单文件小改前必须加载。"
 skills = [
   "cbm-graph-first",
   "graph-query-first-prompt",
@@ -359,7 +359,7 @@ skills = [
 [[groups]]
 id = "browser"
 name = "浏览器自动化"
-description = "ego-browser 网页自动化（抓取、填表点击等，释放 ego_* 工具）。"
+description = "ego-browser 网页自动化（抓取、填表点击等，释放 ego_* 工具）；访问网页优先 ego。"
 tools = ["ego_*"]
 skills = ["byted-util-ark-cua"]
 
