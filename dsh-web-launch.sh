@@ -10,10 +10,10 @@ source "$HOME/.dsh/dsh-env.sh"
 # 此前每个进程随机生成、只打一行到 journal；journal 轮转很快（10:10 已被清到当天 10:10 起），
 # dsh-watch 值守脚本抓不到 token，就开始报 no token for prod、不再审计会话。
 export DSH_WEB_TOKEN="$(cat "$HOME/.dsh/.web-token")"
-# 2026-12-27：回到系统 Node（v26）；自建 v28 预览版同样无法启动 PTC worker，根因是
-# bin.ts 误设 process.pkg，已由 apps/cli/src/bin.ts 的 Bun 编译检测修复。
-NODE_RUNTIME=/usr
-export PATH="$NODE_RUNTIME/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+# 2026-12-27：运行时切到 Bun（DSH 已在 Bun 1.4.5 下跑通 web/headless）。
+# 系统 Node 仅保留给不认 Bun 的工具链，dsh-web 本体不再用它。
+BUN_RUNTIME=/usr
+export PATH="$BUN_RUNTIME/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 # 2026-12-17 P0-1：固定生产桌面环境（wayland-1 / :0 / 活着的 niri.wayland-1.*.sock）。
 # 不再用 ${VAR:-默认} 继承：被 BASH_ENV 钩子污染时那个默认不会生效（实测 wayland-5 被留下）。
 # 生产桌面 socket 没就绪会 fail loud（非 0 → 退出 3，systemd 每 3s 重启重试）。
@@ -40,7 +40,8 @@ if [ -d /mnt/Storage/tmp ] && [ -w /mnt/Storage/tmp ]; then
 fi
 # P0-1：只从这一行开始给子 bash（tool-bash / terminal）导钩子；dsh-web 进程 env 带 BASH_ENV 是刻意的。
 export BASH_ENV="$HOME/.dsh/bin/agent-shell-env.sh"
-# 2026-12-23：11:13 dsh-web Node 堆 OOM（MemoryPeak≈4.8GiB，默认 V8 heap≈4.1GiB）→ 显式 8GiB 堆上限。
-#   指针压缩构建会把上限钳到 4GiB（实测启动即 OOM），所以用非指针压缩的 v8exp-temporal。
-export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=8192"
-exec "$NODE_RUNTIME/bin/node" "$HOME/.local/bin/dsh" web --port 10001 --no-open
+# 2026-12-23：11:13 dsh-web Node 堆 OOM → 8GiB 堆上限。
+# 2026-12-27：Bun 不认 NODE_OPTIONS 的 --max-old-space-size（实测接受但忽略），
+#   JSC 的等价物是 BUN_JSC_forceRAMSize（字节），取同一个 8GiB。
+export BUN_JSC_forceRAMSize=8589934592
+exec "$BUN_RUNTIME/bin/bun" "$HOME/.local/bin/dsh" web --port 10001 --no-open
