@@ -54,7 +54,7 @@ function exitForRestart(msg){
 process.on('unhandledRejection', e => { try { log('ERROR', 'unhandledRejection: ' + (e?.stack || e)) } catch {} process.exit(1) })
 process.on('uncaughtException', e => { try { log('ERROR', 'uncaughtException: ' + (e?.stack || e)) } catch {} process.exit(1) })
 
-const UNITS = ['dsh-web','lizi-dsh','lizi-openviking','cua-driver','dsh-auto-router','lizi-auto-router','dsh-view','openviking-server','llama-rerank','codebase-memory','livekit','find-work-site','hgame-web']
+const UNITS = ['dsh-web','lizi-dsh','lizi-openviking','cua-driver','dsh-view','openviking-server','llama-rerank','codebase-memory','livekit','find-work-site','hgame-web']
 const UNIT_PORT = { 'dsh-web': 10001, 'lizi-dsh': 10002, 'dsh-auto-router': 10003, 'lizi-auto-router': 10004, 'dsh-view': 10005, 'openviking-server': 10006, 'lizi-openviking': 10013, 'codebase-memory': 10010 }
 const PORTS = [10000, 10001, 10002, 10003, 10004, 10005, 10006, 10010, 10013]
 
