@@ -10,9 +10,9 @@ source "$HOME/.dsh/dsh-env.sh"
 # 此前每个进程随机生成、只打一行到 journal；journal 轮转很快（10:10 已被清到当天 10:10 起），
 # dsh-watch 值守脚本抓不到 token，就开始报 no token for prod、不再审计会话。
 export DSH_WEB_TOKEN="$(cat "$HOME/.dsh/.web-token")"
-# 2026-12-24：node/npm/npx 换成自建预览版（Temporal + full-ICU + LTO + V8 实验优化，tag v8exp-temporal）。
-# 不开指针压缩：4GiB cage 会让需要 8GiB 堆的 dsh-web 启动即 OOM；PATH 预置它就位，dsh 与子进程都用新 Node。
-NODE_RUNTIME=/home/sx/.local/share/node-runtime/node-v28.0.0-nightly202612231083142e48-v8exp-temporal-linux-x64
+# 2026-12-27：回到系统 Node（v26）；自建 v28 预览版同样无法启动 PTC worker，根因是
+# bin.ts 误设 process.pkg，已由 apps/cli/src/bin.ts 的 Bun 编译检测修复。
+NODE_RUNTIME=/usr
 export PATH="$NODE_RUNTIME/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 # 2026-12-17 P0-1：固定生产桌面环境（wayland-1 / :0 / 活着的 niri.wayland-1.*.sock）。
 # 不再用 ${VAR:-默认} 继承：被 BASH_ENV 钩子污染时那个默认不会生效（实测 wayland-5 被留下）。
