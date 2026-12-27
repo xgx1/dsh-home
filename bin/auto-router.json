@@ -46,7 +46,7 @@
   },
   "pools": {
     "ocgo": {
-      "label": "OpenCode Go（2 个 org：ocgo-2/ocgo-4）",
+      "label": "OpenCode Go（3 个 org：ocgo-2/ocgo-4/ocgo-5）",
       "maxConcurrent": 28,
       "members": [
         {
@@ -66,6 +66,16 @@
           "keyRef": "OPENCODE_GO_API_KEY_4",
           "model": "deepseek-v4.1-flash",
           "maxConcurrent": 20,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
+        },
+        {
+          "id": "ocgo-5",
+          "label": "opencode-go-cli",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_API_KEY",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 8,
           "aaScore": 40.6424255197576,
           "contextWindow": 1000000
         }
