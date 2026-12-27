@@ -1652,3 +1652,12 @@ name = "@deepseek-ai/dsh-client-ui-settings"
 
 [entry.config]
 enabled = false
+
+# PTC workers run under the host Bun binary with the inherited fd-7 control channel (Bun adapter in
+# subprocess control.ts); pin the carrier explicitly instead of relying on process.execPath.
+[[entry]]
+id = "ptc-runtime"
+
+[entry.config.launch]
+kind = "node-script"
+executable = "/usr/bin/bun"
