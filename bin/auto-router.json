@@ -23,10 +23,6 @@
     "models": [],
     "members": [
       {
-        "id": "odgo-2",
-        "reason": "2026-12-22 实测上游 402 insufficient_balance（first_recharge_required，工作区需首次充值）；充值或换可用 key 后再删除本项并重载"
-      },
-      {
         "id": "google-ai-studio--gemini_4_helium",
         "reason": "2026-12-22 复测仍 429 quota exceeded；临时隔离至 Google 配额重置"
       },
@@ -46,9 +42,19 @@
   },
   "pools": {
     "ocgo": {
-      "label": "OpenCode Go（3 个 org：ocgo-2/ocgo-4/ocgo-5）",
-      "maxConcurrent": 28,
+      "label": "OpenCode Go（5 个 org：ocgo-1/ocgo-2/ocgo-3/ocgo-4/ocgo-5）",
+      "maxConcurrent": 68,
       "members": [
+        {
+          "id": "ocgo-1",
+          "label": "opencode-go",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_GO_API_KEY",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 20,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
+        },
         {
           "id": "ocgo-2",
           "label": "opencode-go-2",
@@ -56,6 +62,16 @@
           "keyRef": "OPENCODE_GO_API_KEY_2",
           "model": "deepseek-v4.1-flash",
           "maxConcurrent": 8,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
+        },
+        {
+          "id": "ocgo-3",
+          "label": "opencode-go-3",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_GO_API_KEY_3",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 20,
           "aaScore": 40.6424255197576,
           "contextWindow": 1000000
         },
