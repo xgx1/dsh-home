@@ -1,0 +1,4 @@
+- id: ui-cua
+  name: "@deepseek-ai/dsh-cua"
+  config:
+    enabled: true

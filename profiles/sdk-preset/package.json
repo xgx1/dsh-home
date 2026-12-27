@@ -1,0 +1,16 @@
+{
+  "name": "dsh-profile-sdk-preset",
+  "private": true,
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.4"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-sdk-app",
+        "@deepseek-ai/dsh-sdk-preset"
+      ]
+    }
+  }
+}

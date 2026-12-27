@@ -1,0 +1,14 @@
+{
+  "name": "dsh-profile-cua-mcp",
+  "private": true,
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.4"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-cua-mcp"
+      ]
+    }
+  }
+}

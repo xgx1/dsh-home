@@ -1,0 +1,14 @@
+{
+  "name": "dsh-profile-sdk-minimal",
+  "private": true,
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.4"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-sdk-minimal"
+      ]
+    }
+  }
+}
