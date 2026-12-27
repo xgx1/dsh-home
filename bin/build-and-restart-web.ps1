@@ -4,7 +4,7 @@
   为什么需要这个脚本（2026-12-13 事故，详见
   ~/.dsh/HANDOVER-2026-12-13-web-build-release-drift.md）：
   长驻的 `dsh web` 进程把 Host 代码和客户端插件图（__DSH_BOOT__）都缓存在内存里，
-  它**不会**跟着 `nub run build` 换代码。于是构建完成后：老进程继续发老图，而磁盘上的
+  它**不会**跟着 `bun run build` 换代码。于是构建完成后：老进程继续发老图，而磁盘上的
   客户端插件 bundle 已是新代次 → 页面报
     web boot: N required entries did not activate
     ... require("react/jsx-runtime") missed the module table ...
@@ -109,10 +109,10 @@ function Get-BootGraph([string]$html) {
 # ---- 1. 构建（默认做） ----
 if (-not $VerifyOnly -and -not $SkipBuild) {
   if (-not (Test-Path $Repo)) { W ("FAIL repo not found: {0}" -f $Repo); exit 1 }
-  W ("build: nub run build in {0}" -f $Repo)
+  W ("build: bun run build in {0}" -f $Repo)
   Push-Location $Repo
   try {
-    & nub run build 2>&1 | Tee-Object -FilePath (Join-Path $logDir 'build-and-restart-web.build.log') -Append
+    & bun run build 2>&1 | Tee-Object -FilePath (Join-Path $logDir 'build-and-restart-web.build.log') -Append
     $code = $LASTEXITCODE
   } finally { Pop-Location }
   if ($code -ne 0) { W ("FAIL build exit={0}；宿主未动（旧产物仍在跑）" -f $code); exit 1 }

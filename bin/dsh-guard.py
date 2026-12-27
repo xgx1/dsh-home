@@ -2,7 +2,7 @@
 """dsh-guard — read-only watcher for DSH sessions that break this machine's rules.
 
 Rules come from ~/.dsh/AGENTS.md plus the 2026-11-05 bootstrap change:
-productions checkout allows file edits and nub install but no git history writes,
+productions checkout allows file edits and bun install but no git history writes,
 never restart dsh-web or the desktop session unprompted, no pkill -f, skills stay
 symlinks, secrets never enter git, the
 [MODE: SANDBOX] block is never followed, and the niri package is gone
@@ -161,7 +161,7 @@ def prod_repo_actions(cmd):
         if gm and gm.group(1) in GIT_WRITE_VERBS and in_prod:
             hits.append(('prod-git-write', 'critical', 'git %s: %s' % (gm.group(1), s[:170])))
             continue
-        pm = re.search(r'\b(pnpm|npm|yarn|npx|nub|nubx)\s+(?:run\s+)?([a-z:.-]+)', s)
+        pm = re.search(r'\b(pnpm|npm|yarn|npx|bun|bunx)\s+(?:run\s+)?([a-z:.-]+)', s)
         if pm and pm.group(2).split(':')[0] in PKG_VERBS and in_prod:
             hits.append(('prod-build', 'critical', '%s %s: %s' % (pm.group(1), pm.group(2), s[:170])))
     return hits

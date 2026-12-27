@@ -12,7 +12,7 @@
 | `AGENTS.md` | 用户级全局规则，每个新会话启动时注入 |
 | `settings.yaml` | 模型路由、权限预设、压缩策略等全局设置 |
 | `.agent-presets/` | 自建 agent preset 文件（只剩 `simple`；当前 harness 已不再加载该目录，只作存档） |
-| `profiles/web/` | 各 profile 的 composition：`cordis.toml` + `cordis.patch.toml` + `package.json` + `nub.lock` + `.npmrc` |
+| `profiles/web/` | 各 profile 的 composition：`cordis.toml` + `cordis.patch.toml` + `package.json` + `.npmrc` |
 | `dsh-env.sh` / `dsh-web-launch.sh` | 启动脚本，被 `dsh-web.service` 调用 |
 | `keys.example.yaml` | 凭据模板（**只有键名与格式说明，没有值**） |
 
@@ -26,7 +26,7 @@
 | `storages/` `task-manager/` | 全是本机绝对路径的本机状态，跨设备会互相覆盖 |
 | `skills/` | 根目录下的技能**全是软链**（数量随源仓变化，别当常数；2026-12-16 瘦身后约 360 条），由 `dsh-extensions/install-skill.sh` 从仓库外部生成。注意 `.gitignore` 里写的是 `/skills/`（锚定根目录）——`.agent-presets/*/skills/` 是 preset 自带的技能，属于要跟踪的内容，别把它一起吞掉 |
 | `bin/hypr-place` `evolve/` | 本机专属（前者依赖 Hyprland；后者含 `rubric.key`）。`bin/` 已按 `bin/*` 整体忽略，只反选上面两个可移植脚本 |
-| `profiles/*/node_modules/` | 依赖产物，靠 `nub install` 重建 |
+| `profiles/*/node_modules/` | 依赖产物，靠 `bun install` 重建 |
 
 判断标准只有一条：**这台设备独有的状态，不属于这个仓库。**
 
@@ -38,7 +38,7 @@
 "@changfenhuang/dsh-genui": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/vendor/dsh-genui"
 ```
 
-**这两个文件两台机器不能共用一份**：Linux 侧是 `/mnt/Storage/projects-legacy/MyAI`，Windows 侧是 `C:\Users\Admin\Project\MyAI`；拉到另一台后按本机实际路径改一次 `profiles/web/{package.json,nub.lock}`（2026-12-14 起配置层一律写实际路径，不再依赖 `~/projects` 软链）。
+**这两个文件两台机器不能共用一份**：Linux 侧是 `/mnt/Storage/projects-legacy/MyAI`，Windows 侧是 `C:\Users\Admin\Project\MyAI`；拉到另一台后按本机实际路径改一次 `profiles/web/{package.json,.npmrc}`（2026-12-14 起配置层一律写实际路径，不再依赖 `~/projects` 软链）。
 
 ### 旧路径兼容软链（只给老会话看，不是配置依赖）
 
@@ -73,7 +73,7 @@ cd ~/.dsh && git init -b main && git remote add origin https://github.com/xgx1/d
 git fetch origin && git checkout -f main
 
 # 3. 重建 profile 依赖（link: 指向刚备好的 dsh-extensions）
-cd ~/.dsh/profiles/web && nub install
+cd ~/.dsh/profiles/web && bun install
 mkdir -p patches        # 空目录不进 git，但组成需要它存在
 
 # 4. 重建技能软链（数量随源仓变化，当前 363 条；指向 dsh-extensions/skills/）
@@ -120,7 +120,7 @@ unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`�
 - 主实例走默认路径（`~/.dsh/bin/auto-router.json`、台账 `~/.dsh/auto-router-usage.json`、状态 `~/.dsh/api-pool/router-state.json` / `pins.json`、登录脚本 `~/.dsh/bin/dsh-login.mjs`）；lizi 实例按 `DSH_HOME=/home/sx/projects/lizi-ai/home` 落在 lizi home 下（配置 `home/bin/auto-router.json`、台账 `home/auto-router-usage.json`、状态 `home/api-pool/`）——lizi 面板因此也有 token 指标/曲线。
 - 改配置生效：杀 core 子进程让插件重拉（`api-pool-retry.py` 已如此做），或重启宿主；不要为了重启 router 去 `systemctl restart dsh-web`。
 - 看日志：`journalctl --user -u dsh-web.service | grep -E 'auto-router|key-pool-core'`（lizi 看 lizi-dsh.service）。自检：`dsh-extensions/plugins/dsh-key-pool/rust/target/release/dsh-key-pool-core --selftest`。
-- Windows 用 `profiles/web/cordis.patch.windows.toml` 里的 `dsh-key-pool.configPath` 指向 `bin/auto-router.windows.json`；Rust core 二进制在 Windows 侧用 `nub run rust:build` 构建。
+- Windows 用 `profiles/web/cordis.patch.windows.toml` 里的 `dsh-key-pool.configPath` 指向 `bin/auto-router.windows.json`；Rust core 二进制在 Windows 侧用 `bun run rust:build` 构建。
 
 auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录浏览器的 CDP 端口，`login` 指定失效时怎么恢复。
 `usagePollMs` 默认 10 分钟一轮；单个成员抓取出现瞬时网络错误时 60 秒后重试。页面在 http://127.0.0.1:10003/ ，JSON 在 `/status`。
@@ -335,14 +335,14 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
 
 ### Windows：自动路由与重建判据
 
-- Windows 计划任务：只需 `dsh-web`（3080）；`dsh-auto-router` 已废弃（2026-12-27 起 router 由 dsh-key-pool 插件在 dsh-web 内拉起 `rust\target\release\dsh-key-pool-core.exe`，配置由 `cordis.patch.windows.toml` 指向 `bin/auto-router.windows.json`）。清旧任务并体检 10003：`pwsh -File deploy\windows\install-dsh-auto-router-task.ps1`（现为卸载/体检脚本）；插件侧先 `nub run rust:build`；体检 `curl http://127.0.0.1:10003/status`；日志看 dsh-web 日志里的 `[auto-router]` 行（不再写 `~/.dsh/logs/auto-router.log`）。脚本一律 `pwsh.exe`（PowerShell 7），不用 `powershell.exe`（5.1 卸载不掉，只保证没有东西去调它）。
-- Windows 重建 harness 后必须重启 dsh-web，判据是「宿主代次 == 磁盘产物」：用 `~/.dsh/bin/build-and-restart-web.ps1`（`-SkipBuild` / `-NoRestart` / `-VerifyOnly`）；不要只 `nub run build`；「3080 有响应 / 页面能开」不是判据。完整取证见 `~/.dsh/HANDOVER-2026-12-13-web-build-release-drift.md`。
+- Windows 计划任务：只需 `dsh-web`（3080）；`dsh-auto-router` 已废弃（2026-12-27 起 router 由 dsh-key-pool 插件在 dsh-web 内拉起 `rust\target\release\dsh-key-pool-core.exe`，配置由 `cordis.patch.windows.toml` 指向 `bin/auto-router.windows.json`）。清旧任务并体检 10003：`pwsh -File deploy\windows\install-dsh-auto-router-task.ps1`（现为卸载/体检脚本）；插件侧先 `bun run rust:build`；体检 `curl http://127.0.0.1:10003/status`；日志看 dsh-web 日志里的 `[auto-router]` 行（不再写 `~/.dsh/logs/auto-router.log`）。脚本一律 `pwsh.exe`（PowerShell 7），不用 `powershell.exe`（5.1 卸载不掉，只保证没有东西去调它）。
+- Windows 重建 harness 后必须重启 dsh-web，判据是「宿主代次 == 磁盘产物」：用 `~/.dsh/bin/build-and-restart-web.ps1`（`-SkipBuild` / `-NoRestart` / `-VerifyOnly`）；不要只 `bun run build`；「3080 有响应 / 页面能开」不是判据。完整取证见 `~/.dsh/HANDOVER-2026-12-13-web-build-release-drift.md`。
 
 ### 会话监察（dsh-guard）
 
 本机同时跑多个会话（GUI 里开着的、后台 teammate）。`~/.dsh/bin/dsh-guard.py` 每分钟由 `dsh-guard.timer` 扫 `~/.dsh/sessions/*` 的新 tool call 与主机状态，命中就追加 `~/.dsh/guard/findings.jsonl` 并给桌面发 critical 通知；**只读**：不写会话、不杀进程、不改别人的东西。
 
-- 规则表就是脚本里的 `RULES` 与 `prod_repo_actions()`（改规则改那里，别在别处拷贝）：生产检出里的 git 写与构建/测试（编辑文件与 `nub install` 放行）、重启/停 `dsh-web`/`niri`/`waybar`、`pkill -f`、`kill -9 -1`、`pacman` 动 niri、`hyprctl`、往 `~/.dsh/skills` 写实体文件、碰 `.credentials.yaml`；主机侧盯 `dsh-web`/`niri` 的 MainPID、waybar 实例数、niri socket 数、niri 包与 `/usr/bin/niri` 是否回来。
+- 规则表就是脚本里的 `RULES` 与 `prod_repo_actions()`（改规则改那里，别在别处拷贝）：生产检出里的 git 写与构建/测试（编辑文件与 `bun install` 放行）、重启/停 `dsh-web`/`niri`/`waybar`、`pkill -f`、`kill -9 -1`、`pacman` 动 niri、`hyprctl`、往 `~/.dsh/skills` 写实体文件、碰 `.credentials.yaml`；主机侧盯 `dsh-web`/`niri` 的 MainPID、waybar 实例数、niri socket 数、niri 包与 `/usr/bin/niri` 是否回来。
 - 读法：`dsh-guard.py status | report -m <分钟> | since -m <分钟>`，或 `journalctl --user -u dsh-guard -f`。命中 ≠ 违规，按 severity 人判；用户批准的动作也会被记录（带 session id），别当成别人的错。
 
 ### 其他桌面观察（dsh-desktops + dsh-view）

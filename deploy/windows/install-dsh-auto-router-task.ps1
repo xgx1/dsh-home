@@ -3,7 +3,7 @@
 # Windows 不再需要独立的 dsh-auto-router 计划任务与 auto-router-launch.ps1。
 # 本脚本用于清理旧计划任务，并检查插件管理的 10003 是否在听。
 #
-# 前置：在插件目录（dsh-extensions\plugins\dsh-key-pool）跑过 `nub run rust:build` 生成
+# 前置：在插件目录（dsh-extensions\plugins\dsh-key-pool）跑过 `bun run rust:build` 生成
 # rust\target\release\dsh-key-pool-core.exe，并重启 dsh-web 计划任务。
 #
 # 用法：pwsh -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\.dsh\deploy\windows\install-dsh-auto-router-task.ps1
