@@ -21,24 +21,7 @@
   "probe": true,
   "quarantine": {
     "models": [],
-    "members": [
-      {
-        "id": "google-ai-studio--gemini_4_helium",
-        "reason": "2026-12-22 复测仍 429 quota exceeded；临时隔离至 Google 配额重置"
-      },
-      {
-        "id": "google-ai-studio--gemini_helium",
-        "reason": "2026-12-22 复测仍 429 quota exceeded；临时隔离至 Google 配额重置"
-      },
-      {
-        "id": "google-ai-studio--gemini_3_flash_preview",
-        "reason": "2026-12-22 复测仍 429 quota exceeded；临时隔离至 Google 配额重置"
-      },
-      {
-        "id": "google-ai-studio--gemini_4_hydrogen",
-        "reason": "2026-12-23 19:30 巡检：free-high 唯一可用成员，持续 503 high demand；18/19 时上游尝试 2/2 失败、无成功 usage 记录，冷却升至 1h；临时隔离，恢复后手动删除"
-      }
-    ]
+    "members": []
   },
   "pools": {
     "ocgo": {
@@ -175,26 +158,6 @@
       "label": "Omni（多模态：图片/音频/视频，Gemini 直连 + MiniMax M4 付费）",
       "maxConcurrent": 2,
       "members": [
-        {
-          "id": "google-ai-studio--gemini_3_8_flash",
-          "label": "google-ai-studio",
-          "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
-          "keyRef": "GEMINI_API_KEY",
-          "model": "gemini-3.8-flash",
-          "input": [
-            "text",
-            "image",
-            "audio"
-          ],
-          "contextWindow": 1048576,
-          "maxConcurrent": 1,
-          "reasoningEffort": "high",
-          "unlockAt": "2026-12-22T16:05:00+08:00",
-          "dropBody": [
-            "store"
-          ],
-          "rejectToolHistory": true
-        },
         {
           "id": "google-ai-studio--gemini_3_1_flash_lite",
           "label": "google-ai-studio",
