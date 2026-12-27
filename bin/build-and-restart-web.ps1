@@ -158,16 +158,11 @@ if (-not $VerifyOnly) {
       if ($m.Success) { $localPorts += [int]$m.Groups[2].Value } else { W ("preflight: 远端 provider {0}（无法从本机验证，跳过）" -f $u) }
     }
     foreach ($p in ($localPorts | Sort-Object -Unique)) {
-      if (Test-PortListening $p) { W ("preflight: 本地 provider 端口 {0} 有监听" -f $p) }
-      elseif ($p -eq 10003 -and (Get-ScheduledTask -TaskName 'dsh-auto-router' -ErrorAction SilentlyContinue)) {
-        # auto-router 是 dsh 默认 provider 的本机路由：计划任务在就直接拉起来，不用人工救
-        W 'preflight: 10003 无人监听，拉起计划任务 dsh-auto-router'
-        Start-ScheduledTask -TaskName 'dsh-auto-router' -ErrorAction SilentlyContinue
-        $up = $false
-        for ($i = 0; $i -lt 15; $i++) { Start-Sleep -Seconds 2; if (Test-PortListening 10003) { $up = $true; break } }
-        if ($up) { W 'preflight: 10003 已就绪（auto-router 拉起成功）' }
-        else { W 'FAIL 预检: dsh-auto-router 任务拉不起来（看 ~/.dsh/logs/auto-router.log）'; $fail++ }
+      if ($p -eq 10003) {
+        # 2026-12-27：auto-router 改由 dsh-key-pool 插件在 dsh-web 内拉起（Rust core），宿主未起时 10003 本来没人听
+        W ('preflight: 本地 provider 端口 10003 由 dsh-key-pool 插件的 Rust core 提供（随宿主拉起，跳过）')
       }
+      elseif (Test-PortListening $p) { W ("preflight: 本地 provider 端口 {0} 有监听" -f $p) }
       else { W ("FAIL 预检: provider baseURL 指向 127.0.0.1:{0} 但没有进程监听 → 重启后所有模型请求都会失败" -f $p); $fail++ }
     }
 

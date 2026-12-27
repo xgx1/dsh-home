@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """api-pool-watchdog.py — 每小时巡检本机 auto-router API key 池。
 
-对每个 router 实例（dsh 10003 / lizi 10004）：
-  - 检查 systemd unit 状态与 /status 可达性；不可达时按预算自动重启，修不好升级通知
+对每个 router 实例（dsh 10003 / lizi 10004；2026-12-27 起由 dsh-key-pool 插件的 Rust core
+子进程承载，随宿主 unit 起停、崩溃由插件自动重启）：
+  - 检查宿主 unit（dsh-web / lizi-dsh）状态与 /status 可达性；不单独重启 router（重启会断
+    GUI 会话），不可达时升级通知
   - 按 /status 计算每个模型、每个池的可用 key 数与异常（冷却、无凭据、余额不足、登录失败…）
   - 扫上次巡检以来的 journal：未捕获异常（TypeError/ReferenceError/…）与代理端口拒绝连接
   - 有容量时对 /v1 做一次极小 E2E（可 --no-e2e 关闭），验证链路真能出话
@@ -34,10 +36,12 @@ FINDINGS = ROOT / 'findings.jsonl'
 LATEST = ROOT / 'latest.md'
 LOCK = ROOT / 'lock'
 
+# 2026-12-27 起 auto-router 是 dsh-key-pool 插件宿主里的 Rust core 子进程（无独立 unit）：
+# unit 指宿主 unit（journal 与存活判断），restartable=False 表示只告警不自动重启。
 TARGETS = [
-    {'key': 'dsh', 'unit': 'dsh-auto-router.service',
+    {'key': 'dsh', 'unit': 'dsh-web.service', 'restartable': False,
      'url': 'http://127.0.0.1:10003/status', 'base': 'http://127.0.0.1:10003'},
-    {'key': 'lizi', 'unit': 'lizi-auto-router.service',
+    {'key': 'lizi', 'unit': 'lizi-dsh.service', 'restartable': False,
      'url': 'http://127.0.0.1:10004/status', 'base': 'http://127.0.0.1:10004'},
 ]
 # 2026-12-22：oc-useu(7898) 已并进主实例（🇺🇸 OpenCode出口 组），本机只剩 7897 一个代理口，
@@ -340,7 +344,11 @@ def scan_journal(t, state, now, findings, allow_restart):
     res['lines'] = len(lines)
     crashes = []
     refused = set()
+    plugin_managed = not t.get('restartable', True)
     for line in lines:
+        # 宿主 unit 的 journal 也含 DSH 其他日志：只统计 router 自己的行
+        if plugin_managed and 'auto-router' not in line and 'key-pool-core' not in line:
+            continue
         low = line.lower()
         if 'all-busy' in low:
             res['all_busy'] += 1
@@ -362,7 +370,8 @@ def scan_journal(t, state, now, findings, allow_restart):
         sig = hashlib.sha1(re.sub(r'\d+', '#', line)[:200].encode()).hexdigest()[:10]
         add_finding(findings, key, 'journal-bug:%s:%s' % (unit, sig), 'critical',
                     '%s 日志出现未捕获异常：%s' % (unit, short_err(line, 220)),
-                    '这是 router 代码 bug，需修复（journalctl --user -u %s）' % unit)
+                    ('这是 router 代码 bug，需修复（journalctl --user -u %s | grep -E "auto-router|key-pool-core"）' % unit)
+                    if plugin_managed else '这是 router 代码 bug，需修复（journalctl --user -u %s）' % unit)
     for host, port in sorted(refused):
         if tcp_open(port, host):
             continue
@@ -587,7 +596,7 @@ def cmd_check(args):
             nr = 0
         prev_t = state.get('targets', {}).get(key, {})
         prev_nr = prev_t.get('nrestarts')
-        if prev_nr is not None and nr > prev_nr:
+        if t.get('restartable', True) and prev_nr is not None and nr > prev_nr:
             add_finding(findings, key, 'unit-restarted:%s' % t['unit'],
                         'high' if nr - prev_nr >= 3 else 'warning',
                         '%s 被 systemd 自动重启了 %d 次（累计 NRestarts=%d）' % (t['unit'], nr - prev_nr, nr),
@@ -595,7 +604,8 @@ def cmd_check(args):
         res['nrestarts'] = nr
         healthy = active_state == 'active'
         data = None
-        err = 'unit 未处于 active 状态（%s/%s）' % (active_state, props.get('SubState'))
+        err = ('宿主 unit 未处于 active 状态（%s/%s）' if not t.get('restartable', True)
+               else 'unit 未处于 active 状态（%s/%s）') % (active_state, props.get('SubState'))
         if healthy:
             data, err, http = fetch_status(t['url'])
             res['http'] = http
@@ -603,7 +613,10 @@ def cmd_check(args):
         status_repaired = False
         if not healthy:
             reason = 'unit-down' if active_state != 'active' else 'status-unreachable'
-            ok, info = attempt_restart(t['unit'], '%s: %s' % (reason, err), state, now, allow_restart)
+            if t.get('restartable', True):
+                ok, info = attempt_restart(t['unit'], '%s: %s' % (reason, err), state, now, allow_restart)
+            else:
+                ok, info = False, 'router 由 dsh-key-pool 插件的 Rust core 子进程承载，不重启 %s（重启会断 GUI 会话）' % t['unit']
             healed = False
             if ok:
                 data2, err2, http2 = wait_healthy(t['url'])
@@ -619,9 +632,10 @@ def cmd_check(args):
                 add_finding(findings, key, 'unit-repaired:%s' % t['unit'], 'info',
                             '%s 不可用（%s），已自动重启并恢复' % (t['unit'], reason))
             else:
+                hint = ('手动检查 systemctl --user status %s 与 journal' % t['unit']) if t.get('restartable', True) else (
+                    '插件监管：journalctl --user -u %s | grep -E "auto-router|key-pool-core"' % t['unit'])
                 add_finding(findings, key, reason + ':' + t['unit'], 'critical',
-                            '%s 不可用：%s；自动修复失败：%s' % (t['unit'], short_err(err, 160), info),
-                            '手动检查 systemctl --user status %s 与 journal' % t['unit'])
+                            '%s 不可用：%s；自动修复失败：%s' % (t['unit'], short_err(err, 160), info), hint)
         res['status_ok'] = data is not None and healthy
         res['status_error'] = '' if res['status_ok'] else short_err(err, 200)
         res['repaired'] = status_repaired

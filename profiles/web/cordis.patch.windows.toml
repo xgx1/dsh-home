@@ -1,4 +1,14 @@
 # Windows 侧覆盖层：dsh-web-launch.ps1 用 --patch 传入，只放 Windows 与 Linux 不同的条目。
+
+# 2026-12-27：auto-router 由 dsh-key-pool 插件的 Rust core 承载（无独立计划任务）。
+# Windows 配置是 bin/auto-router.windows.json（凭据路径 C:/Users/Admin/...）；不写这行插件会
+# 落到 Linux 的 auto-router.json（凭据路径不存在 → 没有 key）。
+[[entry]]
+id = "dsh-key-pool"
+
+[entry.config]
+configPath = "js:dshHomePath('bin/auto-router.windows.json')"
+
 # Linux 专用插件（观察台面板，iframe 指向 Linux 的 127.0.0.1:10005）在 Windows 上不挂。
 [[entry]]
 id = "dsh-view-panel"

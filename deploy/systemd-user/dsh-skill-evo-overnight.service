@@ -1,6 +1,6 @@
 [Unit]
 Description=DSH Overnight 5-Stage Skill Evolution Pipeline (21:00-06:45, auto-bg, <=2 concurrency, 0 auto-publish)
-After=network-online.target dsh-auto-router.service dsh-web.service
+After=network-online.target dsh-web.service
 Wants=network-online.target
 
 [Service]

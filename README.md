@@ -100,12 +100,12 @@ cp ~/.dsh/keys.example.yaml ~/.dsh/.credentials.yaml && chmod 600 ~/.dsh/.creden
 
 | unit | 作用 |
 |---|---|
-| `dsh-web.service` | DSH 生产实例（10001），同时**拉起全部 MCP 子进程**；本机服务总入口 http://127.0.0.1:10000/ |
+| `dsh-web.service` | DSH 生产实例（10001），同时**拉起全部 MCP 子进程**与本机 auto-router 的 Rust core（dsh-key-pool 插件宿主，10003）；本机服务总入口 http://127.0.0.1:10000/ |
 | `xerj.service` | XERJ 代码检索节点（127.0.0.1:9200，本机 `--insecure`；`--embed-mode lexical` 内置特征哈希，离线最快，不加载神经模型） |
 | `xerj-myai-watch.service` | XERJ MyAI 工作区增量 watcher（`autoindex /mnt/Storage/projects/MyAI --prefix myai --no-graph --watch`） |
 | `codebase-memory.service` | CBM 代码图谱 daemon + UI（127.0.0.1:10010），auto_index + watcher |
-| `dsh-auto-router.service` | 本地模型路由（10003），池成员额度每 10 分钟轮询一次，并每小时巡检登录态；失败时调用 `bin/dsh-login.mjs` 自动重登 |
-| `api-pool-watchdog.timer` → `.service` | 每小时巡检 10003 / 10004 两个 router 的 key 池、journal 错误与 /v1 E2E；能自动修的就修（拉起挂掉的 router / 代理端口），修不了发桌面通知 |
+| dsh-key-pool 插件（宿主内 Rust core） | 本地模型路由（10003 / 10004）：dsh-web 与 lizi-dsh 里的 dsh-key-pool 插件宿主拉起 `rust/target/release/dsh-key-pool-core` 子进程（崩溃由插件退避重启，无独立 systemd unit）。池成员额度每 10 分钟轮询一次，每小时巡检登录态，失败时调 `bin/dsh-login.mjs` 自动重登 |
+| `api-pool-watchdog.timer` → `.service` | 每小时巡检 10003 / 10004 两个 router（宿主 unit 状态、key 池、journal 错误与 /v1 E2E）；router 由插件监管不自动重启（重启宿主会断会话），代理端口仍可自动修，修不了发桌面通知 |
 | `dsh-login-sensenova.service` | 无头 Helium（CDP 9224），保存 SenseNova 登录态 |
 | `dsh-login-opendesign1.service` / `dsh-login-opendesign2.service` | 无头 Helium（CDP 9225 / 9226），分别保存两个 OpenDesign 账号的 Google 登录态 |
 
@@ -113,6 +113,14 @@ unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`�
 的 `*_API_KEY` 注入启动环境。所以本仓库可以公开，而密钥仍只在各设备本地的凭据文件里。
 
 ### 额度显示与自动重登（Linux）
+
+### 2026-12-27：auto-router 改为 dsh-key-pool 插件宿主里的 Rust core
+
+- 旧 `bin/auto-router*.mjs` 与 `dsh-auto-router.service` / `lizi-auto-router.service` 已删除/停用；实现是 `dsh-extensions/plugins/dsh-key-pool/rust`（crate `dsh-key-pool-core`），由插件宿主（`lib/index.js`）随 dsh-web / lizi-dsh 拉起并监管（崩溃退避重启，宿主退出 SIGTERM）。
+- 主实例走默认路径（`~/.dsh/bin/auto-router.json`、台账 `~/.dsh/auto-router-usage.json`、状态 `~/.dsh/api-pool/router-state.json` / `pins.json`、登录脚本 `~/.dsh/bin/dsh-login.mjs`）；lizi 实例按 `DSH_HOME=/home/sx/projects/lizi-ai/home` 落在 lizi home 下（配置 `home/bin/auto-router.json`、台账 `home/auto-router-usage.json`、状态 `home/api-pool/`）——lizi 面板因此也有 token 指标/曲线。
+- 改配置生效：杀 core 子进程让插件重拉（`api-pool-retry.py` 已如此做），或重启宿主；不要为了重启 router 去 `systemctl restart dsh-web`。
+- 看日志：`journalctl --user -u dsh-web.service | grep -E 'auto-router|key-pool-core'`（lizi 看 lizi-dsh.service）。自检：`dsh-extensions/plugins/dsh-key-pool/rust/target/release/dsh-key-pool-core --selftest`。
+- Windows 用 `profiles/web/cordis.patch.windows.toml` 里的 `dsh-key-pool.configPath` 指向 `bin/auto-router.windows.json`；Rust core 二进制在 Windows 侧用 `nub run rust:build` 构建。
 
 auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录浏览器的 CDP 端口，`login` 指定失效时怎么恢复。
 `usagePollMs` 默认 10 分钟一轮；单个成员抓取出现瞬时网络错误时 60 秒后重试。页面在 http://127.0.0.1:10003/ ，JSON 在 `/status`。
@@ -153,7 +161,7 @@ auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录
 ### API key 池每小时巡检（2026-12-19 新增）
 
 - `bin/api-pool-watchdog.py`（systemd `api-pool-watchdog.timer`，每小时 + 开机 5 分钟）：
-  `check` 巡检 10003（dsh）/ 10004（lizi）两个 auto-router —— unit 状态与 `/status`、每模型与每池可用
+  `check` 巡检 10003（dsh）/ 10004（lizi）两个 auto-router —— 宿主 unit 状态与 `/status`（router 不自动重启）、每模型与每池可用
   key 数（冷却/无凭据/余额不足/登录失败）、上次巡检以来的 journal（未捕获异常、ECONNREFUSED、全忙/耗尽）、
   有容量时一次 16-token `/v1` E2E。
 - 能自动修：router 挂了先在预算内 `systemctl --user restart`（失败会记录并在下次不再空转）；Clash 代理端口
@@ -327,7 +335,7 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
 
 ### Windows：自动路由与重建判据
 
-- Windows 计划任务：`dsh-web`（3080）与 `dsh-auto-router`（10003）；重装/修复 `deploy\windows\install-dsh-auto-router-task.ps1`；体检 `curl http://127.0.0.1:10003/status`；配置 `bin/auto-router.json`（Linux）/`bin/auto-router.windows.json`；日志 `~/.dsh/logs/auto-router.log`。脚本与计划任务一律 `pwsh.exe`（PowerShell 7），不用 `powershell.exe`（5.1 卸载不掉，只保证没有东西去调它）。
+- Windows 计划任务：只需 `dsh-web`（3080）；`dsh-auto-router` 已废弃（2026-12-27 起 router 由 dsh-key-pool 插件在 dsh-web 内拉起 `rust\target\release\dsh-key-pool-core.exe`，配置由 `cordis.patch.windows.toml` 指向 `bin/auto-router.windows.json`）。清旧任务并体检 10003：`pwsh -File deploy\windows\install-dsh-auto-router-task.ps1`（现为卸载/体检脚本）；插件侧先 `nub run rust:build`；体检 `curl http://127.0.0.1:10003/status`；日志看 dsh-web 日志里的 `[auto-router]` 行（不再写 `~/.dsh/logs/auto-router.log`）。脚本一律 `pwsh.exe`（PowerShell 7），不用 `powershell.exe`（5.1 卸载不掉，只保证没有东西去调它）。
 - Windows 重建 harness 后必须重启 dsh-web，判据是「宿主代次 == 磁盘产物」：用 `~/.dsh/bin/build-and-restart-web.ps1`（`-SkipBuild` / `-NoRestart` / `-VerifyOnly`）；不要只 `nub run build`；「3080 有响应 / 页面能开」不是判据。完整取证见 `~/.dsh/HANDOVER-2026-12-13-web-build-release-drift.md`。
 
 ### 会话监察（dsh-guard）

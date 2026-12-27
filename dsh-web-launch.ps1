@@ -62,31 +62,9 @@ Get-ChildItem -LiteralPath $DshHome -Recurse -Depth 4 -File -ErrorAction Silentl
     if ($note) { Write-LaunchLog $note }
   }
 
-# ── 池子服务（auto-router :10003）先于宿主拉起 ───────────────────────────────
-$routerPort = 10003
-$routerLauncher = Join-Path $DshHome 'bin\auto-router-launch.ps1'
-if (Test-PortListening $routerPort) {
-  Write-LaunchLog "pool: auto-router 已在 $routerPort 监听，跳过"
-} elseif (-not (Test-Path $routerLauncher)) {
-  Write-LaunchLog "WARN pool: 缺少 $routerLauncher，API 池将不可用"
-} else {
-  Write-LaunchLog "pool: auto-router 未监听，先拉起 $routerLauncher -Service"
-  try {
-    $pwshExe = (Get-Command pwsh.exe -ErrorAction SilentlyContinue).Source
-    if (-not $pwshExe) { $pwshExe = (Get-Command powershell.exe -ErrorAction Stop).Source }
-    Start-Process -FilePath "$env:SystemRoot\System32\conhost.exe" `
-      -ArgumentList @('--headless', "`"$pwshExe`"", '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$routerLauncher`"", '-Service') | Out-Null
-  } catch {
-    Write-LaunchLog ("WARN pool: 拉起失败（{0}）—— 宿主照常启动，池子稍后由看门狗补" -f $_.Exception.Message)
-  }
-  $poolUp = $false
-  for ($i = 0; $i -lt 30; $i++) {
-    Start-Sleep -Seconds 2
-    if (Test-PortListening $routerPort) { $poolUp = $true; break }
-  }
-  if ($poolUp) { Write-LaunchLog "pool: auto-router $routerPort 已就绪" }
-  else { Write-LaunchLog "WARN pool: 60s 内 $routerPort 仍无监听（看 ~/.dsh/logs/auto-router.log）；宿主继续启动" }
-}
+# ── auto-router 不再由启动器预拉起 ──────────────────────────────────────────
+# 2026-12-27 起它是 dsh-key-pool 插件宿主里的 Rust core 子进程（随本宿主启动，崩溃由插件重启；
+# Windows 配置见 cordis.patch.windows.toml 的 dsh-key-pool.configPath → bin/auto-router.windows.json）。
 
 # Web 宿主的工作区根（DSH 以它为默认项目目录）
 $WorkDir = Join-Path $env:USERPROFILE 'Project\MyAI'
