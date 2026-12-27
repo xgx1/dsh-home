@@ -271,7 +271,6 @@
         "ocgo",
         "odgo",
         "sns",
-        "free-high",
         "ark"
       ],
       "sticky": true,
@@ -283,7 +282,6 @@
       "id": "auto-bg",
       "name": "Auto-BG（后台，200K，关思考，尊重请求 reasoning_effort）",
       "pools": [
-        "free-high",
         "ocgo",
         "odgo",
         "sns",
