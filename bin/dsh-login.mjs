@@ -151,7 +151,15 @@ async function loginSenseNova(spec, port, creds) {
     targetId = created.targetId
     const sid = await attach(cdp, targetId, 1280, 1000)
 
-    // 1) 开登录页。网络抖动/错误页会让页面十几秒都渲染不出表单，重开一次并给足等待。
+    // 1) 先清掉过期的 access_token：带着它访问 /login 会被 SPA 直接送去 /docs（看不到登录表单）。
+    await cdp.send('Page.navigate', { url: 'https://platform.sensenova.cn/robots.txt' }, sid)
+    for (let i = 0; i < 20; i++) {
+      await sleep(150)
+      try { if (await evalIn(cdp, sid, 'location.origin') === 'https://platform.sensenova.cn') break } catch {}
+    }
+    await evalIn(cdp, sid, "localStorage.removeItem('access_token')")
+
+    // 2) 开登录页。网络抖动/错误页会让页面十几秒都渲染不出表单，重开一次并给足等待。
     let st = null
     let loaded = false
     for (let attempt = 0; attempt < 2 && !loaded; attempt++) {

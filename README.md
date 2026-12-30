@@ -147,7 +147,7 @@ auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录
 
 - 2026-12-25 SNS 主备模型调整：按用户要求把 `sns-1` 从 `deepseek-flash` 改为 `sensenova-6.9-flash`（`bin/auto-router.json` 的 model 与 aaScore 59.0，contextWindow 保持 1048576；`sns-2` 仍为 `sensenova-6.8-flash-lite`）；`node bin/auto-router.mjs --selftest` 断言同步更新，EXIT=0 / 0 FAIL。直连实测 `sensenova-6.9-flash` HTTP 200（2.08s）；重启 `dsh-auto-router.service` 后 `/status` 显示 sns-1 model=`sensenova-6.9-flash`，真实 `auto-bg` 请求命中 sns-1 并成功返回 usage（in=60979 out=8192），未再报 429。
 
-- SenseNova：`login.kind=sensenova-password`，用户名从配置或 KeePass 读，密码由 `KEEPASS_MASTER_PASSWORD` 解锁 `~/.local/share/dsh-secrets.kdbx` 后读取，不落日志。登录页默认停在「手机号登录 / 注册」标签，脚本会先点「账号密码登录」切到用户名+密码表单（等密码框真的出现，点击被丢掉会重试）；页面 14 秒内没载入就重开一次。
+- SenseNova：`login.kind=sensenova-password`，用户名从配置或 KeePass 读，密码由 `KEEPASS_MASTER_PASSWORD` 解锁 `~/.local/share/dsh-secrets.kdbx` 后读取，不落日志。登录页默认停在「手机号登录 / 注册」标签，脚本会先点「账号密码登录」切到用户名+密码表单（等密码框真的出现，点击被丢掉会重试）；页面 14 秒内没载入就重开一次。开登录页前先清掉 localStorage 里过期的 `access_token`——带着过期 token 访问 `/login` 会被 SPA 直接送去 `/docs`，看不到登录表单（2026-12-30 修复：开机首次自动重登因此失败）。
 - OpenDesign：`login.kind=opendesign-google`，必须给 `email`；在独立 profile 里复用 Google 登录态，在账号选择页点对应邮箱。Google 登录态过期时若配置了 `cookieSourcePort: 9222`，会先尝试从日常 Helium 复制 Google Cookie 再登录。
 - 手动恢复：`node ~/.dsh/bin/dsh-login.mjs --member <成员id>`。新增 OpenDesign 账号只需多开一个 `dsh-login-opendesignN` 浏览器 profile、在 `auto-router.json` 里填 `browserPort` 和 `email`。
 
