@@ -155,49 +155,7 @@
       ]
     },
     "omni": {
-      "label": "Omni（多模态：图片/音频/视频，Gemini 直连 + MiniMax M4 付费）",
-      "maxConcurrent": 2,
-      "members": [
-        {
-          "id": "google-ai-studio--gemini_3_1_flash_lite",
-          "label": "google-ai-studio",
-          "baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
-          "keyRef": "GEMINI_API_KEY",
-          "model": "gemini-3.1-flash-lite",
-          "input": [
-            "text",
-            "image",
-            "audio"
-          ],
-          "aaScore": 34,
-          "contextWindow": 1048576,
-          "maxConcurrent": 1,
-          "reasoningEffort": "high",
-          "unlockAt": "2026-12-22T16:05:00+08:00",
-          "dropBody": [
-            "store"
-          ],
-          "rejectToolHistory": true
-        },
-        {
-          "id": "minimax--minimax_m4",
-          "label": "minimax-m-plan",
-          "baseURL": "https://api.minimaxi.com/v1",
-          "keyRef": "MINIMAX_SUBSCRIPTION_KEY",
-          "model": "MiniMax-M4",
-          "input": [
-            "text",
-            "image",
-            "video"
-          ],
-          "contextWindow": 1048576,
-          "maxConcurrent": 1,
-          "reasoningEffort": "high"
-        }
-      ]
-    },
-    "omni-low": {
-      "label": "Omni 低优先级兜底（Gemini 4 Argon，OpenCode Go 4）",
+      "label": "Omni（多模态：图片/音频/视频，OpenCode Go Gemini 4 Argon）",
       "maxConcurrent": 2,
       "members": [
         {
@@ -266,10 +224,9 @@
     },
     {
       "id": "omni",
-      "name": "Omni（多模态：图片/音频/视频，MiniMax M4 + Gemini 3.8/3.1）",
+      "name": "Omni（多模态：图片/音频/视频，OpenCode Go Gemini 4 Argon）",
       "pools": [
-        "omni",
-        "omni-low"
+        "omni"
       ],
       "sticky": true,
       "contextWindow": 1000000,
