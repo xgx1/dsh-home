@@ -207,8 +207,14 @@ auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录
 - **重排**：`llama-rerank.service` 用 CPU 版 llama.cpp 服务 bge-reranker-v2-m3 Q8_0（模型在 `~/.openviking/models/`）。
   llama.cpp 的 `/v1/rerank` 返回原始 logit（可为负），所以 `ov.conf` 的 `rerank.threshold` 设成 `-1000`
   —— 只按排序生效、不按 0.1 过滤；换成分数归一化的重排服务后再改回 0.1。
+- **向量**：`ov.conf` 的 `embedding.dense` 走 OpenCode Go `https://opencode.ai/inference/go/openai/v1` 的
+  `qwen3-embedding-8b`（4096 维，`${OPENCODE_API_KEY}` 在 `~/.openviking/env`，2026-12-30 从内置 GGUF bge-small-zh-v1.5-f16 512 维切换，全库重建）。
+  换维度必须全量重建：停服 → 把 `data/vectordb/context` 挪开备份 → 起服（按新维度建集合）→
+  `ov reindex viking:// --mode vectors_only --force --wait false` → 轮询 `ov status` 的 Embedding 队列到 0 → `ov find` 抽验。
+  lizi 实例（10013，`/home/sx/projects/lizi-ai/openviking/ov.conf`）同配置；对它跑 CLI 要 `OPENVIKING_CLI_CONFIG_FILE=<指向 10013 的 ovcli.conf>`（`OPENVIKING_URL` 不生效）。
+  rerank 在 OpenCode Go / Zen 目录里没有对应模型（2026-12-30 核对 Go 42 款、Console 111 款，无 rerank 类型，`/rerank` 404），继续本机 llama-rerank。
 - **tool env**：重装走 `deploy/install-openviking.sh`（`--check` 只校验 SDK 是否支持 `edit_source`）。
-  必须带 `[bot,local-embed]` extras：缺 bot 服务起不来，缺 local-embed 向量检索全挂。
+  必须带 `[bot,local-embed]` extras：缺 bot 服务起不来（2026-12-30 起 embedding 走 OpenCode Go，local-embed 已非向量检索必需）。
 - **编译技能**：5 个示例装在 `viking://user/default/skills/`；批量验证用 `~/.openviking/bin/verify-compile-skills.py`。
   两个「会话型」技能（daily-report / ov-session-report）要的是**本地 .jsonl 目录 + 每条消息带时间戳**，
   而 `ov compile` 的输入只能是 viking:// 资源、且拒绝 provider 专有 args ——
