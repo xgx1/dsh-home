@@ -297,6 +297,39 @@ low = "low"
 high = "high"
 max = "max"
 
+# 2026-12-30：新 ChatGPT 账号（ellajones996744@gmail.com，prolite）走 Codex OAuth，
+# 凭据记录 llm-pi-ai/openai-codex 由 dsh-codex-cred 写入；白名单＝该账号实测可用的 9 个模型
+# （gpt-5.6-sol / gpt-5.6-terra 对 ChatGPT 账号返回 model_not_found，不列）。
+[entry.config.providers.openai-codex]
+displayName = "ChatGPT (Codex)"
+
+[[entry.config.providers.openai-codex.models]]
+id = "gpt-6-astra"
+
+[[entry.config.providers.openai-codex.models]]
+id = "gpt-6-luna"
+
+[[entry.config.providers.openai-codex.models]]
+id = "gpt-6-sol"
+
+[[entry.config.providers.openai-codex.models]]
+id = "gpt-6.1-sol"
+
+[[entry.config.providers.openai-codex.models]]
+id = "gpt-6.1-terra"
+
+[[entry.config.providers.openai-codex.models]]
+id = "gpt-6.2-astra"
+
+[[entry.config.providers.openai-codex.models]]
+id = "gpt-6.2-sol"
+
+[[entry.config.providers.openai-codex.models]]
+id = "gpt-6.3-astra"
+
+[[entry.config.providers.openai-codex.models]]
+id = "gpt-5.6-luna"
+
 [[entry]]
 id = "ui-theme"
 name = "@deepseek-ai/dsh-client-ui-theme"
@@ -895,7 +928,6 @@ name = "@deepseek-ai/dsh-agent-default-model"
 [entry.config]
 provider = "auto-router"
 model = "auto"
-reasoningEffort = "high"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
