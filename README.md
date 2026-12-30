@@ -200,19 +200,19 @@ auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录
 `~/.openviking/` 不在本仓库（配置与数据都在设备本地）。要点：
 
 - **unit**：`openviking-server.service`、`openviking-auto.{service,timer}`（每 30 分钟自动挂载只读 MCP + 补提交闲置会话）、
-  `openviking-compile-merge.timer`（每周偏好归并）、`llama-rerank.service`（重排）。权威副本都在 `deploy/systemd-user/`。
+  `openviking-compile-merge.timer`（每周偏好归并）。权威副本都在 `deploy/systemd-user/`。
 - **模型**：`ov.conf` 的 `vlm` 与 `rules.compiler` 走 ark Agent Plan —— `https://ark.cn-beijing.volces.com/api/plan/v3`、
   `deepseek-v4.1-flash-economy`、`${ARK_API_KEY}`（在 `~/.openviking/env`，600）。2026-11-30 从 open-design-go 切来：
   后者 coding plan 余额耗尽（402 `insufficient_balance`，`reset_at` 2026-12-05），会让记忆抽取与归档摘要全线失败。
-- **重排**：`llama-rerank.service` 用 CPU 版 llama.cpp 服务 bge-reranker-v2-m3 Q8_0（模型在 `~/.openviking/models/`）。
-  llama.cpp 的 `/v1/rerank` 返回原始 logit（可为负），所以 `ov.conf` 的 `rerank.threshold` 设成 `-1000`
-  —— 只按排序生效、不按 0.1 过滤；换成分数归一化的重排服务后再改回 0.1。
+- **重排**：`ov.conf` 的 `rerank` 走 OpenCode Go 的 System One decision 模型 `jev-1.16`
+  （`provider: jev`、`api_base: https://opencode.ai/inference/go/systemone/v1/systemone`、`${OPENCODE_API_KEY}`、`mode: noul`、`threshold: 0.1`）。
+  2026-12-30 停用并删除本地 `llama-rerank.service`（Qwen3-Reranker-4B GGUF @ :10008）与全部本地模型权重。
 - **向量**：`ov.conf` 的 `embedding.dense` 走 OpenCode Go `https://opencode.ai/inference/go/openai/v1` 的
   `qwen3-embedding-8b`（4096 维，`${OPENCODE_API_KEY}` 在 `~/.openviking/env`，2026-12-30 从内置 GGUF bge-small-zh-v1.5-f16 512 维切换，全库重建）。
   换维度必须全量重建：停服 → 把 `data/vectordb/context` 挪开备份 → 起服（按新维度建集合）→
   `ov reindex viking:// --mode vectors_only --force --wait false` → 轮询 `ov status` 的 Embedding 队列到 0 → `ov find` 抽验。
   lizi 实例（10013，`/home/sx/projects/lizi-ai/openviking/ov.conf`）同配置；对它跑 CLI 要 `OPENVIKING_CLI_CONFIG_FILE=<指向 10013 的 ovcli.conf>`（`OPENVIKING_URL` 不生效）。
-  rerank 在 OpenCode Go / Zen 目录里没有对应模型（2026-12-30 核对 Go 42 款、Console 111 款，无 rerank 类型，`/rerank` 404），继续本机 llama-rerank。
+  OpenCode Go 的 OpenAI 兼容目录没有 rerank 类型（`/rerank` 404），但有 System One 的 `jev-*`（`type: decision`）可作重排，实测 24 篇文档约 4 秒。
 - **tool env**：重装走 `deploy/install-openviking.sh`（`--check` 只校验 SDK 是否支持 `edit_source`）。
   必须带 `[bot,local-embed]` extras：缺 bot 服务起不来（2026-12-30 起 embedding 走 OpenCode Go，local-embed 已非向量检索必需）。
 - **编译技能**：5 个示例装在 `viking://user/default/skills/`；批量验证用 `~/.openviking/bin/verify-compile-skills.py`。
@@ -370,8 +370,7 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
 ### 模型目录
 
 - 所有模型（任何项目/工具加载的）一律存放在 `~/.model/<工具或项目名>/`；工具或项目原本的位置只留软链接指回 `~/.model`，实体不入库、不重复拷贝；同一模型的不同量化/版本只保留实际在用的一份（以运行进程、`/proc/<pid>/cwd` 与配置里的引用为准，不靠猜）。
-- 例外（迁不动）：fcitx vinput 的 sherpa-onnx ASR 在 `~/.local/share/vinput/models/`。
-- 本机当前没有本地大模型（2026-10-15 弃用并清空配置）。要重用得先重下权重按上面约定落 `~/.model/`，再往 profile 的 `llm-pi-ai` provider 表加条目。
+- 2026-12-30 起本机不保留任何本地模型权重：`~/.model`、`/mnt/Storage/models`、`~/.cache/openviking/models`、HF 缓存、sleep-secret CED、AnatomyWeb 解剖数据、captcha/yolov3 等全部清空；模型类服务改用云端（OpenCode Go 的 embedding `qwen3-embedding-8b` 与 rerank `jev-1.16`）。要重用本地权重得先重下并按上面约定落 `~/.model/`。
 
 ### Node 28 实验版与 esbuild（2026-12-27）
 

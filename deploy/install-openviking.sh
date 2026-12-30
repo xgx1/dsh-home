@@ -11,7 +11,7 @@
 #
 # 运行时配套（不在本脚本里，见 README「OpenViking 记忆后端」）：
 #   - ov.conf 的 vlm / rules.compiler 指向 ark Agent Plan，密钥是 ~/.openviking/env 的 ARK_API_KEY；
-#   - 重排由 llama-rerank.service 提供（:10008），缺了它检索降级为纯向量分。
+#   - 重排走 OpenCode Go System One 的 jev-1.16（${OPENCODE_API_KEY}，见 README「OpenViking 记忆后端」）；本机不再有 llama-rerank。
 #
 # 用法：
 #   ./install-openviking.sh --check    # 只检查当前 SDK 是否支持 edit_source
