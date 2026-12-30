@@ -122,7 +122,7 @@ unit 里**没有任何密钥**——`dsh-web-launch.sh` 会 source `dsh-env.sh`�
 - 看日志：`journalctl --user -u dsh-web.service | grep -E 'auto-router|key-pool-core'`（lizi 看 lizi-dsh.service）。自检：`dsh-extensions/plugins/dsh-key-pool/rust/target/release/dsh-key-pool-core --selftest`。
 - Windows 用 `profiles/web/cordis.patch.windows.toml` 里的 `dsh-key-pool.configPath` 指向 `bin/auto-router.windows.json`；Rust core 二进制在 Windows 侧用 `bun run rust:build` 构建。
 
-auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录浏览器的 CDP 端口，`login` 指定失效时怎么恢复。
+auto-router 的额度采集按成员配置：`browserPort` 指定读哪个登录浏览器的 CDP 端口，`login` 指定失效时怎么恢复。`chatgpt-codex`（池 `gptpro`，只读额度）读 `~/.dsh/.credentials.yaml` 的 `llm-pi-ai/openai-codex` OAuth 凭据调 `https://chatgpt.com/backend-api/wham/usage`，显示 ChatGPT Pro（Codex 订阅）的额度窗口、已用百分比与重置时间；凭据缺失/过期只显示原因（在 DSH 用一次 openai-codex 刷新）。
 `usagePollMs` 默认 10 分钟一轮；单个成员抓取出现瞬时网络错误时 60 秒后重试。页面在 http://127.0.0.1:10003/ ，JSON 在 `/status`。
 
 ### 用量台账与调用指标（2026-12-21）

@@ -192,6 +192,18 @@
           "usageOnly": true
         }
       ]
+    },
+    "gptpro": {
+      "label": "ChatGPT Pro（Codex 订阅）",
+      "maxConcurrent": 1,
+      "members": [
+        {
+          "id": "gptpro-1",
+          "label": "ellajones996744@gmail.com",
+          "usageKind": "chatgpt-codex",
+          "usageOnly": true
+        }
+      ]
     }
   },
   "models": [
