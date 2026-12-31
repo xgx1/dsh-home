@@ -317,6 +317,28 @@ displayName = "ChatGPT (Codex)"
 id = "gpt-6.3-astra"
 contextWindow = 270000
 
+# 本地 TheDrummer Amuse-Glummer 30B（Muse-Glimmer 1.5 30B 无审查微调；llama-server @ :8081，unit amuse-glummer-llama.service）
+[entry.config.providers.amuse-glummer]
+displayName = "Amuse-Glummer 30B（本地 AMD·无审查）"
+api = "openai-completions"
+baseURL = "http://127.0.0.1:8081/v1"
+headers = { Authorization = "Bearer local-no-auth" }
+reasoning = "medium"
+
+[entry.config.providers.amuse-glummer.compat]
+supportsDeveloperRole = false
+
+[[entry.config.providers.amuse-glummer.models]]
+id = "amuse-glummer-30b"
+name = "Amuse-Glummer 30B (local AMD)"
+contextWindow = 102400
+maxTokens = 16384
+
+[entry.config.providers.amuse-glummer.models.reasoningEfforts]
+low = "low"
+medium = "medium"
+high = "high"
+
 [[entry]]
 id = "ui-theme"
 name = "@deepseek-ai/dsh-client-ui-theme"
@@ -649,9 +671,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "openai-codex"
-model = "gpt-6.3-astra"
-reasoningEffort = "high"
+provider = "auto-router"
+model = "auto"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
