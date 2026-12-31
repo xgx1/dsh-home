@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 21:00–07:00 技能进化五阶段串行夜间流水线（dsh-skill-evo-overnight.mjs）
-// 铁律：统一落点 ~/.local/state/dsh-skill-evolution/ · 全链路 auto-bg · 并发 ≤2 · 0 自动发布 · 无锁只读 Turso
+// 规则：统一落点 ~/.local/state/dsh-skill-evolution/ · 全链路 auto-bg · 并发 ≤2 · 质量 >80 自动收录启用（≤80 留 10030 人工选）· 无锁只读 Turso
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -16,6 +16,8 @@ const MODEL = 'auto-bg'
 const MAX_CONCURRENCY = 2
 const WINDOW_START = '21:00'
 const WINDOW_END = '06:45'
+// 质量 >80 自动收录（落权威仓 + 软链 ~/.dsh/skills）；≤80 留 staging 给 10030 人工选择
+const AUTO_PUBLISH_MIN_QUALITY = 80
 
 const DEFAULT_EVALOPT_SEED = {
   name: 'dsh-skill-quality-v1',
@@ -154,11 +156,31 @@ function snapshotRuntimeSkills(runtimeSkillsDir) {
   return snap
 }
 
-function diffRuntimeSkills(before, after) {
+function diffRuntimeSkills(before, after, expectedAdded = []) {
+  const expected = new Set(expectedAdded)
   const added = Object.keys(after).filter((k) => !(k in before))
   const removed = Object.keys(before).filter((k) => !(k in after))
   const modified = Object.keys(after).filter((k) => (k in before) && JSON.stringify(before[k]) !== JSON.stringify(after[k]))
-  return { clean: added.length === 0 && removed.length === 0 && modified.length === 0, added, removed, modified }
+  const unexpectedAdded = added.filter((k) => !expected.has(k))
+  return { clean: unexpectedAdded.length === 0 && removed.length === 0 && modified.length === 0, added, unexpectedAdded, removed, modified }
+}
+
+// 自动收录高分技能：把当前 staging 里 quality > 阈值（默认 80）的候选直接发布并启用
+async function autoPublishHighQuality({ stateDir, threshold }) {
+  const { createSkillWriter } = await import(pathToFileURL(resolvePaths().autoEvoSkillsLib).href)
+  const cfg = readJson(path.join(stateDir, 'config.json'), {}) || {}
+  const writer = createSkillWriter({ stateDir, home: HOME, config: cfg })
+  const eligible = Object.values(writer.staged.items)
+    .filter((it) => Number(it.quality) > threshold)
+    .sort((a, b) => Number(b.quality) - Number(a.quality) || String(a.createdAt).localeCompare(String(b.createdAt)))
+  const published = []
+  const errors = []
+  for (const rec of eligible) {
+    const r = writer.publishStaged(rec.name)
+    if (r.ok) published.push({ name: r.name, quality: r.quality, path: r.path, link: r.link, targetRepo: r.targetRepo, line: r.line })
+    else errors.push({ name: rec.name, error: r.error })
+  }
+  return { threshold, published, errors }
 }
 
 function redactSecrets(text) {
@@ -266,15 +288,17 @@ function runCmd(cmd, args, { env = process.env, cwd = HOME, timeoutMs = 600000, 
   }
 }
 
-function renderMorningBrief({ date, runId, dryRun, phases, invariant, evaloptGate, stagedCount, stateDir }) {
+function renderMorningBrief({ date, runId, dryRun, phases, invariant, evaloptGate, stagedCount, stateDir, autoPublish }) {
   const lines = [
     '# 晨间技能进化简报 · ' + date + (dryRun ? '（DRY-RUN 预演）' : ''),
     '',
     '- **运行 ID**：`' + runId + '`',
     '- **统一状态落点**：`' + stateDir + '`（避开周日 04:30 `dsh-disk-gc` 清理）',
     '- **路由与并发**：`' + MODEL + '` · 并发上限 `≤' + MAX_CONCURRENCY + '` · 窗口 `' + WINDOW_START + '–' + WINDOW_END + '`',
-    '- **0 自动发布铁律核验**：' + (invariant.clean ? 'PASS（`~/.dsh/skills/` 0 新增 / 0 修改 / 0 删除）' : 'FAIL（检测到意外变更：' + JSON.stringify(invariant) + '）'),
-    '- **待审批一等公民候选**：**' + stagedCount + '** 个（请于 10030 审批台按目标权威仓 + 16 细粒度分组一键入库）',
+    '- **自动收录规则**：质量 **>' + autoPublish.threshold + '** 自动发布并启用；**≤' + autoPublish.threshold + '** 留待人工选择',
+    '- **本次自动收录**：' + autoPublish.published.length + ' 个' + (autoPublish.errors.length ? '（失败 ' + autoPublish.errors.length + ' 个：' + autoPublish.errors.map((e) => e.name + ': ' + e.error).join('；') + '）' : '') + (autoPublish.published.length ? ' — ' + autoPublish.published.map((p) => p.name + '(' + p.quality + ')').join('、') : ''),
+    '- **软链变更核验**：' + (invariant.clean ? 'PASS（`~/.dsh/skills/` 仅新增本次自动收录项 / 0 修改 / 0 删除）' : 'FAIL（检测到意外变更：' + JSON.stringify(invariant) + '）'),
+    '- **待人工选择候选**：**' + stagedCount + '** 个（请于 10030 审批台按目标权威仓 + 16 细粒度分组一键入库）',
     '- **EvalOpt 样本门禁**：人工反馈 ' + evaloptGate.humanFeedbackCount + ' 条 / 偏好对 ' + evaloptGate.pairsCount + '/' + evaloptGate.requiredPairs + (evaloptGate.evolveUnlocked ? '（周末 evolve 已解锁）' : '（未满 60 对，仅跑 score）'),
     '',
     '## 五阶段执行明细',
@@ -314,7 +338,7 @@ export async function runOvernightPipeline(flags = {}) {
     version: 1,
     updatedAt: nowIso(),
     stateDir,
-    policy: { window: WINDOW_START + '-' + WINDOW_END, model: MODEL, maxConcurrency: MAX_CONCURRENCY, autoPublishMax: 0 },
+    policy: { window: WINDOW_START + '-' + WINDOW_END, model: MODEL, maxConcurrency: MAX_CONCURRENCY, autoPublishMinQuality: AUTO_PUBLISH_MIN_QUALITY },
     conflict,
     run: { id: runId, date, dryRun, status: 'running', startedAt: nowIso(), endedAt: null, selectedPhases },
     phases: [],
@@ -512,19 +536,32 @@ export async function runOvernightPipeline(flags = {}) {
     saveOvernightState()
   }
 
-  // 汇总待审候选 + 校验 0 自动发布铁律 + 产出《晨间技能进化简报》
+  // 质量 >80 自动收录并启用（≤80 留 staging 等人工选择）
+  const stateCfg = readJson(path.join(stateDir, 'config.json'), {}) || {}
+  const autoThreshold = Number(stateCfg.autoPublishMinQuality ?? AUTO_PUBLISH_MIN_QUALITY)
+  let autoPublish = { threshold: autoThreshold, published: [], errors: [] }
+  if (!dryRun) {
+    try {
+      autoPublish = await autoPublishHighQuality({ stateDir, threshold: autoThreshold })
+    } catch (e) {
+      autoPublish = { threshold: autoThreshold, published: [], errors: [{ name: '*', error: String(e?.message || e) }] }
+    }
+  }
+
+  // 汇总待审候选 + 校验软链变更（只允许本次自动收录带来的新增）+ 产出《晨间技能进化简报》
   const skillsAfter = snapshotRuntimeSkills(paths.runtimeSkillsDir)
-  const invariant = diffRuntimeSkills(skillsBefore, skillsAfter)
+  const invariant = diffRuntimeSkills(skillsBefore, skillsAfter, autoPublish.published.map((p) => p.name))
   const stagedReg = readJson(path.join(stateDir, 'staged-skills.json'), {}) || {}
   const stagedItems = Object.values(stagedReg.items || {}).map((it) => {
     const rec = recommendSkillTarget({ name: it.name, description: it.description, body: it.preview || '', scope: it.scope, projectPath: it.projectPath, targetRepo: it.targetRepo, targetGroup: it.targetGroup })
     return { ...it, targetRepo: it.targetRepo || rec.targetRepo, targetGroup: it.targetGroup || rec.targetGroup, targetPathHint: it.targetPathHint || rec.targetPathHint, status: 'pending' }
   })
-  const briefMd = renderMorningBrief({ date, runId, dryRun, phases: phaseResults, invariant, evaloptGate, stagedCount: stagedItems.length, stateDir })
+  const briefMd = renderMorningBrief({ date, runId, dryRun, phases: phaseResults, invariant, evaloptGate, stagedCount: stagedItems.length, stateDir, autoPublish })
 
   runState.run.status = invariant.clean ? (dryRun ? 'dry-run' : 'completed') : 'invariant-violation'
   runState.run.endedAt = nowIso()
   runState.invariant = invariant
+  runState.autoPublish = autoPublish
   runState.evaloptGate = evaloptGate
   runState.stagedCount = stagedItems.length
   saveOvernightState()
@@ -537,7 +574,7 @@ export async function runOvernightPipeline(flags = {}) {
     writeTextAtomic(path.join(stateDir, 'reports', 'latest.md'), briefMd)
   }
 
-  return { ok: invariant.clean, runId, date, dryRun, persisted: shouldPersist, stateDir, invariant, evaloptGate, phases: phaseResults, briefPreview: briefMd }
+  return { ok: invariant.clean, runId, date, dryRun, persisted: shouldPersist, stateDir, invariant, autoPublish, evaloptGate, phases: phaseResults, briefPreview: briefMd }
 }
 
 async function main() {
