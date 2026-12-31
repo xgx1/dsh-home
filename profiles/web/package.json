@@ -50,7 +50,6 @@
         "dsh-perf-mode",
         "dsh-key-pool",
         "dsh-view-panel",
-        "dsh-task-manager",
         "dsh-voice-target",
         "@deepseek-ai/dsh-experimental-terminal-bundle",
         "dsh-openviking-enhance",
