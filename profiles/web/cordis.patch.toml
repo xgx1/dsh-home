@@ -300,29 +300,6 @@ displayName = "ChatGPT (Codex)"
 id = "gpt-6.3-astra"
 contextWindow = 270000
 
-# 本地 Muse-Glimmer 1.5 30B（llama-server @ :8081，systemd user unit muse-glimmer-llama.service）
-[entry.config.providers.muse-glimmer]
-displayName = "Muse-Glimmer 30B（本地 AMD）"
-api = "openai-completions"
-baseURL = "http://127.0.0.1:8081/v1"
-headers = { Authorization = "Bearer local-no-auth" }
-reasoning = "medium"
-
-[entry.config.providers.muse-glimmer.compat]
-supportsDeveloperRole = false
-
-[[entry.config.providers.muse-glimmer.models]]
-id = "muse-glimmer-30b"
-name = "Muse-Glimmer 1.5 30B (local AMD)"
-contextWindow = 102400
-maxTokens = 16384
-
-[entry.config.providers.muse-glimmer.models.reasoningEfforts]
-low = "low"
-medium = "medium"
-high = "high"
-xhigh = "xhigh"
-
 [[entry]]
 id = "ui-theme"
 name = "@deepseek-ai/dsh-client-ui-theme"
