@@ -157,7 +157,7 @@ id = "agent-team"
 
 [entry.config]
 maxTasks = 256
-defaultEnabled = true
+defaultEnabled = false
 
 # ── 用户要求关闭（2026-08-23）：精简能力面 ─────────────────────────────
 # 关闭：会话日志导出 / Ralph 循环 / 审批 seam / read-before-edit 强制策略 /
@@ -428,12 +428,20 @@ provider = "openai-codex"
 model = "gpt-6.3-astra"
 
 [[entry.config.allowedModels]]
-provider = "deepseek-official"
-model = "deepseek-flash"
+provider = "amuse-glummer"
+model = "amuse-glummer-30b"
 
 [[entry.config.allowedModels]]
 provider = "auto-router"
 model = "auto"
+
+[[entry.config.allowedModels]]
+provider = "auto-router"
+model = "auto-low"
+
+[[entry.config.allowedModels]]
+provider = "auto-router"
+model = "omni"
 
 [entry.config.defaultModel]
 provider = "auto-router"
