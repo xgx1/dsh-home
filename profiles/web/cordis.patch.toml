@@ -329,28 +329,6 @@ displayName = "ChatGPT (Codex)"
 id = "gpt-6.3-astra"
 contextWindow = 270000
 
-# 本地 Qwen4 35B A3B Balanced IQ3_XS（llama-server @ :8081，unit qwen4-balanced-llama.service）
-[entry.config.providers.qwen4-local]
-displayName = "Qwen4 35B A3B Balanced（本地 AMD·64K）"
-api = "openai-completions"
-baseURL = "http://127.0.0.1:8081/v1"
-headers = { Authorization = "Bearer local-no-auth" }
-reasoning = "medium"
-
-[entry.config.providers.qwen4-local.compat]
-supportsDeveloperRole = false
-
-[[entry.config.providers.qwen4-local.models]]
-id = "qwen4-35b-a3b-balanced"
-name = "Qwen4 35B A3B Balanced (local AMD)"
-contextWindow = 65536
-maxTokens = 16384
-
-[entry.config.providers.qwen4-local.models.reasoningEfforts]
-low = "low"
-medium = "medium"
-high = "high"
-
 [[entry]]
 id = "ui-theme"
 name = "@deepseek-ai/dsh-client-ui-theme"
@@ -426,10 +404,6 @@ enabled = true
 [[entry.config.allowedModels]]
 provider = "openai-codex"
 model = "gpt-6.3-astra"
-
-[[entry.config.allowedModels]]
-provider = "qwen4-local"
-model = "qwen4-35b-a3b-balanced"
 
 [[entry.config.allowedModels]]
 provider = "auto-router"

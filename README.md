@@ -370,6 +370,7 @@ unit/计划任务），用文件名或注释区分后一起进 `main`，靠调�
 ### 模型目录
 
 - 所有模型（任何项目/工具加载的）一律存放在 `~/.model/<工具或项目名>/`；工具或项目原本的位置只留软链接指回 `~/.model`，实体不入库、不重复拷贝；同一模型的不同量化/版本只保留实际在用的一份（以运行进程、`/proc/<pid>/cwd` 与配置里的引用为准，不靠猜）。
+- 2027-01-01 再次清零：当天短暂装过 Qwen4-35B-A3B（~/.model，35G，qwen4-balanced-llama.service，DSH qwen4-local provider @:8081）；用户要求不用本地模型，已删权重、单元、llama-cpp 包、Gemma 残片与 DSH 里的 qwen4-local 配置，全机回到零本地模型。
 - 2026-12-30 起本机不保留任何本地模型权重：`~/.model`、`/mnt/Storage/models`、`~/.cache/openviking/models`、HF 缓存、sleep-secret CED、AnatomyWeb 解剖数据、captcha/yolov3 等全部清空；模型类服务改用云端（OpenCode Go 的 embedding `qwen3-embedding-8b` 与 rerank `jev-1.16`）。要重用本地权重得先重下并按上面约定落 `~/.model/`。
 
 ### Node 28 实验版与 esbuild（2026-12-27）
