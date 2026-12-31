@@ -25,6 +25,7 @@ storages/
 session-search.db*
 # resume-sessions 插件的运行态（Turso 本地库，同样带 -wal），纯本机数据
 resume.db*
+resume-sessions.db*
 # 会话库（Turso 单库，同样带 -shm / -wal）
 sessions.db*
 # auto-router token 用量台账（按小时桶累计的本机运行时状态）
