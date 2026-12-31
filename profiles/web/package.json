@@ -33,7 +33,8 @@
     "dsh-task-manager": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager",
     "dsh-tool-mask": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-tool-mask",
     "dsh-view-panel": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel",
-    "dsh-voice-target": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-voice-target"
+    "dsh-voice-target": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-voice-target",
+    "dsh-workflow": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-workflow"
   },
   "dsh": {
     "profile": {
@@ -64,7 +65,8 @@
         "dsh-skill-evolve",
         "dsh-auto-evolution",
         "dsh-context-groups",
-        "dsh-context"
+        "dsh-context",
+        "dsh-workflow"
       ]
     }
   },

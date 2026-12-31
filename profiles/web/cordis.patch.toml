@@ -260,8 +260,6 @@ apiKeyEnv = "AUTO_ROUTER_KEY"
 api = "openai-completions"
 baseURL = "http://127.0.0.1:10003/v1"
 reasoning = "high"
-# 2026-12-24：家宽上行实测 ~1Mbps（100~125 KB/s），默认 20MiB 图片请求预算等于每次传 3 分钟。
-# 压到 1.5MiB base64（约 12 秒），每张按 3 份均分（0.5MiB base64 / 393KB raw）。
 maxRequestImageBytes = 1572864
 requestImageBudgetCount = 3
 requestImageMaxDimension = 2048
@@ -288,8 +286,6 @@ max = "max"
 id = "omni"
 name = "Omni"
 contextWindow = 1000000
-# 2026-12-25：dsh 0.4.0-alpha.1 起 llm-pi-ai 只接受 text/image（PiAiModality），
-# 旧的 audio/video 会让整条 llm-pi-ai 配置 schema 校验失败 → 所有 provider 不激活。
 input = [ "text", "image" ]
 
 [entry.config.providers.auto-router.models.reasoningEfforts]
@@ -297,38 +293,35 @@ low = "low"
 high = "high"
 max = "max"
 
-# 2026-12-30：新 ChatGPT 账号（ellajones996744@gmail.com，prolite）走 Codex OAuth，
-# 凭据记录 llm-pi-ai/openai-codex 由 dsh-codex-cred 写入；白名单＝该账号实测可用的 9 个模型
-# （gpt-5.6-sol / gpt-5.6-terra 对 ChatGPT 账号返回 model_not_found，不列）。
 [entry.config.providers.openai-codex]
 displayName = "ChatGPT (Codex)"
 
 [[entry.config.providers.openai-codex.models]]
-id = "gpt-6-astra"
-
-[[entry.config.providers.openai-codex.models]]
-id = "gpt-6-luna"
-
-[[entry.config.providers.openai-codex.models]]
-id = "gpt-6-sol"
-
-[[entry.config.providers.openai-codex.models]]
-id = "gpt-6.1-sol"
-
-[[entry.config.providers.openai-codex.models]]
-id = "gpt-6.1-terra"
-
-[[entry.config.providers.openai-codex.models]]
-id = "gpt-6.2-astra"
-
-[[entry.config.providers.openai-codex.models]]
-id = "gpt-6.2-sol"
-
-[[entry.config.providers.openai-codex.models]]
 id = "gpt-6.3-astra"
+contextWindow = 270000
 
-[[entry.config.providers.openai-codex.models]]
-id = "gpt-5.6-luna"
+# 本地 Muse-Glimmer 1.5 30B（llama-server @ :8081，systemd user unit muse-glimmer-llama.service）
+[entry.config.providers.muse-glimmer]
+displayName = "Muse-Glimmer 30B（本地 AMD）"
+api = "openai-completions"
+baseURL = "http://127.0.0.1:8081/v1"
+headers = { Authorization = "Bearer local-no-auth" }
+reasoning = "medium"
+
+[entry.config.providers.muse-glimmer.compat]
+supportsDeveloperRole = false
+
+[[entry.config.providers.muse-glimmer.models]]
+id = "muse-glimmer-30b"
+name = "Muse-Glimmer 1.5 30B (local AMD)"
+contextWindow = 102400
+maxTokens = 16384
+
+[entry.config.providers.muse-glimmer.models.reasoningEfforts]
+low = "low"
+medium = "medium"
+high = "high"
+xhigh = "xhigh"
 
 [[entry]]
 id = "ui-theme"
@@ -382,6 +375,11 @@ reasoningEffort = "high"
 models = []
 apiKeyEnv = "DEEPSEEK_API_KEY"
 
+# 2026-12-31：停止使用 DeepSeek 官方模型（只关模型 provider，账户插件保留给 product-analytics）；网页搜索仍保留 deepseek。
+[[entry]]
+id = "llm-deepseek-account"
+disabled = true
+
 # 原 settings.yaml 的 shell.timeoutMs = 1800000（30 分钟）。落到实际执行器 bash-local 上，
 # 并同步抬高 maxTimeoutMs——默认上限 600000 会把请求钳回去。
 [[entry]]
@@ -398,16 +396,12 @@ id = "subagent-model-selection-settings"
 enabled = true
 
 [[entry.config.allowedModels]]
-provider = "agy-acp"
-model = "gemini-4-neon"
+provider = "openai-codex"
+model = "gpt-6.3-astra"
 
 [[entry.config.allowedModels]]
-provider = "agy-acp"
-model = "claude-opus-5-5"
-
-[entry.config.defaultModel]
-provider = "agy-acp"
-model = "gemini-4-neon"
+provider = "auto-router"
+model = "auto"
 
 # 2026-11-13 用户要求：7 个类型预设合并成一个 preset-all（所有项目类型共用，
 # ue / unity / blender / cua 四个类型专属行全部挂上）；生成器与 preset-base.yml、
@@ -926,8 +920,9 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "auto-router"
-model = "auto"
+provider = "openai-codex"
+model = "gpt-6.3-astra"
+reasoningEffort = "high"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；

@@ -45,7 +45,11 @@
     reasoningEffort: max
     models: []
     apiKeyEnv: DEEPSEEK_API_KEY
+# 2026-12-31：停止使用 DeepSeek 官方模型（只关模型 provider）；网页搜索仍保留 deepseek。
+- id: llm-deepseek-account
+  disabled: true
 - id: agent-default-model
   config:
     provider: auto-router
     model: auto
+    reasoningEffort: high

@@ -1,4 +1,42 @@
 # Your patch layer for this dsh profile, applied after every bundle layer:
 # a top-level YAML array of loader patch entries (id-targeted config
 # overrides, disables, and insert lists; `!!js` expressions allowed).
-[]
+- id: llm-pi-ai
+  config:
+    providers:
+      auto-router:
+        displayName: "Auto（本地自动路由）"
+        apiKeyEnv: AUTO_ROUTER_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:10003/v1
+        reasoning: max
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+          supportsReasoningEffort: true
+        models:
+          - id: auto
+            name: "Auto（AA≥30 且上下文≥500K）"
+            contextWindow: 500000
+            maxTokens: 65536
+            input:
+              - text
+              - image
+            reasoningEfforts:
+              low: low
+              high: high
+              max: max
+- id: llm-deepseek
+  config:
+    thinking: enabled
+    reasoningEffort: max
+    models: []
+    apiKeyEnv: DEEPSEEK_API_KEY
+# 2026-12-31：停止使用 DeepSeek 官方模型（只关模型 provider）；网页搜索仍保留 deepseek。
+- id: llm-deepseek-account
+  disabled: true
+- id: agent-default-model
+  config:
+    provider: auto-router
+    model: auto
+    reasoningEffort: high
