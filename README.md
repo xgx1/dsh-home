@@ -59,7 +59,7 @@
 因此恢复顺序必须是**先项目、后配置**。新设备需要：
 
 1. `/mnt/Storage/projects-legacy/MyAI`（含 `dsh-extensions`，其下 `vendor/` 与 `skills/` 是 git submodule，共 17 个）
-2. `/home/sx/projects/ps-tool`（真身；System 里 `subprojects/ps-tool` 只是指针软链。`install-skill.sh` 的技能源之一：`.dsh/skills/`；2026-11-17 起 `update-app` 已并进它）
+2. `/mnt/Storage/projects/System/subprojects/ps-tool`（真身；`install-skill.sh` 的技能源之一：`.dsh/skills/`；2026-11-17 起 `update-app` 已并进它）
 3. DSH 本体检出 `/mnt/Storage/projects-legacy/MyAI/deepseek-harness` 与 `~/.local/bin/dsh`
 
 ## 新设备恢复

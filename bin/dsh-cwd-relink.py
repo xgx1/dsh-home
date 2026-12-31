@@ -18,7 +18,7 @@ MAP = [
  ("/mnt/Video/vr-quiz", "/home/sx/projects/vr-quiz"),
  ("/mnt/Video/PsShowcase", "/mnt/Storage/projects/PsShowcase"),
  ("/mnt/Video/second-sight", "/home/sx/projects/second-sight"),
- ("/mnt/Video2/ps-tool", "/home/sx/projects/ps-tool"),
+ ("/mnt/Video2/ps-tool", "/mnt/Storage/projects/System/subprojects/ps-tool"),
  ("/mnt/Video2/template", "/home/sx/projects/template"),
  ("/mnt/Video2/hgame", "/mnt/Storage/projects/hgame"),
  ("/mnt/Video2/Moon_VR_TCP", "/home/sx/projects/Moon_VR_TCP"),
@@ -36,7 +36,7 @@ MAP = [
  ("/home/sx/projects/plugins", "/mnt/Storage/projects-legacy/plugins"),
  ("/home/sx/projects/PsAI", "/mnt/Storage/projects-legacy/PsAI"),
  ("/home/sx/projects/ps-showcase-new", "/mnt/Storage/projects-legacy/ps-showcase-new"),
- ("/home/sx/projects/hoja", "/mnt/Storage/projects-legacy/hoja"),
+ ("/home/sx/projects/hoja", "/mnt/Storage/projects/System/subprojects/hoja"),
 ]
 
 # 迁移残留的空目录：改名留档后换成软链（不删任何东西）
