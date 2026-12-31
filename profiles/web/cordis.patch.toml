@@ -300,6 +300,16 @@ high = "high"
 max = "max"
 
 [[entry.config.providers.auto-router.models]]
+id = "auto-low"
+name = "Auto-Low"
+contextWindow = 262144
+maxTokens = 65536
+input = [ "text", "image" ]
+
+[entry.config.providers.auto-router.models.reasoningEfforts]
+low = "low"
+
+[[entry.config.providers.auto-router.models]]
 id = "omni"
 name = "Omni"
 contextWindow = 1000000
@@ -600,12 +610,6 @@ name = "@deepseek-ai/dsh-tool-web"
 fetch = false
 searchTimeoutMs = 60000
 
-
-[[entry.insert.config.plugins]]
-id = "blender"
-name = "@dsh-external/dsh-blender-plugin"
-
-disabled = true
 
 [[entry.insert.config.plugins]]
 id = "cua"
@@ -1498,13 +1502,13 @@ disabled = "js:!ctx.get('profileContext')"
 id = "auxiliary-model"
 name = "@deepseek-ai/dsh-auxiliary-model"
 
-# 2026-12-25 用户要求所有模型思考等级设到高（辅助模型原 low）。
+# 2026-12-31 用户要求：默认辅助模型走 auto-low（SNS flash-lite），思考等级 low（最低）。
 [entry.config]
-reasoningEffort = "high"
+reasoningEffort = "low"
 
 [entry.config.model]
 provider = "auto-router"
-model = "auto"
+model = "auto-low"
 
 [[entry]]
 id = "ui-settings"

@@ -119,7 +119,7 @@
       ]
     },
     "sns": {
-      "label": "SenseNova（sensenova-6.9-flash / sensenova-6.8-flash-lite，并发 2）",
+      "label": "SenseNova（sensenova-6.8-flash-lite，并发 2）",
       "maxConcurrent": 2,
       "members": [
         {
@@ -127,7 +127,7 @@
           "label": "sensenova",
           "baseURL": "https://token.sensenova.cn/v1",
           "keyRef": "SENSENOVA_API_KEY",
-          "model": "sensenova-6.9-flash",
+          "model": "sensenova-6.8-flash-lite",
           "maxConcurrent": 1,
           "browserPort": 9224,
           "login": {
@@ -138,8 +138,8 @@
               "entryRef": "SENSENOVA_LOGIN_KEEPASS_ENTRY"
             }
           },
-          "aaScore": 59.0,
-          "contextWindow": 1048576
+          "aaScore": null,
+          "contextWindow": 262144
         },
         {
           "id": "sns-2",
@@ -219,6 +219,17 @@
       "contextWindow": 500000,
       "maxTokens": 65536,
       "forceReasoningEffort": "high"
+    },
+    {
+      "id": "auto-low",
+      "name": "Auto-Low（SNS Flash-Lite，低思考档）",
+      "pools": [
+        "sns"
+      ],
+      "sticky": true,
+      "contextWindow": 262144,
+      "maxTokens": 65536,
+      "forceReasoningEffort": "low"
     },
     {
       "id": "auto-bg",
