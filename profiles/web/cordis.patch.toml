@@ -573,6 +573,7 @@ auto = true
 thresholdRatio = 0.8
 retainTail = true
 retainRatio = 0.08
+modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 10240, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.insert.config.plugins.config]]
 id = "command-compact"
@@ -904,6 +905,7 @@ compaction = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
+config.modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 10240, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -947,6 +949,7 @@ compaction = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
+config.modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 10240, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1089,6 +1092,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
+config.modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 10240, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1260,6 +1264,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
+config.modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 10240, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1416,6 +1421,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
+config.modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 10240, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
