@@ -334,25 +334,25 @@ displayName = "ChatGPT (Codex)"
 id = "gpt-6.3-astra"
 contextWindow = 270000
 
-[entry.config.providers.rana-local]
-displayName = "Qwen3.5 RANA 4B（本地 AMD·80K）"
+[entry.config.providers.huihui-local]
+displayName = "Huihui Qwen3.6 35B（本地 AMD·50K）"
 api = "openai-completions"
 baseURL = "http://127.0.0.1:8083/v1"
-reasoning = "low"
+reasoning = "high"
 thinkingBudgets = { low = 1024, medium = 4096, high = 8192 }
 headers = { Authorization = "Bearer local-no-auth" }
 
-[entry.config.providers.rana-local.compat]
+[entry.config.providers.huihui-local.compat]
 supportsDeveloperRole = false
 thinkingFormat = "chat-template"
 chatTemplateKwargs = { enable_thinking = { "$var" = "thinking.enabled" } }
 thinkingTokenBudgetField = "thinking_budget_tokens"
 
-[[entry.config.providers.rana-local.models]]
-id = "qwen3.5-4b-rana"
-name = "Qwen3.5 RANA 4B (BF16 · AMD)"
-contextWindow = 81920
-maxTokens = 32768
+[[entry.config.providers.huihui-local.models]]
+id = "qwen3.6-35b-a3b-huihui"
+name = "Huihui Qwen3.6 35B A3B (Q4_K · AMD)"
+contextWindow = 51200
+maxTokens = 20480
 input = [ "text", "image" ]
 reasoningEfforts = { off = "none", low = "low", medium = "medium", high = "high" }
 
@@ -576,7 +576,7 @@ auto = true
 thresholdRatio = 0.8
 retainTail = true
 retainRatio = 0.08
-modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+modelPolicies = [{ provider = "huihui-local", model = "qwen3.6-35b-a3b-huihui", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.insert.config.plugins.config]]
 id = "command-compact"
@@ -908,7 +908,7 @@ compaction = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "huihui-local", model = "qwen3.6-35b-a3b-huihui", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -952,7 +952,7 @@ compaction = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "huihui-local", model = "qwen3.6-35b-a3b-huihui", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1095,7 +1095,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "huihui-local", model = "qwen3.6-35b-a3b-huihui", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1267,7 +1267,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "huihui-local", model = "qwen3.6-35b-a3b-huihui", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1424,7 +1424,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "huihui-local", model = "qwen3.6-35b-a3b-huihui", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
