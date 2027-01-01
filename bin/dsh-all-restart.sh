@@ -124,6 +124,9 @@ trap 'resume_rsync; log "aborted by signal"; exit 130' INT TERM
 started=$(date +%s)
 log "units=${UNITS[*]}"
 
+# 自检只看本次重启之后的日志（旧实现用 --since "-5 min"，会把上一次启动的告警算进来）
+since=$(date '+%Y-%m-%d %H:%M:%S')
+
 pause_rsync
 
 # 停 -> 起 分开做，避免 systemd 把 restart 拆成一堆并行 stop 的同时又起新进程
@@ -155,16 +158,35 @@ while [ $SECONDS -lt $deadline ]; do
   sleep 2
 done
 
+# ── 自检前等待 loader 激活完成 ─────────────────────────────────────────────
+# 端口一监听就返回非 000，但插件导入/激活在端口就绪之后 1~2s 才结束并打印
+# "did not activate"（2027-01-01 复盘：dsh-context-groups 缺 smol-toml 时
+# 端口 10:17:46 就绪、自检 10:17:46 记 warnings=0，10:17:47 才报插件失败）。
+# 因此先等 journal 里出现本次启动的 "dsh web: http://"（激活完成标志）或超时，
+# 再留 2s 给收尾日志。
+settle_deadline=$((SECONDS + 30))
+for i in "${!UNITS[@]}"; do
+  unit=${UNITS[$i]}
+  while [ $SECONDS -lt $settle_deadline ]; do
+    journalctl --user -u "$unit" --since "$since" --no-pager 2>/dev/null \
+      | grep -q 'dsh web: http://' && break
+    sleep 1
+  done
+done
+sleep 2
+
 # ── 自检 ───────────────────────────────────────────────────────────────────
 fail=0
 for i in "${!UNITS[@]}"; do
   unit=${UNITS[$i]}
   port=${PORTS[$i]}
   state=$(systemctl --user is-active "$unit" 2>/dev/null)
-  warn=$(journalctl --user -u "$unit" --since "-5 min" --no-pager 2>/dev/null \
-    | grep -cE 'did not activate|failed to import|timed out waiting for')
+  warn=$(journalctl --user -u "$unit" --since "$since" --no-pager 2>/dev/null \
+    | grep -cE 'did not activate|failed to import|Cannot find package|timed out waiting for')
   log "unit=$unit state=$state port=$port warnings=$warn"
   [ "$state" = active ] || fail=1
+  # 有插件没激活就不算「重启成功」：显式记 FAILED 暴露问题
+  [ "$warn" -eq 0 ] || fail=1
 done
 if [ "$ready" -eq 1 ] && [ "$fail" -eq 0 ] && [ -f "$PATCH_TOML" ]; then
   mkdir -p "$(dirname "$LAST_GOOD")"

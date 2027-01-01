@@ -27,10 +27,10 @@ disabled = "js:process.platform === 'win32'"
 id = "computer-use-cua-native"
 name = "@deepseek-ai/dsh-experimental-computer-use-cua-driver-native"
 
-# 2026-11-15 用户要求：沙箱全部禁止挂载（消费者已改为容忍缺席）。
+# Linux Web 使用按会话隔离的执行后端；普通会话仍默认全权限。
 [[entry]]
 id = "sandbox"
-disabled = true
+disabled = "js:process.platform !== 'linux'"
 
 # 2026-11-23：sandboxPolicy 必须存在——standard/cordis 的 tool-plugin-manager 与 minimal
 # 的 terminal-bash 静态 inject 它，缺了就是 "waiting for sandboxPolicy"，三个随发行版预设
@@ -44,7 +44,11 @@ mode = "danger-full-access"
 
 [[entry]]
 id = "bash-sandbox"
-disabled = true
+disabled = "js:process.platform !== 'linux'"
+
+[entry.config]
+timeoutMs = 1800000
+maxTimeoutMs = 1800000
 
 [[entry]]
 id = "pwsh-sandbox"
@@ -52,7 +56,7 @@ disabled = true
 
 [[entry]]
 id = "fs-sandbox"
-disabled = true
+disabled = "js:process.platform !== 'linux'"
 
 [[entry]]
 id = "permission"
@@ -118,13 +122,13 @@ id = "ui-workspace"
 [entry.config]
 recentViewLimit = 15
 
-# 无沙箱替代品：本地文件系统 + 本地执行器（Linux = bash-local，Windows = pwsh-local）
+# 非 Linux 沿用原本地执行器。
 # 两条都用平台表达式，不写死 disabled：这份文件跨设备同步，pull 后自动翻面（INSTALL §1.4）。
 [[entry]]
 [[entry.insert]]
 id = "bash-local"
 name = "@deepseek-ai/dsh-bash-local"
-disabled = "js:process.platform === 'win32'"
+disabled = "js:process.platform === 'win32' || process.platform === 'linux'"
 
 [[entry.insert]]
 id = "pwsh-local"
@@ -134,6 +138,7 @@ disabled = "js:process.platform !== 'win32'"
 [[entry.insert]]
 id = "fs-local"
 name = "@deepseek-ai/dsh-fs-local"
+disabled = "js:process.platform === 'linux'"
 
 # ── 子 agent 背景模式：fork 用 one-shot（preset 默认 continuable）──
 # 2026-10-05 删两条 agentOptions：原指向 provider `deepseek-official` 与 model
@@ -157,7 +162,7 @@ id = "agent-team"
 
 [entry.config]
 maxTasks = 256
-defaultEnabled = false
+defaultEnabled = true
 
 # ── 用户要求关闭（2026-08-23）：精简能力面 ─────────────────────────────
 # 关闭：会话日志导出 / Ralph 循环 / 审批 seam / read-before-edit 强制策略 /
@@ -387,8 +392,7 @@ performanceUsage = "compact"
 # 导入 profile patch。五节没导进来，原因逐条写明；下面按 0.2.1 的条目 id 补回，值与原
 # settings.yaml 一致（.imported 里仍留原件备查）：
 #   · llm-deepseek             原节含 0.2.1 已删除的 protocol 字段，校验不过
-#   · shell                    LEGACY 映射到 bash-sandbox，而该条目被本 patch disabled，
-#                              用户实际执行器是 bash-local
+#   · shell                    Linux 使用 bash-sandbox，普通会话默认全权限。
 #   · subagent-model-selection  条目 id 改为 subagent-model-selection-settings
 #   · agent-presets             条目 id 改为 agent-preset-registry
 #   · permission                permission 条目被本 patch disabled（无限制执行器），
@@ -438,14 +442,6 @@ model = "auto-low"
 [[entry.config.allowedModels]]
 provider = "auto-router"
 model = "omni"
-
-[[entry.config.allowedModels]]
-provider = "rana-local"
-model = "qwen3.5-4b-rana"
-
-[entry.config.defaultModel]
-provider = "rana-local"
-model = "qwen3.5-4b-rana"
 
 # 2026-11-13 用户要求：7 个类型预设合并成一个 preset-all（所有项目类型共用，
 # ue / unity / blender / cua 四个类型专属行全部挂上）；生成器与 preset-base.yml、
@@ -694,8 +690,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "rana-local"
-model = "qwen3.5-4b-rana"
+provider = "auto-router"
+model = "auto"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -1548,3 +1544,17 @@ id = "ptc-runtime"
 [entry.config.launch]
 kind = "node-script"
 executable = "/usr/bin/bun"
+
+[[entry]]
+id = "dsh-workflow"
+[entry.config]
+deferredReview = ["/home/sx/projects/xianmo-legend"]
+[[entry]]
+id = "session-environment"
+disabled = "js:process.platform === 'linux'"
+
+[[entry]]
+[[entry.insert]]
+id = "workflow-session-environment"
+disabled = "js:process.platform !== 'linux'"
+name = "/mnt/Storage/projects/MyAI/deepseek-harness/packages/session/session-environment/lib/index.js"

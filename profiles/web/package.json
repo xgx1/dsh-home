@@ -34,6 +34,7 @@
     "dsh-task-manager": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-task-manager",
     "dsh-tool-mask": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-tool-mask",
     "dsh-view-panel": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-view-panel",
+    "dsh-ps-plan": "link:/mnt/Storage/projects/MyAI/dsh-extensions/plugins/dsh-ps-plan",
     "dsh-voice-target": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-voice-target",
     "dsh-workflow": "link:/mnt/Storage/projects-legacy/MyAI/dsh-extensions/plugins/dsh-workflow"
   },
@@ -50,6 +51,7 @@
         "dsh-perf-mode",
         "dsh-key-pool",
         "dsh-view-panel",
+        "dsh-ps-plan",
         "dsh-voice-target",
         "@deepseek-ai/dsh-experimental-terminal-bundle",
         "dsh-openviking-enhance",
