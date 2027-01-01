@@ -329,28 +329,22 @@ displayName = "ChatGPT (Codex)"
 id = "gpt-6.3-astra"
 contextWindow = 270000
 
-[entry.config.providers.gemma4-local]
-displayName = "Gemma 4 12B Heretic v3（本地 AMD·80K）"
+[entry.config.providers.minicpm-local]
+displayName = "MiniCPM-V 4.7 1B（本地 AMD·80K）"
 api = "openai-completions"
-baseURL = "http://127.0.0.1:8081/v1"
+baseURL = "http://127.0.0.1:8082/v1"
 headers = { Authorization = "Bearer local-no-auth" }
-reasoning = "high"
 
-[entry.config.providers.gemma4-local.compat]
+[entry.config.providers.minicpm-local.compat]
 supportsDeveloperRole = false
-thinkingFormat = "chat-template"
-chatTemplateKwargs = { enable_thinking = { "$var" = "thinking.enabled" } }
 
-[[entry.config.providers.gemma4-local.models]]
-id = "gemma-4-12b-heretic-v3"
-name = "Gemma 4 12B Heretic v3 (local AMD)"
+[[entry.config.providers.minicpm-local.models]]
+id = "minicpm-v-4.7-1b"
+name = "MiniCPM-V 4.7 1B (F16 · AMD)"
 contextWindow = 81920
 maxTokens = 32768
 input = [ "text", "image" ]
-
-[entry.config.providers.gemma4-local.models.reasoningEfforts]
-off = "none"
-high = "high"
+reasoningEfforts = false
 
 [[entry]]
 id = "ui-theme"
@@ -441,12 +435,12 @@ provider = "auto-router"
 model = "omni"
 
 [[entry.config.allowedModels]]
-provider = "gemma4-local"
-model = "gemma-4-12b-heretic-v3"
+provider = "minicpm-local"
+model = "minicpm-v-4.7-1b"
 
 [entry.config.defaultModel]
-provider = "auto-router"
-model = "auto"
+provider = "minicpm-local"
+model = "minicpm-v-4.7-1b"
 
 # 2026-11-13 用户要求：7 个类型预设合并成一个 preset-all（所有项目类型共用，
 # ue / unity / blender / cua 四个类型专属行全部挂上）；生成器与 preset-base.yml、
@@ -581,7 +575,7 @@ auto = true
 thresholdRatio = 0.8
 retainTail = true
 retainRatio = 0.08
-modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.insert.config.plugins.config]]
 id = "command-compact"
@@ -695,8 +689,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "auto-router"
-model = "auto"
+provider = "minicpm-local"
+model = "minicpm-v-4.7-1b"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -913,7 +907,7 @@ compaction = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -957,7 +951,7 @@ compaction = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1100,7 +1094,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1272,7 +1266,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1429,7 +1423,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "gemma4-local", model = "gemma-4-12b-heretic-v3", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
