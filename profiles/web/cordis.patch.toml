@@ -329,6 +329,21 @@ displayName = "ChatGPT (Codex)"
 id = "gpt-6.3-astra"
 contextWindow = 270000
 
+[entry.config.providers.gemma4-local]
+displayName = "Gemma 4 12B Heretic v3（本地 AMD·50K）"
+api = "openai-completions"
+baseURL = "http://127.0.0.1:8081/v1"
+headers = { Authorization = "Bearer local-no-auth" }
+
+[entry.config.providers.gemma4-local.compat]
+supportsDeveloperRole = false
+
+[[entry.config.providers.gemma4-local.models]]
+id = "gemma-4-12b-heretic-v3"
+name = "Gemma 4 12B Heretic v3 (local AMD)"
+contextWindow = 51200
+maxTokens = 4096
+
 [[entry]]
 id = "ui-theme"
 name = "@deepseek-ai/dsh-client-ui-theme"
@@ -416,6 +431,10 @@ model = "auto-low"
 [[entry.config.allowedModels]]
 provider = "auto-router"
 model = "omni"
+
+[[entry.config.allowedModels]]
+provider = "gemma4-local"
+model = "gemma-4-12b-heretic-v3"
 
 [entry.config.defaultModel]
 provider = "auto-router"
