@@ -329,22 +329,27 @@ displayName = "ChatGPT (Codex)"
 id = "gpt-6.3-astra"
 contextWindow = 270000
 
-[entry.config.providers.minicpm-local]
-displayName = "MiniCPM-V 4.7 1B（本地 AMD·80K）"
+[entry.config.providers.rana-local]
+displayName = "Qwen3.5 RANA 4B（本地 AMD·80K）"
 api = "openai-completions"
-baseURL = "http://127.0.0.1:8082/v1"
+baseURL = "http://127.0.0.1:8083/v1"
+reasoning = "low"
+thinkingBudgets = { low = 1024, medium = 4096, high = 8192 }
 headers = { Authorization = "Bearer local-no-auth" }
 
-[entry.config.providers.minicpm-local.compat]
+[entry.config.providers.rana-local.compat]
 supportsDeveloperRole = false
+thinkingFormat = "chat-template"
+chatTemplateKwargs = { enable_thinking = { "$var" = "thinking.enabled" } }
+thinkingTokenBudgetField = "thinking_budget_tokens"
 
-[[entry.config.providers.minicpm-local.models]]
-id = "minicpm-v-4.7-1b"
-name = "MiniCPM-V 4.7 1B (F16 · AMD)"
+[[entry.config.providers.rana-local.models]]
+id = "qwen3.5-4b-rana"
+name = "Qwen3.5 RANA 4B (BF16 · AMD)"
 contextWindow = 81920
 maxTokens = 32768
 input = [ "text", "image" ]
-reasoningEfforts = false
+reasoningEfforts = { off = "none", low = "low", medium = "medium", high = "high" }
 
 [[entry]]
 id = "ui-theme"
@@ -435,12 +440,12 @@ provider = "auto-router"
 model = "omni"
 
 [[entry.config.allowedModels]]
-provider = "minicpm-local"
-model = "minicpm-v-4.7-1b"
+provider = "rana-local"
+model = "qwen3.5-4b-rana"
 
 [entry.config.defaultModel]
-provider = "minicpm-local"
-model = "minicpm-v-4.7-1b"
+provider = "rana-local"
+model = "qwen3.5-4b-rana"
 
 # 2026-11-13 用户要求：7 个类型预设合并成一个 preset-all（所有项目类型共用，
 # ue / unity / blender / cua 四个类型专属行全部挂上）；生成器与 preset-base.yml、
@@ -575,7 +580,7 @@ auto = true
 thresholdRatio = 0.8
 retainTail = true
 retainRatio = 0.08
-modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.insert.config.plugins.config]]
 id = "command-compact"
@@ -689,8 +694,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "minicpm-local"
-model = "minicpm-v-4.7-1b"
+provider = "rana-local"
+model = "qwen3.5-4b-rana"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -907,7 +912,7 @@ compaction = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -951,7 +956,7 @@ compaction = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1094,7 +1099,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1266,7 +1271,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1423,7 +1428,7 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "minicpm-local", model = "minicpm-v-4.7-1b", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
+config.modelPolicies = [{ provider = "rana-local", model = "qwen3.5-4b-rana", thresholdRatio = 0.8, headroomTokens = 32768, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
