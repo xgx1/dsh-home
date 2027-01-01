@@ -25,8 +25,8 @@
   },
   "pools": {
     "ocgo": {
-      "label": "OpenCode Go（5 个 org：ocgo-1/ocgo-2/ocgo-3/ocgo-4/ocgo-5）",
-      "maxConcurrent": 68,
+      "label": "OpenCode Go（6 个 org：ocgo-1/ocgo-2/ocgo-3/ocgo-4/ocgo-5/ocgo-6）",
+      "maxConcurrent": 88,
       "members": [
         {
           "id": "ocgo-1",
@@ -75,6 +75,16 @@
           "keyRef": "OPENCODE_API_KEY",
           "model": "deepseek-v4.1-flash",
           "maxConcurrent": 8,
+          "aaScore": 40.6424255197576,
+          "contextWindow": 1000000
+        },
+        {
+          "id": "ocgo-6",
+          "label": "opencode-go-6",
+          "baseURL": "https://opencode.ai/inference/go/openai/v1",
+          "keyRef": "OPENCODE_GO_API_KEY_5",
+          "model": "deepseek-v4.1-flash",
+          "maxConcurrent": 20,
           "aaScore": 40.6424255197576,
           "contextWindow": 1000000
         }
