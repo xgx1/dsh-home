@@ -334,15 +334,23 @@ displayName = "Gemma 4 12B Heretic v3（本地 AMD·50K）"
 api = "openai-completions"
 baseURL = "http://127.0.0.1:8081/v1"
 headers = { Authorization = "Bearer local-no-auth" }
+reasoning = "high"
 
 [entry.config.providers.gemma4-local.compat]
 supportsDeveloperRole = false
+thinkingFormat = "chat-template"
+chatTemplateKwargs = { enable_thinking = { "$var" = "thinking.enabled" } }
 
 [[entry.config.providers.gemma4-local.models]]
 id = "gemma-4-12b-heretic-v3"
 name = "Gemma 4 12B Heretic v3 (local AMD)"
 contextWindow = 51200
 maxTokens = 4096
+input = [ "text", "image" ]
+
+[entry.config.providers.gemma4-local.models.reasoningEfforts]
+off = "none"
+high = "high"
 
 [[entry]]
 id = "ui-theme"
