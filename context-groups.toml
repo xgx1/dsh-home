@@ -323,6 +323,12 @@ skill_roots = [
   "/mnt/Storage/projects/MyAI/dsh-extensions/skills/self-desktop",
 ]
 
+[[groups]]
+id = "generation"
+name = "生成"
+description = "本地文生图、AI 绘图和插画生成（Omni Q8，调用 omni_generate_image）。"
+tools = ["omni_generate_image"]
+
 # ===== 15. media — 音视频转码、OCR、绘图归档与动漫 =====
 [[groups]]
 id = "media"
