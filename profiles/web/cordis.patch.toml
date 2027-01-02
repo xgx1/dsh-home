@@ -354,6 +354,66 @@ maxTokens = 128000
 input = [ "text", "image" ]
 reasoningEfforts = { high = "high" }
 
+[[entry.config.providers.doanything.models]]
+id = "qwen4-35b-abliterated"
+name = "Qwen4 35B A3B Abliterated"
+contextWindow = 500000
+maxTokens = 128000
+input = [ "text", "image" ]
+
+[entry.config.providers.doanything.models.reasoningEfforts]
+high = "high"
+
+[[entry.config.providers.doanything.models]]
+id = "deepseek-v4.1-flash-abliterated-fast"
+name = "DeepSeek V4.1 Flash Fast Abliterated"
+contextWindow = 500000
+maxTokens = 128000
+input = [ "text", "image" ]
+
+[entry.config.providers.doanything.models.reasoningEfforts]
+high = "high"
+
+[[entry.config.providers.doanything.models]]
+id = "glm-5.3-flash-abliterated"
+name = "GLM 5.3 Flash Abliterated"
+contextWindow = 500000
+maxTokens = 128000
+input = [ "text", "image" ]
+
+[entry.config.providers.doanything.models.reasoningEfforts]
+high = "high"
+
+[[entry.config.providers.doanything.models]]
+id = "glm-5.3-abliterated"
+name = "GLM 5.3 Abliterated"
+contextWindow = 500000
+maxTokens = 128000
+input = [ "text" ]
+
+[entry.config.providers.doanything.models.reasoningEfforts]
+high = "high"
+
+[[entry.config.providers.doanything.models]]
+id = "glm-5.4-abliterated"
+name = "GLM 5.4 Abliterated"
+contextWindow = 500000
+maxTokens = 128000
+input = [ "text", "image" ]
+
+[entry.config.providers.doanything.models.reasoningEfforts]
+high = "high"
+
+[[entry.config.providers.doanything.models]]
+id = "kimi-k3.1-pro-abliterated"
+name = "Kimi K3.1 Pro Abliterated"
+contextWindow = 500000
+maxTokens = 128000
+input = [ "text", "image" ]
+
+[entry.config.providers.doanything.models.reasoningEfforts]
+high = "high"
+
 [[entry]]
 id = "ui-theme"
 name = "@deepseek-ai/dsh-client-ui-theme"
