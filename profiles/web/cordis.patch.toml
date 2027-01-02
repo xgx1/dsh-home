@@ -1558,3 +1558,9 @@ disabled = "js:process.platform === 'linux'"
 id = "workflow-session-environment"
 disabled = "js:process.platform !== 'linux'"
 name = "/mnt/Storage/projects/MyAI/deepseek-harness/packages/session/session-environment/lib/index.js"
+
+[[entry]]
+[[entry.insert]]
+id = "huihui-loop-guard"
+name = "/mnt/Storage/projects/MyAI/dsh-extensions/plugins/dsh-huihui-guard/index.mjs"
+disabled = "js:process.platform !== 'linux'"
