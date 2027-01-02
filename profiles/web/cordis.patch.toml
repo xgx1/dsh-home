@@ -334,6 +334,26 @@ displayName = "ChatGPT (Codex)"
 id = "gpt-6.3-astra"
 contextWindow = 270000
 
+[entry.config.providers.doanything]
+displayName = "DoAnything"
+apiKeyEnv = "DOANYTHING_API_KEY"
+api = "openai-completions"
+baseURL = "https://api.doanything.dev/v1"
+reasoning = "high"
+
+[entry.config.providers.doanything.compat]
+supportsDeveloperRole = false
+maxTokensField = "max_tokens"
+supportsReasoningEffort = true
+
+[[entry.config.providers.doanything.models]]
+id = "deepseek-v4.1-flash-abliterated"
+name = "DeepSeek V4.1 Flash Abliterated"
+contextWindow = 1000000
+maxTokens = 128000
+input = [ "text", "image" ]
+reasoningEfforts = { high = "high" }
+
 [entry.config.providers.heretic-local]
 displayName = "Qwen3.5 2B Heretic（本地 AMD）"
 api = "openai-completions"
