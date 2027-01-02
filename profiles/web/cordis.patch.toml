@@ -354,22 +354,6 @@ maxTokens = 128000
 input = [ "text", "image" ]
 reasoningEfforts = { high = "high" }
 
-[entry.config.providers.heretic-local]
-displayName = "Qwen3.5 2B Heretic（本地 AMD）"
-api = "openai-completions"
-baseURL = "http://127.0.0.1:8084/v1"
-headers = { Authorization = "Bearer local-no-auth" }
-
-[entry.config.providers.heretic-local.compat]
-supportsDeveloperRole = false
-
-[[entry.config.providers.heretic-local.models]]
-id = "qwen3.5-2b-heretic-bf16"
-name = "Qwen3.5 2B Heretic (BF16 · AMD)"
-contextWindow = 51200
-maxTokens = 20480
-input = [ "text" ]
-
 [[entry]]
 id = "ui-theme"
 name = "@deepseek-ai/dsh-client-ui-theme"
@@ -590,7 +574,6 @@ auto = true
 thresholdRatio = 0.8
 retainTail = true
 retainRatio = 0.08
-modelPolicies = [{ provider = "heretic-local", model = "qwen3.5-2b-heretic-bf16", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.insert.config.plugins.config]]
 id = "command-compact"
@@ -704,8 +687,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "heretic-local"
-model = "qwen3.5-2b-heretic-bf16"
+provider = "auto-router"
+model = "auto"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
@@ -922,7 +905,6 @@ compaction = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "heretic-local", model = "qwen3.5-2b-heretic-bf16", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -966,7 +948,6 @@ compaction = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "heretic-local", model = "qwen3.5-2b-heretic-bf16", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1109,7 +1090,6 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "heretic-local", model = "qwen3.5-2b-heretic-bf16", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1281,7 +1261,6 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "heretic-local", model = "qwen3.5-2b-heretic-bf16", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1438,7 +1417,6 @@ toolResultPruner = true
 [[entry.config.plugins.config]]
 id = "compaction-basic"
 name = "@deepseek-ai/dsh-compaction-basic"
-config.modelPolicies = [{ provider = "heretic-local", model = "qwen3.5-2b-heretic-bf16", thresholdRatio = 0.8, headroomTokens = 20480, maxTokens = 4096, minSummaryTokens = 4096 }]
 
 [[entry.config.plugins.config]]
 id = "command-compact"
@@ -1572,9 +1550,3 @@ disabled = "js:process.platform === 'linux'"
 id = "workflow-session-environment"
 disabled = "js:process.platform !== 'linux'"
 name = "/mnt/Storage/projects/MyAI/deepseek-harness/packages/session/session-environment/lib/index.js"
-
-[[entry]]
-[[entry.insert]]
-id = "huihui-loop-guard"
-name = "/mnt/Storage/projects/MyAI/dsh-extensions/plugins/dsh-huihui-guard/index.mjs"
-disabled = "js:process.platform !== 'linux'"
