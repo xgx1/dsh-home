@@ -690,8 +690,8 @@ name = "@deepseek-ai/dsh-agent-default-model"
 # 回滚：改回 provider = "open-design-go" / model = "deepseek-v4.1-flash-eco" 并删掉 reasoningEffort。
 
 [entry.config]
-provider = "auto-router"
-model = "auto"
+provider = "huihui-local"
+model = "qwen3.6-35b-a3b-huihui"
 
 # ── 2026-11-24 修复（2026-11-27 随 windows 分支合回 main，跨平台通用）──────────
 # 现场取证：`deepseek-official` 余额 0 → 402 Insufficient Balance（code QUOTA）；
